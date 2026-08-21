@@ -7,6 +7,7 @@ package inplaceupdate_test
 import (
 	"fmt"
 	"time"
+	"uuid"
 
 	machinev1alpha1 "github.com/gardener/machine-controller-manager/pkg/apis/machine/v1alpha1"
 	. "github.com/onsi/ginkgo/v2"
@@ -14,7 +15,6 @@ import (
 	"github.com/onsi/gomega/types"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/util/uuid"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
@@ -551,7 +551,7 @@ func countDrainStarted(g Gomega, nodes []*corev1.Node) int {
 }
 
 func uniqueName(prefix string) string {
-	return fmt.Sprintf("%s-%s-%s", prefix, testRunID, gardenerutils.ComputeSHA256Hex([]byte(uuid.NewUUID()))[:6])
+	return fmt.Sprintf("%s-%s-%s", prefix, testRunID, gardenerutils.ComputeSHA256Hex([]byte(uuid.New().String()))[:6])
 }
 
 func newNode(name, pool, poolSecret string) *corev1.Node {

@@ -6,6 +6,7 @@ package seed
 
 import (
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -13,7 +14,6 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/util/uuid"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -52,7 +52,7 @@ var _ = Describe("Seed Tests", Label("Seed", "default"), func() {
 			tc.SetSeed(&seed)
 
 			seedNamespace = gardenerutils.ComputeGardenNamespace(tc.Seed.Name)
-			gardenAccessName = "test-" + utils.ComputeSHA256Hex([]byte(uuid.NewUUID()))[:8]
+			gardenAccessName = "test-" + utils.ComputeSHA256Hex([]byte(uuid.New().String()))[:8]
 			accessSecret = &corev1.Secret{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      gardenAccessName,

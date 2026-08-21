@@ -7,6 +7,7 @@ package seed_test
 import (
 	"context"
 	"testing"
+	"uuid"
 
 	"github.com/go-logr/logr"
 	. "github.com/onsi/ginkgo/v2"
@@ -14,7 +15,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
-	"k8s.io/apimachinery/pkg/util/uuid"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -195,7 +195,7 @@ var _ = BeforeSuite(func() {
 		}).Should(BeNotFoundError())
 	})
 
-	seedName = "seed-ctrl-reg-test-" + utils.ComputeSHA256Hex([]byte(testID + uuid.NewUUID()))[:8]
+	seedName = "seed-ctrl-reg-test-" + utils.ComputeSHA256Hex([]byte(testID + uuid.New().String()))[:8]
 	seedNamespace = &corev1.Namespace{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: gardenerutils.ComputeGardenNamespace(seedName),

@@ -10,13 +10,13 @@ import (
 	"io"
 	"path/filepath"
 	"testing"
+	"uuid"
 
 	"github.com/go-logr/logr"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
-	"k8s.io/apimachinery/pkg/util/uuid"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	controllerconfig "sigs.k8s.io/controller-runtime/pkg/config"
@@ -85,7 +85,7 @@ var _ = BeforeSuite(func() {
 	})
 
 	By("Create test clients")
-	testRunID = utils.ComputeSHA256Hex([]byte(uuid.NewUUID()))[:16]
+	testRunID = utils.ComputeSHA256Hex([]byte(uuid.New().String()))[:16]
 	log.Info("Using test run ID for test", "testRunID", testRunID)
 
 	testClient, err = client.New(restConfig, client.Options{Scheme: kubernetes.SeedScheme})
