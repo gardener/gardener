@@ -371,7 +371,7 @@ func (r *Reconciler) newIstio(ctx context.Context, seed *seedpkg.Seed, seedIsGar
 	// When live control plane migration is enabled, expose the etcd peer and client ports on the ingress gateway so
 	// that etcd members of a shoot can form a joint cluster spanning source and destination seeds.
 	if features.DefaultFeatureGate.Enabled(features.LiveControlPlaneMigration) {
-		for i := int32(0); i < etcdconstants.HAReplicaCount; i++ {
+		for i := range etcdconstants.HAReplicaCount {
 			port := etcdconstants.PortEtcdPeerExternal + i
 			name := fmt.Sprintf("%s-%d", etcdconstants.ServicePortNameEtcdPeer, i)
 			servicePorts = append(servicePorts, corev1.ServicePort{Name: name, Port: port, TargetPort: intstr.FromInt32(port)})

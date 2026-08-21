@@ -290,7 +290,7 @@ func readMountPoints(fs afero.Afero) (map[string]bool, error) {
 	}
 
 	mountPoints := make(map[string]bool)
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) >= 2 {
 			mountPoints[fields[1]] = true

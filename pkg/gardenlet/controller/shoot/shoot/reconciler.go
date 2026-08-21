@@ -1207,9 +1207,8 @@ func (r *Reconciler) isHibernationActiveForShootInClusterResource(ctx context.Co
 }
 
 func lastErrorsOperationInitializationFailure(lastErrors []gardencorev1beta1.LastError, err error) []gardencorev1beta1.LastError {
-	var incompleteDNSConfigError *gardenerutils.IncompleteDNSConfigError
 
-	if errors.As(err, &incompleteDNSConfigError) {
+	if _, ok := errors.AsType[*gardenerutils.IncompleteDNSConfigError](err); ok {
 		return v1beta1helper.UpsertLastError(lastErrors, gardencorev1beta1.LastError{
 			TaskID:      new(taskID),
 			Description: err.Error(),

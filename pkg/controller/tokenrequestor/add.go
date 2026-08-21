@@ -5,6 +5,8 @@
 package tokenrequestor
 
 import (
+	"slices"
+
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/utils/clock"
@@ -83,12 +85,7 @@ func (r *Reconciler) isRelevantSecret(obj client.Object) bool {
 	if len(r.Classes) == 0 {
 		return true
 	}
-	for _, class := range r.Classes {
-		if secret.Labels[resourcesv1alpha1.ResourceManagerClass] == class {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(r.Classes, secret.Labels[resourcesv1alpha1.ResourceManagerClass])
 }
 
 func (r *Reconciler) isRelevantSecretUpdate(oldObj, newObj client.Object) bool {

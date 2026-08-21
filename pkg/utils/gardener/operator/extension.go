@@ -42,8 +42,8 @@ func ExtensionRuntimeManagedResourceName(extensionName string) string {
 
 // ExtensionForManagedResourceName returns if the given managed resource name belongs to an extension in Garden runtime cluster. If so, it returns the extension name.
 func ExtensionForManagedResourceName(managedResourceName string) (string, bool) {
-	if strings.HasPrefix(managedResourceName, extensionRuntimePrefix) {
-		withoutPrefix := strings.TrimPrefix(managedResourceName, extensionRuntimePrefix)
+	if after, ok := strings.CutPrefix(managedResourceName, extensionRuntimePrefix); ok {
+		withoutPrefix := after
 		return withoutPrefix[:len(withoutPrefix)-6], true
 	}
 

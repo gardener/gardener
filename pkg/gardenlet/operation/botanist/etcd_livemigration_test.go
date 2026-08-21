@@ -216,7 +216,7 @@ var _ = Describe("Etcd LiveMigration", func() {
 			Expect(b.DeployEtcdMemberExposure(ctx)).To(Succeed())
 
 			Expect(actualValues.Members).To(HaveLen(int(etcdconstants.HAReplicaCount)))
-			for i := 0; i < int(etcdconstants.HAReplicaCount); i++ {
+			for i := range int(etcdconstants.HAReplicaCount) {
 				Expect(actualValues.Members[i].ExternalPort).To(Equal(uint32(etcdconstants.PortEtcdPeerExternal) + uint32(i)))
 			}
 		})

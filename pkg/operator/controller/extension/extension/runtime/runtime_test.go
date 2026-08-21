@@ -7,6 +7,7 @@ package runtime_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -407,9 +408,7 @@ func managedResourceSecretData(ctx context.Context, c client.Client, extensionNa
 	for _, ref := range mr.Spec.SecretRefs {
 		secret := &corev1.Secret{}
 		Expect(c.Get(ctx, client.ObjectKey{Name: ref.Name, Namespace: "garden"}, secret)).To(Succeed())
-		for k, v := range secret.Data {
-			data[k] = v
-		}
+		maps.Copy(data, secret.Data)
 	}
 	return data
 }

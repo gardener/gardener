@@ -129,10 +129,10 @@ var (
 func validateHostPort(hostPort string) []string {
 	var errs []string
 	host := hostPort
-	if index := strings.LastIndexByte(hostPort, ':'); index != -1 {
-		port := hostPort[index+1:]
+	if before, after, ok := strings.CutLast(hostPort, ":"); ok {
+		port := after
 		if digitsRegex.MatchString(port) {
-			host = hostPort[:index]
+			host = before
 			if !portRegexp.MatchString(port) {
 				errs = append(errs, fmt.Sprintf("port '%s' is not valid, valid port must be in the range [1, 65535]", port))
 			}

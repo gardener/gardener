@@ -356,7 +356,7 @@ func isSeedAllowlisted(annotations map[string]string, seedName string) bool {
 	if !ok {
 		return false
 	}
-	for _, token := range strings.Split(value, ",") {
+	for token := range strings.SplitSeq(value, ",") {
 		token = strings.TrimSpace(token)
 		if token == "*" || token == seedName {
 			return true
