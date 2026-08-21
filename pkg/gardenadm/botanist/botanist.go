@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"uuid"
 
 	"github.com/go-logr/logr"
 	"github.com/spf13/afero"
@@ -17,7 +18,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/util/uuid"
 	"k8s.io/client-go/rest"
 	"k8s.io/component-base/version"
 	"k8s.io/utils/clock"
@@ -407,13 +407,13 @@ func initializeShootResource(
 		// resource for a previously generated one. If no UID is found we generate a random one instead. Storing it locally
 		// is no option as we might run on a client operating system, e.g. macOS or windows.
 		if clientSet == nil {
-			shoot.Status.UID = uuid.NewUUID()
+			shoot.Status.UID = types.UID(uuid.New().String())
 			return nil
 		}
 
 		cluster := &extensionsv1alpha1.Cluster{}
 		if err := clientSet.Client().Get(ctx, client.ObjectKey{Name: shoot.Status.TechnicalID}, cluster); meta.IsNoMatchError(err) || apierrors.IsNotFound(err) {
-			shoot.Status.UID = uuid.NewUUID()
+			shoot.Status.UID = types.UID(uuid.New().String())
 			return nil
 		} else if err != nil {
 			return fmt.Errorf("failed fetching cluster resource: %w", err)
@@ -460,7 +460,7 @@ func shootUID(fs afero.Afero) (types.UID, error) {
 			return "", fmt.Errorf("failed creating directory %q: %w", filepath.Dir(path), err)
 		}
 
-		content = []byte(uuid.NewUUID())
+		content = []byte(uuid.New().String())
 		if err := fs.WriteFile(path, content, permissions); err != nil {
 			return "", fmt.Errorf("failed writing file %q: %w", path, err)
 		}
