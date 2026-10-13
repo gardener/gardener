@@ -28,6 +28,13 @@ func (b *Botanist) WaitUntilTunnelConnectionExists(ctx context.Context) error {
 	return b.waitUntilTunnelConnectionExists(ctx, v1beta1constants.VPNTunnel, "")
 }
 
+// WaitUntilTemporaryTunnelConnectionExists waits until a port forward connection to the temporary tunnel pod
+// (vpn-shoot-tmp) in the kube-system namespace of the Shoot cluster can be established. The temporary vpn-shoot is
+// deployed on the destination seed during live control plane migration.
+func (b *Botanist) WaitUntilTemporaryTunnelConnectionExists(ctx context.Context) error {
+	return b.waitUntilTunnelConnectionExists(ctx, v1beta1constants.VPNTunnel+"-tmp", "tmp")
+}
+
 func (b *Botanist) waitUntilTunnelConnectionExists(ctx context.Context, tunnelName, clientCNSuffix string) error {
 	const timeout = 15 * time.Minute
 
