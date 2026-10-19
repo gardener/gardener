@@ -345,6 +345,8 @@ func deployMachineDeployment(
 		}
 
 		if deploymentForControlPlanePool {
+			metav1.SetMetaDataAnnotation(&machineDeployment.Spec.Template.ObjectMeta, gardenerutils.AnnotationKeySuspendInstanceDeletion, gardenerutils.AnnotationValueSuspendInstanceDeletion)
+
 			// `MachineConfiguration` is a pointer in `Machine.Spec`, so it must be initialized before setting
 			// `NodeConditions` below (do not remove this nil-guard).
 			if machineDeployment.Spec.Template.Spec.MachineConfiguration == nil {
