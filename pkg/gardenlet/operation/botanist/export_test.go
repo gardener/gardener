@@ -46,3 +46,7 @@ var IgnoreObjectsManagedByManagedResourceInNamespace = func(ctx context.Context,
 }
 
 var MergeFilesIntoOSC = mergeFilesIntoOSC
+
+var AppendEtcdCAsToFiles = func(b *Botanist, ctx context.Context, files []extensionsv1alpha1.File) ([]extensionsv1alpha1.File, error) {
+	return b.appendEtcdCAsToFiles(ctx, files)
+}
