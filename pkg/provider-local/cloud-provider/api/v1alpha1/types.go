@@ -23,6 +23,9 @@ type CloudProviderConfig struct {
 	RuntimeCluster *RuntimeCluster `json:"runtimeCluster,omitempty"`
 	// LoadBalancer contains the configuration for the service controller of cloud-controller-manager-local.
 	LoadBalancer LoadBalancer `json:"loadBalancer"`
+	// Routes contains the configuration for the route controller of cloud-controller-manager-local.
+	// +optional
+	Routes *Routes `json:"routes,omitempty"`
 }
 
 // RuntimeCluster configures how cloud-controller-manager-local connects to the runtime cluster (seed) of the shoot
@@ -41,4 +44,11 @@ type RuntimeCluster struct {
 type LoadBalancer struct {
 	// Image is the envoy container image used for starting load balancer containers.
 	Image string `json:"image"`
+}
+
+// Routes contains the configuration for the route controller of cloud-controller-manager-local.
+type Routes struct {
+	// TableID is the routing table used to store pod CIDR routes
+	// +optional
+	TableID int32 `json:"tableID,omitempty"`
 }
