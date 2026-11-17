@@ -131,6 +131,11 @@ const (
 	// owner: @ftl
 	// alpha: v1.155.0
 	MutableShootDomains featuregate.Feature = "MutableShootDomains"
+
+	// PersesShoot enables the deployment of a Perses instance in the control plane of shoot clusters.
+	// owner: @rickardsjp
+	// alpha: v1.157.0
+	PersesShoot featuregate.Feature = "PersesShoot"
 )
 
 // DefaultFeatureGate is the central feature gate map used by all gardener components.
@@ -175,6 +180,7 @@ var AllFeatureGates = map[featuregate.Feature]featuregate.FeatureSpec{
 	StrictAuditPolicyValidation:    {Default: false, PreRelease: featuregate.Alpha},
 	AllowlistSeedReferences:        {Default: true, PreRelease: featuregate.Beta},
 	MutableShootDomains:            {Default: false, PreRelease: featuregate.Alpha},
+	PersesShoot:                    {Default: false, PreRelease: featuregate.Alpha},
 }
 
 // GetFeatures returns a feature gate map with the respective specifications. Non-existing feature gates are ignored.
