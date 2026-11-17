@@ -39,6 +39,7 @@ The following tables are a summary of the feature gates that you can set on diff
 | StrictAuditPolicyValidation    | `false` | `Alpha` | `1.152` |         |
 | AllowlistSeedReferences        | `false` | `Alpha` | `1.155` |         |
 | MutableShootDomains            | `false` | `Alpha` | `1.155` |         |
+| PersesShoot                    | `false` | `Alpha` | `1.156` |         |
 
 ## Feature Gates for Graduated or Deprecated Features
 
@@ -307,3 +308,4 @@ A *General Availability* (GA) feature is also referred to as a *stable* feature.
 | StrictAuditPolicyValidation    | `gardener-admission-controller`, `gardener-operator` | Rejects a Shoot's or Garden's referenced audit policy ConfigMap if it contains unknown or misspelled fields, instead of silently dropping them. |
 | AllowlistSeedReferences        | `gardener-apiserver`                                | Enforces that resources (`Secret`s, `ConfigMap`s, `WorkloadIdentity`s) referenced in a `Seed`'s spec must carry the `seed.gardener.cloud/names` annotation listing the seed's name (or `*` as a wildcard) before the reference is accepted. `gardener-controller-manager` automatically stamps the annotation on create/update/delete of `Gardenlet` or `ManagedSeed` objects. |
 | MutableShootDomains            | `gardener-apiserver`, `gardenlet`                   | Allows changing a `Shoot`'s external domain (`spec.dns.domain`) together with the start of a CA rotation. The old and the new domain are served until the rotation is completed, see [Changing the External Domain](../usage/shoot-operations/shoot_credentials_rotation.md#changing-the-external-domain) and [GEP-0066](https://github.com/gardener/enhancements/tree/main/geps/0066-make-shoot-domains-mutable). |
+| PersesShoot                    | `gardenlet`                                         | Enables the deployment of a [Perses](https://perses.dev/) instance (`perses-shoot`) in the control plane of shoot clusters, next to Plutono. The instance only shows the dashboards that have already been migrated from Plutono, and the dashboards that extensions provide as `PersesDashboard` resources.                                                                   |
