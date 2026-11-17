@@ -111,6 +111,7 @@ var _ = Describe("controlPlaneBootstrap", func() {
 				HaveField("Name", "gardener-user.service"),
 				HaveField("Name", "gardener-user.path"),
 				HaveField("Name", "sshd-ensurer.service"),
+				HaveField("Name", "restart-sshd.service"),
 			))
 			Expect(actual.Spec.Files).To(ConsistOf(
 				HaveField("Path", "/var/lib/gardener-user/run.sh"),
@@ -129,6 +130,12 @@ var _ = Describe("controlPlaneBootstrap", func() {
 					HaveField("Path", "/var/lib/gardener-node-agent/machine-name"),
 					HaveField("Content.Inline.Data", "<<MACHINE_NAME>>"),
 					HaveField("Content.TransmitUnencoded", HaveValue(BeTrue())),
+				),
+				And(
+					HaveField("Path", "/etc/ssh/ssh_host_rsa_key"),
+					HaveField("Permissions", new(int32(0600))),
+					HaveField("Content.Inline.Encoding", "b64"),
+					HaveField("Content.Inline.Data", Not(BeEmpty())),
 				),
 			))
 
