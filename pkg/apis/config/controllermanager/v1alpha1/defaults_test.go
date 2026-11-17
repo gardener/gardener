@@ -444,6 +444,31 @@ var _ = Describe("Defaults", func() {
 		})
 	})
 
+	Describe("GardenletControllerConfiguration defaulting", func() {
+		It("should default GardenletControllerConfiguration correctly", func() {
+			expected := &GardenletControllerConfiguration{
+				ConcurrentSyncs: new(DefaultControllerConcurrentSyncs),
+			}
+			SetObjectDefaults_ControllerManagerConfiguration(obj)
+
+			Expect(obj.Controllers.Gardenlet).To(Equal(expected))
+		})
+
+		It("should not default fields that are set", func() {
+			obj = &ControllerManagerConfiguration{
+				Controllers: ControllerManagerControllerConfiguration{
+					Gardenlet: &GardenletControllerConfiguration{
+						ConcurrentSyncs: new(int32(10)),
+					},
+				},
+			}
+			expected := obj.Controllers.Gardenlet.DeepCopy()
+			SetObjectDefaults_ControllerManagerConfiguration(obj)
+
+			Expect(obj.Controllers.Gardenlet).To(Equal(expected))
+		})
+	})
+
 	Describe("QuotaControllerConfiguration defaulting", func() {
 		It("should default QuotaControllerConfiguration correctly", func() {
 			expected := &QuotaControllerConfiguration{

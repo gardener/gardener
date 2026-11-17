@@ -187,6 +187,13 @@ func SetDefaults_ExposureClassControllerConfiguration(obj *ExposureClassControll
 	}
 }
 
+// SetDefaults_GardenletControllerConfiguration sets defaults for the GardenletControllerConfiguration.
+func SetDefaults_GardenletControllerConfiguration(obj *GardenletControllerConfiguration) {
+	if obj.ConcurrentSyncs == nil {
+		obj.ConcurrentSyncs = new(DefaultControllerConcurrentSyncs)
+	}
+}
+
 // SetDefaults_QuotaControllerConfiguration sets defaults for the QuotaControllerConfiguration.
 func SetDefaults_QuotaControllerConfiguration(obj *QuotaControllerConfiguration) {
 	if obj.ConcurrentSyncs == nil {
@@ -354,6 +361,9 @@ func SetDefaults_ControllerManagerControllerConfiguration(obj *ControllerManager
 	}
 	if obj.ExposureClass == nil {
 		obj.ExposureClass = &ExposureClassControllerConfiguration{}
+	}
+	if obj.Gardenlet == nil {
+		obj.Gardenlet = &GardenletControllerConfiguration{}
 	}
 	if obj.Project == nil {
 		obj.Project = &ProjectControllerConfiguration{}
