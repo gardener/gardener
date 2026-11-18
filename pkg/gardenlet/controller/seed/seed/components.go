@@ -730,6 +730,7 @@ func (r *Reconciler) newPlutono(
 		false,
 		false,
 		v1beta1helper.SeedSettingVerticalPodAutoscalerEnabled(seed.GetInfo().Spec.Settings),
+		v1beta1helper.SeedSettingPersistentVolumeClaimAutoscalerEnabled(seed.GetInfo().Spec.Settings),
 		wildcardCertName,
 		seedIsGarden,
 		istioIngressGatewayLabels,
