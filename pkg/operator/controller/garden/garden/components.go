@@ -1150,6 +1150,7 @@ func (r *Reconciler) newPlutono(
 		true,
 		false,
 		vpaEnabled(garden.Spec.RuntimeCluster.Settings),
+		pvcAutoscalerEnabled(garden.Spec.RuntimeCluster.Settings),
 		wildcardCertSecretName,
 		false,
 		ingressGatewayValues[0].Labels,
