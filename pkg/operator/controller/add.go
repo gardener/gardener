@@ -172,7 +172,7 @@ func AddToManager(operatorCancel context.CancelFunc, mgr manager.Manager, cfg *o
 					r := &tokenrequestor.Reconciler{
 						ConcurrentSyncs:        int(ptr.Deref(cfg.Controllers.TokenRequestor.ConcurrentSyncs, 0)),
 						APIAudiences:           []string{v1beta1constants.GardenerAudience},
-						Classes:                []string{resourcesv1alpha1.ResourceManagerClassGarden, resourcesv1alpha1.ResourceManagerClassGardenTransitional},
+						Classes:                []string{resourcesv1alpha1.ResourceManagerClassGarden},
 						TargetDefaultNamespace: TargetNamespaceForTokenRequestorController(),
 					}
 					r.WatchRegisterers = []func(runtimecontroller.Controller) error{
@@ -208,7 +208,7 @@ func MapToCAInjectionSecrets(log logr.Logger, c client.Client) handler.MapFunc {
 		for _, secret := range secrets.Items {
 			injectCA, _ := strconv.ParseBool(secret.Annotations[resourcesv1alpha1.ServiceAccountInjectCABundle])
 			class := secret.Labels[resourcesv1alpha1.ResourceManagerClass]
-			if injectCA && (class == resourcesv1alpha1.ResourceManagerClassGarden || class == resourcesv1alpha1.ResourceManagerClassGardenTransitional) {
+			if injectCA && class == resourcesv1alpha1.ResourceManagerClassGarden {
 				requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&secret)})
 			}
 		}
