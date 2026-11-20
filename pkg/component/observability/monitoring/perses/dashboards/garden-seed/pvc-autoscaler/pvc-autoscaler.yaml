@@ -1,0 +1,464 @@
+kind: Dashboard
+metadata:
+  name: pvc-autoscaler
+  project: garden
+spec:
+  display:
+    name: PVC Autoscaler
+  variables:
+    - kind: ListVariable
+      spec:
+        display:
+          hidden: false
+        defaultValue: seed-prometheus
+        allowAllValue: false
+        allowMultiple: false
+        plugin:
+          kind: DatasourceVariable
+          spec:
+            datasourcePluginKind: PrometheusDatasource
+        name: datasource
+    - kind: ListVariable
+      spec:
+        display:
+          name: pod
+          hidden: false
+        allowAllValue: true
+        allowMultiple: false
+        sort: alphabetical-asc
+        plugin:
+          kind: PrometheusLabelValuesVariable
+          spec:
+            labelName: pod
+            matchers:
+              - pvc_autoscaler_resized_total
+        name: pod
+  panels:
+    "0_0":
+      kind: Panel
+      spec:
+        display:
+          name: Total resizes
+          description: Total number of times a PVC has been resized.
+        plugin:
+          kind: StatChart
+          spec:
+            calculation: last-number
+            colorMode: value
+            format:
+              unit: decimal
+              decimalPlaces: 0
+            sparkline: {}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  datasource:
+                    kind: PrometheusDatasource
+                  minStep: ""
+                  query: sum(pvc_autoscaler_resized_total{pod=~"$pod"})
+                  seriesNameFormat: ""
+    "0_1":
+      kind: Panel
+      spec:
+        display:
+          name: Total threshold reached
+          description: Total number of times the utilization threshold (space or inodes) has been reached for a PVC.
+        plugin:
+          kind: StatChart
+          spec:
+            calculation: last-number
+            colorMode: value
+            format:
+              unit: decimal
+              decimalPlaces: 0
+            sparkline: {}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  datasource:
+                    kind: PrometheusDatasource
+                  minStep: ""
+                  query: sum(pvc_autoscaler_threshold_reached_total{pod=~"$pod"})
+                  seriesNameFormat: ""
+    "0_2":
+      kind: Panel
+      spec:
+        display:
+          name: Total max capacity reached
+          description: Total number of times the max capacity has been reached for a PVC. PVCs that frequently hit this limit may need a higher maximum capacity.
+        plugin:
+          kind: StatChart
+          spec:
+            calculation: last-number
+            colorMode: value
+            format:
+              unit: decimal
+              decimalPlaces: 0
+            sparkline: {}
+            thresholds:
+              steps:
+                - color: '#f2495c'
+                  value: 1
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  datasource:
+                    kind: PrometheusDatasource
+                  minStep: ""
+                  query: sum(pvc_autoscaler_max_capacity_reached_total{pod=~"$pod"})
+                  seriesNameFormat: ""
+    "0_3":
+      kind: Panel
+      spec:
+        display:
+          name: Total skipped
+          description: Total number of times a PVC has been skipped from reconciliation.
+        plugin:
+          kind: StatChart
+          spec:
+            calculation: last-number
+            colorMode: value
+            format:
+              unit: decimal
+              decimalPlaces: 0
+            sparkline: {}
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  datasource:
+                    kind: PrometheusDatasource
+                  minStep: ""
+                  query: sum(pvc_autoscaler_skipped_total{pod=~"$pod"})
+                  seriesNameFormat: ""
+    "1_0":
+      kind: Panel
+      spec:
+        display:
+          name: Resize rate per PVC (per minute)
+          description: Rate of PVC resizes, per PVC, per minute.
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend:
+              mode: list
+              position: bottom
+              size: small
+            visual:
+              areaOpacity: 0
+              connectNulls: false
+              display: line
+              lineWidth: 1
+            yAxis:
+              min: 0
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  datasource:
+                    kind: PrometheusDatasource
+                  minStep: ""
+                  query: sum(rate(pvc_autoscaler_resized_total{pod=~"$pod"}[$__rate_interval])) by (namespace, persistentvolumeclaim) * 60
+                  seriesNameFormat: "{{namespace}}/{{persistentvolumeclaim}}"
+    "1_1":
+      kind: Panel
+      spec:
+        display:
+          name: Total resizes per PVC
+          description: Cumulative number of resizes, per PVC.
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend:
+              mode: list
+              position: bottom
+              size: small
+            visual:
+              areaOpacity: 0
+              connectNulls: false
+              display: line
+              lineWidth: 1
+            yAxis:
+              min: 0
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  datasource:
+                    kind: PrometheusDatasource
+                  minStep: ""
+                  query: sum(pvc_autoscaler_resized_total{pod=~"$pod"}) by (namespace, persistentvolumeclaim)
+                  seriesNameFormat: "{{namespace}}/{{persistentvolumeclaim}}"
+    "2_0":
+      kind: Panel
+      spec:
+        display:
+          name: Threshold reached rate by reason (per minute)
+          description: Rate at which the utilization threshold has been reached, split by reason (space or inodes), per minute.
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend:
+              mode: list
+              position: bottom
+              size: small
+            visual:
+              areaOpacity: 0
+              connectNulls: false
+              display: line
+              lineWidth: 1
+            yAxis:
+              min: 0
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  datasource:
+                    kind: PrometheusDatasource
+                  minStep: ""
+                  query: sum(rate(pvc_autoscaler_threshold_reached_total{pod=~"$pod"}[$__rate_interval])) by (persistentvolumeclaim, reason) * 60
+                  seriesNameFormat: "{{persistentvolumeclaim}} ({{reason}})"
+    "2_1":
+      kind: Panel
+      spec:
+        display:
+          name: Total threshold reached by reason
+          description: Cumulative number of times the utilization threshold has been reached, split by reason (space or inodes).
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend:
+              mode: list
+              position: bottom
+              size: small
+            visual:
+              areaOpacity: 0
+              connectNulls: false
+              display: line
+              lineWidth: 1
+            yAxis:
+              min: 0
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  datasource:
+                    kind: PrometheusDatasource
+                  minStep: ""
+                  query: sum(pvc_autoscaler_threshold_reached_total{pod=~"$pod"}) by (persistentvolumeclaim, reason)
+                  seriesNameFormat: "{{persistentvolumeclaim}} ({{reason}})"
+    "3_0":
+      kind: Panel
+      spec:
+        display:
+          name: Max capacity reached per PVC
+          description: Cumulative number of times the configured max capacity has been reached, per PVC. A continuously growing series indicates a PVC that cannot grow any further.
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend:
+              mode: list
+              position: bottom
+              size: small
+            visual:
+              areaOpacity: 0
+              connectNulls: false
+              display: line
+              lineWidth: 1
+            yAxis:
+              min: 0
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  datasource:
+                    kind: PrometheusDatasource
+                  minStep: ""
+                  query: sum(pvc_autoscaler_max_capacity_reached_total{pod=~"$pod"}) by (namespace, persistentvolumeclaim)
+                  seriesNameFormat: "{{namespace}}/{{persistentvolumeclaim}}"
+    "4_0":
+      kind: Panel
+      spec:
+        display:
+          name: Skipped rate by reason (per minute)
+          description: Rate at which PVCs have been skipped from reconciliation, split by reason, per minute.
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend:
+              mode: list
+              position: bottom
+              size: small
+            visual:
+              areaOpacity: 0
+              connectNulls: false
+              display: line
+              lineWidth: 1
+            yAxis:
+              min: 0
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  datasource:
+                    kind: PrometheusDatasource
+                  minStep: ""
+                  query: sum(rate(pvc_autoscaler_skipped_total{pod=~"$pod"}[$__rate_interval])) by (persistentvolumeclaim, reason) * 60
+                  seriesNameFormat: "{{persistentvolumeclaim}} ({{reason}})"
+    "4_1":
+      kind: Panel
+      spec:
+        display:
+          name: Total skipped by reason
+          description: Cumulative number of times PVCs have been skipped from reconciliation, split by reason.
+        plugin:
+          kind: TimeSeriesChart
+          spec:
+            legend:
+              mode: list
+              position: bottom
+              size: small
+            visual:
+              areaOpacity: 0
+              connectNulls: false
+              display: line
+              lineWidth: 1
+            yAxis:
+              min: 0
+        queries:
+          - kind: TimeSeriesQuery
+            spec:
+              plugin:
+                kind: PrometheusTimeSeriesQuery
+                spec:
+                  datasource:
+                    kind: PrometheusDatasource
+                  minStep: ""
+                  query: sum(pvc_autoscaler_skipped_total{pod=~"$pod"}) by (persistentvolumeclaim, reason)
+                  seriesNameFormat: "{{persistentvolumeclaim}} ({{reason}})"
+  layouts:
+    - kind: Grid
+      spec:
+        display:
+          title: Overview
+          collapse:
+            open: true
+        items:
+          - x: 0
+            "y": 0
+            width: 6
+            height: 4
+            content:
+              $ref: '#/spec/panels/0_0'
+          - x: 6
+            "y": 0
+            width: 6
+            height: 4
+            content:
+              $ref: '#/spec/panels/0_1'
+          - x: 12
+            "y": 0
+            width: 6
+            height: 4
+            content:
+              $ref: '#/spec/panels/0_2'
+          - x: 18
+            "y": 0
+            width: 6
+            height: 4
+            content:
+              $ref: '#/spec/panels/0_3'
+    - kind: Grid
+      spec:
+        display:
+          title: Resizes
+          collapse:
+            open: true
+        items:
+          - x: 0
+            "y": 4
+            width: 12
+            height: 8
+            content:
+              $ref: '#/spec/panels/1_0'
+          - x: 12
+            "y": 4
+            width: 12
+            height: 8
+            content:
+              $ref: '#/spec/panels/1_1'
+    - kind: Grid
+      spec:
+        display:
+          title: Threshold reached
+          collapse:
+            open: true
+        items:
+          - x: 0
+            "y": 12
+            width: 12
+            height: 8
+            content:
+              $ref: '#/spec/panels/2_0'
+          - x: 12
+            "y": 12
+            width: 12
+            height: 8
+            content:
+              $ref: '#/spec/panels/2_1'
+    - kind: Grid
+      spec:
+        display:
+          title: Max capacity reached
+          collapse:
+            open: true
+        items:
+          - x: 0
+            "y": 20
+            width: 24
+            height: 8
+            content:
+              $ref: '#/spec/panels/3_0'
+    - kind: Grid
+      spec:
+        display:
+          title: Skipped reconciliations
+          collapse:
+            open: true
+        items:
+          - x: 0
+            "y": 28
+            width: 12
+            height: 8
+            content:
+              $ref: '#/spec/panels/4_0'
+          - x: 12
+            "y": 28
+            width: 12
+            height: 8
+            content:
+              $ref: '#/spec/panels/4_1'
+  duration: 24h

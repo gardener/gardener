@@ -130,6 +130,9 @@ func (p *perses) selectDashboards() (map[string]embed.FS, sets.Set[string]) {
 		if !p.values.IncludeIstioDashboards {
 			ignorePaths.Insert("istio")
 		}
+		if !p.values.PVCAutoscalerEnabled {
+			ignorePaths.Insert("pvc-autoscaler")
+		}
 		return requiredDashboards, ignorePaths
 	}
 
@@ -147,6 +150,9 @@ func (p *perses) selectDashboards() (map[string]embed.FS, sets.Set[string]) {
 	}
 	if !p.values.VPAEnabled {
 		ignorePaths.Insert("vpa")
+	}
+	if !p.values.PVCAutoscalerEnabled {
+		ignorePaths.Insert("pvc-autoscaler")
 	}
 	return requiredDashboards, ignorePaths
 }
