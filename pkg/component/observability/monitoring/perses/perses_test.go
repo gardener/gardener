@@ -663,14 +663,32 @@ var _ = Describe("Perses", func() {
 					})
 				})
 
+				Context("seed cluster with PVC autoscaler enabled", func() {
+					BeforeEach(func() {
+						values.PVCAutoscalerEnabled = true
+					})
+
+					It("should additionally deploy the pvc-autoscaler dashboard", func() {
+						expectDashboards(
+							"alerts", "extensions", "fluent-bit", "gardener-resource-usage-by-container", "gardener-resource-usage",
+							"pod-logs", "seed-deployments-replicas", "seed-resource-usage", "shoot-control-plane-resource-usage-overview",
+							"shoot-control-plane-resource-usage", "shoot-operation-duration", "systemd-logs", "vpa-misalignments",
+							"client-go", "controller-details", "controllers", "shoot-control-plane-resource-usage-by-owner-container",
+							"victorialogs", "webhook-details", "webhooks",
+							"pvc-autoscaler",
+						)
+					})
+				})
+
 				Context("garden cluster", func() {
 					BeforeEach(func() {
 						values.IsGardenCluster = true
 						values.IncludeIstioDashboards = true
 						values.VPAEnabled = true
+						values.PVCAutoscalerEnabled = true
 					})
 
-					It("should deploy the garden, garden-shoot, istio and vpa dashboards", func() {
+					It("should deploy the garden, garden-shoot, istio, vpa and pvc-autoscaler dashboards", func() {
 						expectDashboards(
 							"container-runtime", "garden-alertmanager", "garden-alerts", "garden-availability", "garden-resource",
 							"garden-seed-resource-usage", "gardener-admission-controller", "gardener-admission-controller-seedauthorizer-details",
@@ -680,6 +698,7 @@ var _ = Describe("Perses", func() {
 							"apiserver-overview", "apiserver-request-duration-and-response-size", "apiserver-watch-details",
 							"apiserver-admission-details", "apiserver-request-details", "apiserver-storage-details",
 							"vpa-admission-controller", "vpa", "vpa-recommender", "vpa-updater",
+							"pvc-autoscaler",
 						)
 					})
 				})
