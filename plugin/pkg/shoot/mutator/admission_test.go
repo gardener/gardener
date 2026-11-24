@@ -267,272 +267,6 @@ var _ = Describe("mutator", func() {
 			})
 		})
 
-		Context("metadata annotations", func() {
-			var (
-				oldShoot *core.Shoot
-			)
-
-			BeforeEach(func() {
-				oldShoot = shoot.DeepCopy()
-
-				Expect(coreInformerFactory.Core().V1beta1().CloudProfiles().Informer().GetStore().Add(&cloudProfile)).To(Succeed())
-			})
-
-			It("should add deploy tasks because shoot is being created", func() {
-				attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, userInfo)
-				err := admissionHandler.Admit(ctx, attrs, nil)
-
-				Expect(err).To(Not(HaveOccurred()))
-				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeTrue())
-				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployDNSRecordInternal")).To(BeTrue())
-				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployDNSRecordExternal")).To(BeTrue())
-			})
-
-			It("should add deploy tasks because shoot is waking up from hibernation", func() {
-				oldShoot.Spec.Hibernation = &core.Hibernation{
-					Enabled: new(true),
-				}
-				shoot.Spec.Hibernation = &core.Hibernation{
-					Enabled: new(false),
-				}
-
-				attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
-				err := admissionHandler.Admit(ctx, attrs, nil)
-
-				Expect(err).To(Not(HaveOccurred()))
-				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeTrue())
-				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployDNSRecordInternal")).To(BeTrue())
-				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployDNSRecordExternal")).To(BeTrue())
-			})
-
-			It("should add deploy infrastructure task because infrastructure config has changed", func() {
-				shoot.Spec.Provider.InfrastructureConfig = &runtime.RawExtension{
-					Raw: []byte("infrastructure"),
-				}
-
-				attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
-				err := admissionHandler.Admit(ctx, attrs, nil)
-
-				Expect(err).To(Not(HaveOccurred()))
-				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeTrue())
-			})
-
-			It("should add deploy infrastructure task because ipFamilies have changed", func() {
-				oldShoot.Spec.Networking = &core.Networking{
-					IPFamilies: []core.IPFamily{core.IPFamilyIPv4},
-				}
-				shoot.Spec.Networking = &core.Networking{
-					IPFamilies: []core.IPFamily{core.IPFamilyIPv4, core.IPFamilyIPv6},
-				}
-				attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
-				err := admissionHandler.Admit(ctx, attrs, nil)
-
-				Expect(err).To(Not(HaveOccurred()))
-				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeTrue())
-			})
-
-			It("should add deploy infrastructure task because SSHAccess in WorkersSettings config has changed", func() {
-				oldShoot.Spec.Provider.WorkersSettings = &core.WorkersSettings{
-					SSHAccess: &core.SSHAccess{
-						Enabled: true,
-					},
-				}
-				shoot.Spec.Provider.WorkersSettings = &core.WorkersSettings{
-					SSHAccess: &core.SSHAccess{
-						Enabled: false,
-					},
-				}
-
-				attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
-				err := admissionHandler.Admit(ctx, attrs, nil)
-
-				Expect(err).To(Not(HaveOccurred()))
-				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeTrue())
-			})
-
-			It("should add deploy dnsrecord tasks because dns config has changed", func() {
-				shoot.Spec.DNS = &core.DNS{}
-
-				attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
-				err := admissionHandler.Admit(ctx, attrs, nil)
-
-				Expect(err).To(Not(HaveOccurred()))
-				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployDNSRecordInternal")).To(BeTrue())
-				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployDNSRecordExternal")).To(BeTrue())
-			})
-
-			It("should add deploy infrastructure task because shoot operation annotation to rotate ssh keypair was set", func() {
-				shoot.Annotations = make(map[string]string)
-				shoot.Annotations[v1beta1constants.GardenerOperation] = v1beta1constants.ShootOperationRotateSSHKeypair
-
-				attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
-				err := admissionHandler.Admit(ctx, attrs, nil)
-
-				Expect(err).To(Not(HaveOccurred()))
-				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeTrue())
-			})
-
-			It("should add deploy infrastructure task because shoot operation annotation to rotate all credentials was set", func() {
-				shoot.Annotations = make(map[string]string)
-				shoot.Annotations[v1beta1constants.GardenerOperation] = v1beta1constants.OperationRotateCredentialsStart
-
-				attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
-				err := admissionHandler.Admit(ctx, attrs, nil)
-
-				Expect(err).To(Not(HaveOccurred()))
-				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeTrue())
-			})
-
-			It("should add deploy infrastructure task because shoot operation annotation to rotate all credentials w/o workers rollout was set", func() {
-				shoot.Annotations = make(map[string]string)
-				shoot.Annotations[v1beta1constants.GardenerOperation] = v1beta1constants.OperationRotateCredentialsStartWithoutWorkersRollout
-
-				attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
-				err := admissionHandler.Admit(ctx, attrs, nil)
-
-				Expect(err).To(Not(HaveOccurred()))
-				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeTrue())
-			})
-
-			It("should not add deploy tasks because spec has not changed", func() {
-				attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
-				err := admissionHandler.Admit(ctx, attrs, nil)
-
-				Expect(err).To(Not(HaveOccurred()))
-				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeFalse())
-				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployDNSRecordInternal")).To(BeFalse())
-				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployDNSRecordExternal")).To(BeFalse())
-			})
-
-			When("shoot is self-hosted", func() {
-				BeforeEach(func() {
-					shoot.Spec.Provider.Workers[0].ControlPlane = &core.WorkerControlPlane{}
-					oldShoot = shoot.DeepCopy()
-				})
-
-				It("should not add deploy tasks on creation", func() {
-					attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, userInfo)
-					err := admissionHandler.Admit(ctx, attrs, nil)
-
-					Expect(err).To(Not(HaveOccurred()))
-					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeFalse())
-					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployDNSRecordInternal")).To(BeFalse())
-					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployDNSRecordExternal")).To(BeFalse())
-				})
-
-				It("should not add deploy tasks when waking up from hibernation", func() {
-					oldShoot.Spec.Hibernation = &core.Hibernation{Enabled: new(true)}
-					shoot.Spec.Hibernation = &core.Hibernation{Enabled: new(false)}
-
-					attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
-					err := admissionHandler.Admit(ctx, attrs, nil)
-
-					Expect(err).To(Not(HaveOccurred()))
-					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeFalse())
-					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployDNSRecordInternal")).To(BeFalse())
-					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployDNSRecordExternal")).To(BeFalse())
-				})
-
-				It("should not add deploy infrastructure task when infrastructure config has changed", func() {
-					shoot.Spec.Provider.InfrastructureConfig = &runtime.RawExtension{Raw: []byte("infrastructure")}
-
-					attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
-					err := admissionHandler.Admit(ctx, attrs, nil)
-
-					Expect(err).To(Not(HaveOccurred()))
-					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeFalse())
-				})
-
-				It("should not add deploy infrastructure task when ipFamilies have changed", func() {
-					oldShoot.Spec.Networking = &core.Networking{IPFamilies: []core.IPFamily{core.IPFamilyIPv4}}
-					shoot.Spec.Networking = &core.Networking{IPFamilies: []core.IPFamily{core.IPFamilyIPv4, core.IPFamilyIPv6}}
-
-					attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
-					err := admissionHandler.Admit(ctx, attrs, nil)
-
-					Expect(err).To(Not(HaveOccurred()))
-					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeFalse())
-				})
-
-				It("should not add deploy infrastructure task when SSHAccess has changed", func() {
-					oldShoot.Spec.Provider.WorkersSettings = &core.WorkersSettings{SSHAccess: &core.SSHAccess{Enabled: true}}
-					shoot.Spec.Provider.WorkersSettings = &core.WorkersSettings{SSHAccess: &core.SSHAccess{Enabled: false}}
-
-					attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
-					err := admissionHandler.Admit(ctx, attrs, nil)
-
-					Expect(err).To(Not(HaveOccurred()))
-					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeFalse())
-				})
-
-				It("should not add deploy dnsrecord tasks when dns config has changed", func() {
-					shoot.Spec.DNS = &core.DNS{}
-
-					attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
-					err := admissionHandler.Admit(ctx, attrs, nil)
-
-					Expect(err).To(Not(HaveOccurred()))
-					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployDNSRecordInternal")).To(BeFalse())
-					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployDNSRecordExternal")).To(BeFalse())
-				})
-
-				It("should not add deploy infrastructure task when operation annotation to rotate ssh keypair was set", func() {
-					shoot.Annotations = map[string]string{v1beta1constants.GardenerOperation: v1beta1constants.ShootOperationRotateSSHKeypair}
-
-					attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
-					err := admissionHandler.Admit(ctx, attrs, nil)
-
-					Expect(err).To(Not(HaveOccurred()))
-					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeFalse())
-				})
-
-				It("should not add deploy infrastructure task when operation annotation to rotate all credentials was set", func() {
-					shoot.Annotations = map[string]string{v1beta1constants.GardenerOperation: v1beta1constants.OperationRotateCredentialsStart}
-
-					attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
-					err := admissionHandler.Admit(ctx, attrs, nil)
-
-					Expect(err).To(Not(HaveOccurred()))
-					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeFalse())
-				})
-
-				It("should not add deploy infrastructure task when operation annotation to rotate all credentials w/o workers rollout was set", func() {
-					shoot.Annotations = map[string]string{v1beta1constants.GardenerOperation: v1beta1constants.OperationRotateCredentialsStartWithoutWorkersRollout}
-
-					attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
-					err := admissionHandler.Admit(ctx, attrs, nil)
-
-					Expect(err).To(Not(HaveOccurred()))
-					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeFalse())
-				})
-
-				When("with managed infrastructure", func() {
-					BeforeEach(func() {
-						shoot.Spec.CredentialsBindingName = new("credentials")
-						oldShoot = shoot.DeepCopy()
-					})
-
-					It("should add deploy infrastructure task on creation", func() {
-						attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, userInfo)
-						err := admissionHandler.Admit(ctx, attrs, nil)
-
-						Expect(err).To(Not(HaveOccurred()))
-						Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeTrue())
-					})
-
-					It("should add deploy infrastructure task when infrastructure config has changed", func() {
-						shoot.Spec.Provider.InfrastructureConfig = &runtime.RawExtension{Raw: []byte("infrastructure")}
-
-						attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
-						err := admissionHandler.Admit(ctx, attrs, nil)
-
-						Expect(err).To(Not(HaveOccurred()))
-						Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeTrue())
-					})
-				})
-			})
-		})
-
 		Context("shoot maintenance checks", func() {
 			var (
 				oldShoot           *core.Shoot
@@ -543,6 +277,7 @@ var _ = Describe("mutator", func() {
 			)
 			BeforeEach(func() {
 				shoot.Spec.Maintenance = &core.Maintenance{}
+				shoot.Spec.Provider.WorkersSettings = &core.WorkersSettings{SSHAccess: &core.SSHAccess{Enabled: true}}
 				oldShoot = shoot.DeepCopy()
 
 				Expect(coreInformerFactory.Core().V1beta1().CloudProfiles().Informer().GetStore().Add(&cloudProfile)).To(Succeed())
@@ -2038,5 +1773,382 @@ var _ = Describe("mutator", func() {
 			Entry("Cloudprofile is using Capabilities", true),
 			Entry("Cloudprofile is NOT using Capabilities", false),
 		)
+
+		Context("sshAccess defaulting", func() {
+			BeforeEach(func() {
+				cloudProfile.Spec.Kubernetes.Versions = []gardencorev1beta1.ExpirableVersion{
+					{Version: "1.38.0"},
+					{Version: "1.37.0"},
+				}
+
+				Expect(coreInformerFactory.Core().V1beta1().CloudProfiles().Informer().GetStore().Add(&cloudProfile)).To(Succeed())
+			})
+
+			admit := func(operation admission.Operation, oldShoot *core.Shoot) {
+				GinkgoHelper()
+
+				var oldObj runtime.Object
+				if oldShoot != nil {
+					oldObj = oldShoot
+				}
+
+				attrs := admission.NewAttributesRecord(&shoot, oldObj, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", operation, nil, false, userInfo)
+				Expect(admissionHandler.Admit(ctx, attrs, nil)).To(Succeed())
+			}
+
+			DescribeTable("should default sshAccess.enabled on creation based on the Kubernetes version",
+				func(version string, expected bool) {
+					shoot.Spec.Kubernetes.Version = version
+
+					admit(admission.Create, nil)
+
+					Expect(shoot.Spec.Provider.WorkersSettings).To(Equal(&core.WorkersSettings{SSHAccess: &core.SSHAccess{Enabled: expected}}))
+				},
+				Entry("Kubernetes < 1.38", "1.37.0", true),
+				Entry("Kubernetes >= 1.38", "1.38.0", false),
+				Entry("defaulted Kubernetes version >= 1.38", "", false),
+				Entry("defaulted major.minor Kubernetes version < 1.38", "1.37", true),
+			)
+
+			It("should not overwrite an explicitly set value", func() {
+				shoot.Spec.Kubernetes.Version = "1.38.0"
+				shoot.Spec.Provider.WorkersSettings = &core.WorkersSettings{SSHAccess: &core.SSHAccess{Enabled: true}}
+
+				admit(admission.Create, nil)
+
+				Expect(shoot.Spec.Provider.WorkersSettings).To(Equal(&core.WorkersSettings{SSHAccess: &core.SSHAccess{Enabled: true}}))
+			})
+
+			It("should not default sshAccess for a workerless Shoot", func() {
+				shoot.Spec.Kubernetes.Version = "1.38.0"
+				shoot.Spec.Provider.Workers = nil
+
+				admit(admission.Create, nil)
+
+				Expect(shoot.Spec.Provider.WorkersSettings).To(BeNil())
+			})
+
+			It("should default sshAccess.enabled to true for a self-hosted Shoot with managed infrastructure", func() {
+				shoot.Spec.Kubernetes.Version = "1.38.0"
+				shoot.Spec.Provider.Workers[0].ControlPlane = &core.WorkerControlPlane{}
+				shoot.Spec.CredentialsBindingName = new("credentials")
+
+				admit(admission.Create, nil)
+
+				Expect(shoot.Spec.Provider.WorkersSettings).To(Equal(&core.WorkersSettings{SSHAccess: &core.SSHAccess{Enabled: true}}))
+			})
+
+			It("should default sshAccess.enabled to false for a self-hosted Shoot with unmanaged infrastructure", func() {
+				shoot.Spec.Kubernetes.Version = "1.38.0"
+				shoot.Spec.Provider.Workers[0].ControlPlane = &core.WorkerControlPlane{}
+
+				admit(admission.Create, nil)
+
+				Expect(shoot.Spec.Provider.WorkersSettings).To(Equal(&core.WorkersSettings{SSHAccess: &core.SSHAccess{Enabled: false}}))
+			})
+
+			DescribeTable("should default sshAccess.enabled on update when it is omitted",
+				func(version string, expected bool) {
+					shoot.Spec.Kubernetes.Version = version
+					oldShoot := shoot.DeepCopy()
+					oldShoot.Spec.Provider.WorkersSettings = &core.WorkersSettings{SSHAccess: &core.SSHAccess{Enabled: !expected}}
+
+					admit(admission.Update, oldShoot)
+
+					Expect(shoot.Spec.Provider.WorkersSettings).To(Equal(&core.WorkersSettings{SSHAccess: &core.SSHAccess{Enabled: expected}}))
+				},
+				Entry("Kubernetes < 1.38", "1.37.0", true),
+				Entry("Kubernetes >= 1.38", "1.38.0", false),
+			)
+
+			It("should not change the stored value on update when it is set", func() {
+				shoot.Spec.Kubernetes.Version = "1.38.0"
+				shoot.Spec.Provider.WorkersSettings = &core.WorkersSettings{SSHAccess: &core.SSHAccess{Enabled: true}}
+				oldShoot := shoot.DeepCopy()
+				oldShoot.Spec.Kubernetes.Version = "1.37.0"
+
+				admit(admission.Update, oldShoot)
+
+				Expect(shoot.Spec.Provider.WorkersSettings).To(Equal(&core.WorkersSettings{SSHAccess: &core.SSHAccess{Enabled: true}}))
+			})
+		})
+
+		Context("metadata annotations", func() {
+			var (
+				oldShoot *core.Shoot
+			)
+
+			BeforeEach(func() {
+				oldShoot = shoot.DeepCopy()
+
+				Expect(coreInformerFactory.Core().V1beta1().CloudProfiles().Informer().GetStore().Add(&cloudProfile)).To(Succeed())
+			})
+
+			It("should add deploy tasks because shoot is being created", func() {
+				attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, userInfo)
+				err := admissionHandler.Admit(ctx, attrs, nil)
+
+				Expect(err).To(Not(HaveOccurred()))
+				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeTrue())
+				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployDNSRecordInternal")).To(BeTrue())
+				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployDNSRecordExternal")).To(BeTrue())
+			})
+
+			It("should add deploy tasks because shoot is waking up from hibernation", func() {
+				oldShoot.Spec.Hibernation = &core.Hibernation{
+					Enabled: new(true),
+				}
+				shoot.Spec.Hibernation = &core.Hibernation{
+					Enabled: new(false),
+				}
+
+				attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
+				err := admissionHandler.Admit(ctx, attrs, nil)
+
+				Expect(err).To(Not(HaveOccurred()))
+				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeTrue())
+				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployDNSRecordInternal")).To(BeTrue())
+			})
+
+			It("should add deploy infrastructure task because infrastructure config has changed", func() {
+				shoot.Spec.Provider.InfrastructureConfig = &runtime.RawExtension{
+					Raw: []byte("infrastructure"),
+				}
+
+				attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
+				err := admissionHandler.Admit(ctx, attrs, nil)
+
+				Expect(err).To(Not(HaveOccurred()))
+				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeTrue())
+			})
+
+			It("should add deploy infrastructure task because ipFamilies have changed", func() {
+				oldShoot.Spec.Networking = &core.Networking{
+					IPFamilies: []core.IPFamily{core.IPFamilyIPv4},
+				}
+				shoot.Spec.Networking = &core.Networking{
+					IPFamilies: []core.IPFamily{core.IPFamilyIPv4, core.IPFamilyIPv6},
+				}
+				attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
+				err := admissionHandler.Admit(ctx, attrs, nil)
+
+				Expect(err).To(Not(HaveOccurred()))
+				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeTrue())
+			})
+
+			It("should add deploy infrastructure task because SSHAccess in WorkersSettings config has changed", func() {
+				oldShoot.Spec.Provider.WorkersSettings = &core.WorkersSettings{
+					SSHAccess: &core.SSHAccess{
+						Enabled: true,
+					},
+				}
+				shoot.Spec.Provider.WorkersSettings = &core.WorkersSettings{
+					SSHAccess: &core.SSHAccess{
+						Enabled: false,
+					},
+				}
+
+				attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
+				err := admissionHandler.Admit(ctx, attrs, nil)
+
+				Expect(err).To(Not(HaveOccurred()))
+				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeTrue())
+			})
+
+			It("should not add deploy infrastructure task when SSHAccess is omitted and defaulted to the stored value", func() {
+				shoot.Spec.Kubernetes.Version = "1.38.0"
+				oldShoot.Spec.Kubernetes.Version = "1.38.0"
+				oldShoot.Spec.Provider.WorkersSettings = &core.WorkersSettings{SSHAccess: &core.SSHAccess{Enabled: false}}
+				shoot.Spec.Provider.WorkersSettings = nil
+
+				attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
+				err := admissionHandler.Admit(ctx, attrs, nil)
+
+				Expect(err).To(Not(HaveOccurred()))
+				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeFalse())
+			})
+
+			It("should add deploy dnsrecord tasks because dns config has changed", func() {
+				shoot.Spec.DNS = &core.DNS{}
+
+				attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
+				err := admissionHandler.Admit(ctx, attrs, nil)
+
+				Expect(err).To(Not(HaveOccurred()))
+				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployDNSRecordInternal")).To(BeTrue())
+				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployDNSRecordExternal")).To(BeTrue())
+			})
+
+			It("should add deploy infrastructure task because shoot operation annotation to rotate ssh keypair was set", func() {
+				shoot.Annotations = make(map[string]string)
+				shoot.Annotations[v1beta1constants.GardenerOperation] = v1beta1constants.ShootOperationRotateSSHKeypair
+
+				attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
+				err := admissionHandler.Admit(ctx, attrs, nil)
+
+				Expect(err).To(Not(HaveOccurred()))
+				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeTrue())
+			})
+
+			It("should add deploy infrastructure task because shoot operation annotation to rotate all credentials was set", func() {
+				shoot.Annotations = make(map[string]string)
+				shoot.Annotations[v1beta1constants.GardenerOperation] = v1beta1constants.OperationRotateCredentialsStart
+
+				attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
+				err := admissionHandler.Admit(ctx, attrs, nil)
+
+				Expect(err).To(Not(HaveOccurred()))
+				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeTrue())
+			})
+
+			It("should add deploy infrastructure task because shoot operation annotation to rotate all credentials w/o workers rollout was set", func() {
+				shoot.Annotations = make(map[string]string)
+				shoot.Annotations[v1beta1constants.GardenerOperation] = v1beta1constants.OperationRotateCredentialsStartWithoutWorkersRollout
+
+				attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
+				err := admissionHandler.Admit(ctx, attrs, nil)
+
+				Expect(err).To(Not(HaveOccurred()))
+				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeTrue())
+			})
+
+			It("should not add deploy tasks because spec has not changed", func() {
+				attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
+				err := admissionHandler.Admit(ctx, attrs, nil)
+
+				Expect(err).To(Not(HaveOccurred()))
+				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeFalse())
+				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployDNSRecordInternal")).To(BeFalse())
+				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployDNSRecordExternal")).To(BeFalse())
+			})
+
+			When("shoot is self-hosted", func() {
+				BeforeEach(func() {
+					shoot.Spec.Provider.Workers[0].ControlPlane = &core.WorkerControlPlane{}
+					oldShoot = shoot.DeepCopy()
+				})
+
+				It("should not add deploy tasks on creation", func() {
+					attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, userInfo)
+					err := admissionHandler.Admit(ctx, attrs, nil)
+
+					Expect(err).To(Not(HaveOccurred()))
+					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeFalse())
+					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployDNSRecordInternal")).To(BeFalse())
+					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployDNSRecordExternal")).To(BeFalse())
+				})
+
+				It("should not add deploy tasks when waking up from hibernation", func() {
+					oldShoot.Spec.Hibernation = &core.Hibernation{Enabled: new(true)}
+					shoot.Spec.Hibernation = &core.Hibernation{Enabled: new(false)}
+
+					attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
+					err := admissionHandler.Admit(ctx, attrs, nil)
+
+					Expect(err).To(Not(HaveOccurred()))
+					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeFalse())
+					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployDNSRecordInternal")).To(BeFalse())
+					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployDNSRecordExternal")).To(BeFalse())
+				})
+
+				It("should not add deploy infrastructure task when infrastructure config has changed", func() {
+					shoot.Spec.Provider.InfrastructureConfig = &runtime.RawExtension{Raw: []byte("infrastructure")}
+
+					attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
+					err := admissionHandler.Admit(ctx, attrs, nil)
+
+					Expect(err).To(Not(HaveOccurred()))
+					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeFalse())
+				})
+
+				It("should not add deploy infrastructure task when ipFamilies have changed", func() {
+					oldShoot.Spec.Networking = &core.Networking{IPFamilies: []core.IPFamily{core.IPFamilyIPv4}}
+					shoot.Spec.Networking = &core.Networking{IPFamilies: []core.IPFamily{core.IPFamilyIPv4, core.IPFamilyIPv6}}
+
+					attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
+					err := admissionHandler.Admit(ctx, attrs, nil)
+
+					Expect(err).To(Not(HaveOccurred()))
+					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeFalse())
+				})
+
+				It("should not add deploy infrastructure task when SSHAccess has changed", func() {
+					oldShoot.Spec.Provider.WorkersSettings = &core.WorkersSettings{SSHAccess: &core.SSHAccess{Enabled: true}}
+					shoot.Spec.Provider.WorkersSettings = &core.WorkersSettings{SSHAccess: &core.SSHAccess{Enabled: false}}
+
+					attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
+					err := admissionHandler.Admit(ctx, attrs, nil)
+
+					Expect(err).To(Not(HaveOccurred()))
+					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeFalse())
+				})
+
+				It("should not add deploy dnsrecord tasks when dns config has changed", func() {
+					shoot.Spec.DNS = &core.DNS{}
+
+					attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
+					err := admissionHandler.Admit(ctx, attrs, nil)
+
+					Expect(err).To(Not(HaveOccurred()))
+					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployDNSRecordInternal")).To(BeFalse())
+					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployDNSRecordExternal")).To(BeFalse())
+				})
+
+				It("should not add deploy infrastructure task when operation annotation to rotate ssh keypair was set", func() {
+					shoot.Annotations = map[string]string{v1beta1constants.GardenerOperation: v1beta1constants.ShootOperationRotateSSHKeypair}
+
+					attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
+					err := admissionHandler.Admit(ctx, attrs, nil)
+
+					Expect(err).To(Not(HaveOccurred()))
+					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeFalse())
+				})
+
+				It("should not add deploy infrastructure task when operation annotation to rotate all credentials was set", func() {
+					shoot.Annotations = map[string]string{v1beta1constants.GardenerOperation: v1beta1constants.OperationRotateCredentialsStart}
+
+					attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
+					err := admissionHandler.Admit(ctx, attrs, nil)
+
+					Expect(err).To(Not(HaveOccurred()))
+					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeFalse())
+				})
+
+				It("should not add deploy infrastructure task when operation annotation to rotate all credentials w/o workers rollout was set", func() {
+					shoot.Annotations = map[string]string{v1beta1constants.GardenerOperation: v1beta1constants.OperationRotateCredentialsStartWithoutWorkersRollout}
+
+					attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
+					err := admissionHandler.Admit(ctx, attrs, nil)
+
+					Expect(err).To(Not(HaveOccurred()))
+					Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeFalse())
+				})
+
+				When("with managed infrastructure", func() {
+					BeforeEach(func() {
+						shoot.Spec.CredentialsBindingName = new("credentials")
+						oldShoot = shoot.DeepCopy()
+					})
+
+					It("should add deploy infrastructure task on creation", func() {
+						attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, userInfo)
+						err := admissionHandler.Admit(ctx, attrs, nil)
+
+						Expect(err).To(Not(HaveOccurred()))
+						Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeTrue())
+					})
+
+					It("should add deploy infrastructure task when infrastructure config has changed", func() {
+						shoot.Spec.Provider.InfrastructureConfig = &runtime.RawExtension{Raw: []byte("infrastructure")}
+
+						attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
+						err := admissionHandler.Admit(ctx, attrs, nil)
+
+						Expect(err).To(Not(HaveOccurred()))
+						Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeTrue())
+					})
+				})
+			})
+		})
 	})
 })

@@ -254,10 +254,11 @@ This admission controller reacts on `CREATE` and `UPDATE` operations for `Shoot`
 
 It mutates the `Shoot` in the following way:
 - It sets the `gardener.cloud/created-by=<username>` annotation for newly created `Shoot` resources.
-- It maintains annotations used for Shoot lifecycle operations such as `shoot.gardener.cloud/tasks` and `maintenance.shoot.gardener.cloud/needs-retry-operation`.
 - It defaults Shoot `.spec.networking.pods` and `.spec.networking.services` fields in case they are not provided and the Seed specifies the `.spec.networks.shootDefaults` field.
 - It defaults the Shoot Kubernetes version (`.spec.kubernetes.version` and `.spec.provider.workers[].kubernetes.version`).
 - It defaults the Shoot machine image version (`.spec.provider.workers[].machine.image.{name,version}`).
+- It defaults the Shoot SSH access to the worker nodes (`.spec.provider.workersSettings.sshAccess.enabled`) based on the Shoot Kubernetes version. For more information, see [Shoot Worker Nodes Settings](../usage/shoot/shoot_workers_settings.md#ssh-access).
+- It maintains annotations used for Shoot lifecycle operations such as `shoot.gardener.cloud/tasks` and `maintenance.shoot.gardener.cloud/needs-retry-operation`.
 
 ## `ShootNodeLocalDNSEnabledByDefault`
 
