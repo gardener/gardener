@@ -1971,6 +1971,28 @@ var _ = Describe("mutator", func() {
 				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeFalse())
 			})
 
+			It("should not panic when SSHAccess is omitted on update of a Shoot in deletion", func() {
+				oldShoot.Spec.Provider.WorkersSettings = &core.WorkersSettings{SSHAccess: &core.SSHAccess{Enabled: true}}
+				shoot.DeletionTimestamp = &metav1.Time{Time: time.Now()}
+				shoot.Spec.Provider.WorkersSettings = nil
+
+				attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
+
+				Expect(admissionHandler.Admit(ctx, attrs, nil)).To(Succeed())
+				Expect(shoot.Spec.Provider.WorkersSettings).To(BeNil())
+			})
+
+			It("should add deploy infrastructure task when SSHAccess becomes explicitly disabled from an unset (enabled) state", func() {
+				oldShoot.Spec.Provider.WorkersSettings = nil
+				shoot.Spec.Provider.WorkersSettings = &core.WorkersSettings{SSHAccess: &core.SSHAccess{Enabled: false}}
+
+				attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
+				err := admissionHandler.Admit(ctx, attrs, nil)
+
+				Expect(err).To(Not(HaveOccurred()))
+				Expect(controllerutils.HasTask(shoot.ObjectMeta.Annotations, "deployInfrastructure")).To(BeTrue())
+			})
+
 			It("should add deploy dnsrecord tasks because dns config has changed", func() {
 				shoot.Spec.DNS = &core.DNS{}
 
