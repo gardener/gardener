@@ -10697,7 +10697,7 @@ boolean
 </em>
 </td>
 <td>
-<p>Enabled indicates whether the SSH access to the worker nodes is ensured to be enabled or disabled in systemd.<br />Defaults to true.</p>
+<p>Enabled indicates whether the SSH access to the worker nodes is ensured to be enabled or disabled in systemd.<br />Defaults to:<br />- true, for Shoots with Kubernetes version < 1.38 and for self-hosted Shoots with managed infrastructure<br />- false, for Shoots with Kubernetes version >= 1.38</p>
 </td>
 </tr>
 
