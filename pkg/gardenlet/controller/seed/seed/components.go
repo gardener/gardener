@@ -907,10 +907,13 @@ func (r *Reconciler) newFluentCustomResources(seedIsGarden bool) (deployer compo
 	valiIsRunning := gardenlethelper.IsValiEnabled(&r.Config) &&
 		!(features.DefaultFeatureGate.Enabled(features.RemoveVali) && features.DefaultFeatureGate.Enabled(features.VictoriaLogsBackend)) //nolint:staticcheck // this is easier to read
 
-	outputs := []*fluentbitv1alpha2.ClusterOutput{
-		fluentcustomresources.GetDynamicClusterOutput(customResourcesLabels, valiIsRunning),
-		fluentcustomresources.GetDefaultClusterOutput(customResourcesLabels, valiIsRunning),
+	var outputs []*fluentbitv1alpha2.ClusterOutput
+
+	if !seedIsGarden {
+		outputs = append(outputs, fluentcustomresources.GetDynamicClusterOutput(customResourcesLabels, valiIsRunning))
+		outputs = append(outputs, fluentcustomresources.GetDefaultClusterOutput(customResourcesLabels, valiIsRunning))
 	}
+
 	outputs = slices.DeleteFunc(outputs, func(o *fluentbitv1alpha2.ClusterOutput) bool { return o == nil })
 
 	return sharedcomponent.NewFluentOperatorCustomResources(
