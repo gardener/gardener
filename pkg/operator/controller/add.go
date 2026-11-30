@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"sync"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -16,8 +17,12 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/cluster"
+	runtimecontroller "sigs.k8s.io/controller-runtime/pkg/controller"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	v1beta1helper "github.com/gardener/gardener/pkg/api/core/v1beta1/helper"
 	"github.com/gardener/gardener/pkg/api/indexer"
@@ -41,6 +46,7 @@ import (
 	"github.com/gardener/gardener/pkg/operator/controller/garden"
 	"github.com/gardener/gardener/pkg/operator/controller/gardenlet"
 	"github.com/gardener/gardener/pkg/operator/controller/virtual"
+	operatorpredicate "github.com/gardener/gardener/pkg/operator/predicate"
 	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
 	gardenletutils "github.com/gardener/gardener/pkg/utils/gardener/gardenlet"
 	"github.com/gardener/gardener/pkg/utils/gardener/operator"
@@ -162,12 +168,21 @@ func AddToManager(operatorCancel context.CancelFunc, mgr manager.Manager, cfg *o
 						return false, nil
 					}
 
-					return true, (&tokenrequestor.Reconciler{
+					r := &tokenrequestor.Reconciler{
 						ConcurrentSyncs:        int(ptr.Deref(cfg.Controllers.TokenRequestor.ConcurrentSyncs, 0)),
 						APIAudiences:           []string{v1beta1constants.GardenerAudience},
 						Classes:                []string{resourcesv1alpha1.ResourceManagerClassGarden, resourcesv1alpha1.ResourceManagerClassGardenTransitional},
 						TargetDefaultNamespace: TargetNamespaceForTokenRequestorController(),
-					}).AddToManager(mgr, mgr, virtualCluster)
+					}
+					r.WatchRegisterers = []func(runtimecontroller.Controller) error{
+						func(c runtimecontroller.Controller) error {
+							return c.Watch(source.Kind[client.Object](mgr.GetCache(), &operatorv1alpha1.Garden{},
+								handler.EnqueueRequestsFromMapFunc(MapToCAInjectionSecrets(mgr.GetClient())),
+								operatorpredicate.GardenCARotationPreparedOrCompleted(),
+							))
+						},
+					}
+					return true, r.AddToManager(mgr, mgr, virtualCluster)
 				},
 			},
 		}, addVirtualClusterControllerToManager...),
@@ -176,6 +191,29 @@ func AddToManager(operatorCancel context.CancelFunc, mgr manager.Manager, cfg *o
 	}
 
 	return nil
+}
+
+// MapToCAInjectionSecrets maps Garden CA rotation events to token-requestor Secrets managed by the operator.
+func MapToCAInjectionSecrets(c client.Client) handler.MapFunc {
+	return func(ctx context.Context, _ client.Object) []reconcile.Request {
+		secrets := &corev1.SecretList{}
+		if err := c.List(ctx, secrets, client.MatchingLabels{
+			resourcesv1alpha1.ResourceManagerPurpose: resourcesv1alpha1.LabelPurposeTokenRequest,
+		}); err != nil {
+			logf.FromContext(ctx).Error(err, "Could not list token-requestor Secrets for CA injection")
+			return nil
+		}
+		var requests []reconcile.Request
+		for i := range secrets.Items {
+			secret := &secrets.Items[i]
+			injectCA, _ := strconv.ParseBool(secret.Annotations[resourcesv1alpha1.ServiceAccountInjectCABundle])
+			class := secret.Labels[resourcesv1alpha1.ResourceManagerClass]
+			if injectCA && (class == resourcesv1alpha1.ResourceManagerClassGarden || class == resourcesv1alpha1.ResourceManagerClassGardenTransitional) {
+				requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(secret)})
+			}
+		}
+		return requests
+	}
 }
 
 // TargetNamespaceForTokenRequestorController returns a function that determines the target namespace for the TokenRequestor controller based on whether the cluster is a seed cluster or not.
