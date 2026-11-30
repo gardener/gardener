@@ -42,7 +42,7 @@ func (r *Reconciler) AddToManager(mgr manager.Manager, sourceCluster, targetClus
 		r.JitterFunc = wait.Jitter
 	}
 
-	return builder.
+	c, err := builder.
 		ControllerManagedBy(mgr).
 		Named(ControllerName).
 		For(&corev1.Secret{}, builder.WithPredicates(r.SecretPredicate())).
@@ -50,7 +50,16 @@ func (r *Reconciler) AddToManager(mgr manager.Manager, sourceCluster, targetClus
 			MaxConcurrentReconciles: r.ConcurrentSyncs,
 			ReconciliationTimeout:   controllerutils.DefaultReconciliationTimeout,
 		}).
-		Complete(r)
+		Build(r)
+	if err != nil {
+		return err
+	}
+	for _, registerer := range r.WatchRegisterers {
+		if err := registerer(c); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // SecretPredicate is the predicate for secrets.

@@ -23,6 +23,7 @@ import (
 	clientcmdv1 "k8s.io/client-go/tools/clientcmd/api/v1"
 	"k8s.io/utils/clock"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -49,6 +50,10 @@ type Reconciler struct {
 	APIAudiences    []string
 	CAData          []byte
 	CAFile          string
+
+	// WatchRegisterers adds deployment-specific watches to the controller.
+	WatchRegisterers []func(controller.Controller) error
+
 	// TargetDefaultNamespace is the namespace that requested ServiceAccounts should be created in
 	// if the serviceaccount.resources.gardener.cloud/namespace annotation is not set.
 
