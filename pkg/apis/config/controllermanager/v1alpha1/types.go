@@ -99,7 +99,7 @@ type ControllerManagerControllerConfiguration struct {
 	// SeedReference defines the configuration of the SeedReference controller. If unspecified, it is defaulted with `concurrentSyncs=5`.
 	// +optional
 	SeedReference *SeedReferenceControllerConfiguration `json:"seedReference,omitempty"`
-	// SeedReferenceAllowlist defines the configuration of the SeedReferenceAllowlist controller. If unspecified, it is defaulted with `concurrentSyncs=100`.
+	// SeedReferenceAllowlist defines the configuration of the SeedReferenceAllowlist controller. If unspecified, it is defaulted with `concurrentSyncs=5`.
 	// +optional
 	SeedReferenceAllowlist *SeedReferenceAllowlistControllerConfiguration `json:"seedReferenceAllowlist,omitempty"`
 	// ShootMaintenance defines the configuration of the ShootMaintenance controller.
@@ -519,5 +519,5 @@ const (
 
 	// DefaultSeedReferenceAllowlistControllerConcurrentSyncs is the default value for concurrent syncs for the
 	// SeedReferenceAllowlist controller.
-	DefaultSeedReferenceAllowlistControllerConcurrentSyncs int32 = 100
+	DefaultSeedReferenceAllowlistControllerConcurrentSyncs int32 = 5
 )
