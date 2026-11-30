@@ -12,6 +12,15 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
+// WithKnownHostFallback opts into trust-on-first-use host key verification via SingleKnownHost. It should only be used
+// when the expected host key is not known in advance and thus cannot be pinned via WithHostKey.
+func WithKnownHostFallback() Option {
+	return func(opts *Config) error {
+		opts.HostKeyCallback = SingleKnownHost()
+		return nil
+	}
+}
+
 // SingleKnownHost is a simple HostKeyCallback that stores the host key in memory on the first callback.
 // Future callbacks verify that the host key hasn't changed.
 func SingleKnownHost() ssh.HostKeyCallback {

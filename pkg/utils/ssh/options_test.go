@@ -99,6 +99,33 @@ var _ = Describe("Options", func() {
 			Expect(err).To(MatchError(ContainSubstring("host key mismatch")))
 		})
 	})
+
+	Describe("#DefaultConfig", func() {
+		It("should not set a host key callback", func() {
+			Expect(sshutils.DefaultConfig().HostKeyCallback).To(BeNil())
+		})
+	})
+
+	Describe("#WithKnownHostFallback", func() {
+		It("should accept the first host key and reject a changed one", func() {
+			config := sshutils.DefaultConfig()
+			Expect(sshutils.WithKnownHostFallback()(config)).To(Succeed())
+
+			privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
+			Expect(err).NotTo(HaveOccurred())
+			publicKey, err := ssh.NewPublicKey(&privateKey.PublicKey)
+			Expect(err).NotTo(HaveOccurred())
+
+			otherPrivateKey, err := rsa.GenerateKey(rand.Reader, 2048)
+			Expect(err).NotTo(HaveOccurred())
+			otherPublicKey, err := ssh.NewPublicKey(&otherPrivateKey.PublicKey)
+			Expect(err).NotTo(HaveOccurred())
+
+			Expect(config.HostKeyCallback("host:22", &net.IPAddr{}, publicKey)).To(Succeed())
+			Expect(config.HostKeyCallback("host:22", &net.IPAddr{}, publicKey)).To(Succeed())
+			Expect(config.HostKeyCallback("host:22", &net.IPAddr{}, otherPublicKey)).To(MatchError(ContainSubstring("known host key does not match")))
+		})
+	})
 })
 
 func hostKeySigner() (ssh.Signer, []byte) {

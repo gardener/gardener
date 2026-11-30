@@ -22,12 +22,12 @@ type Config struct {
 	DialContext func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
-// DefaultConfig is the default SSH client Config used by Dial.
+// DefaultConfig is the default SSH client Config used by Dial. It does not set a HostKeyCallback, so callers must pin the
+// expected host key via WithHostKey or opt into trust-on-first-use via WithKnownHostFallback. Otherwise, Dial fails.
 func DefaultConfig() *Config {
 	return &Config{
 		ClientConfig: ssh.ClientConfig{
-			Timeout:         30 * time.Second,
-			HostKeyCallback: SingleKnownHost(),
+			Timeout: 30 * time.Second,
 		},
 		DialContext: (&net.Dialer{Timeout: 30 * time.Second}).DialContext,
 	}
