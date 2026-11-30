@@ -188,7 +188,20 @@ kubectl -n <shoot-namespace> annotate shoot <shoot-name> gardener.cloud/operatio
 
 This will trigger another `Shoot` reconciliation and performs stage three.
 After it is completed, the `.status.credentials.rotation.certificateAuthorities.phase` is set to `Completed`.
-You could update your API clients again and drop the old CA from their bundle.
+Update your API clients again to remove the old CA from their trust bundle.
+
+If you use gardenlogin version >= 0.12.0, you must refresh your Shoot kubeconfig after rotation reaches `Completed`.
+This also applies to kubeconfigs obtained during rotation, which contain both the old and new CAs.
+
+Cached credentials may continue to be returned until certificate expiry, but the next request for a new credential will fail unless you refresh your kubeconfig, as gardenlogin checks its CAs against Gardener's current CA bundle.
+
+To refresh your kubeconfig:
+- For a gardenctl session, run `gardenctl target shoot <shoot-name>` again
+  in the correct garden and project.
+- If you downloaded the kubeconfig, download a fresh copy and replace the old file.
+- If you generated it with `gardenctl kubeconfig --raw`, rerun that command
+  and replace the old file with its output.
+
 
 > Note that the CA rotation also rotates all internal CAs and signed certificates.
 Hence, most of the components need to be restarted (including etcd and `kube-apiserver`).
