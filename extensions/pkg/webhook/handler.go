@@ -6,9 +6,11 @@ package webhook
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/go-logr/logr"
@@ -271,6 +273,10 @@ type (
 	// CloudProfile objects.
 	// The associated value will be of type extensions.Cluster.
 	ClusterObjectContextKey struct{}
+	// VerifiedClientCertContextKey is a context key. It is filled with the verified client certificate the shoot
+	// kube-apiserver presented when calling the webhook, if any.
+	// The associated value will be of type *x509.Certificate.
+	VerifiedClientCertContextKey struct{}
 )
 
 // WantsShootClient can be implemented if a Mutator/Validator wants a client for the shoot cluster. The client will always be
@@ -288,10 +294,28 @@ type WantsClusterObject interface {
 }
 
 func (h *handler) determineShootNamespaceInSeed(ctx context.Context) (string, error) {
-	// TODO(timuthy): Replace this logic with a proper authentication mechanism, after https://github.com/gardener/gardener/issues/12283 has been implemented.
-	// see https://kubernetes.io/docs/reference/access-authn-authz/extensible-admission-controllers/#authenticate-apiservers
-	// API servers should authenticate against webhooks servers using TLS client certs, from which the webhook
-	// can identify from which shoot cluster the webhook call is coming
+	// The shoot kube-apiserver authenticates to extension webhooks with a TLS client certificate whose subject encodes
+	// the shoot namespace. Prefer the verified certificate; it is cryptographically bound to the caller and cannot be
+	// spoofed.
+	if verifiedCertValue := ctx.Value(VerifiedClientCertContextKey{}); verifiedCertValue != nil {
+		verifiedCert, ok := verifiedCertValue.(*x509.Certificate)
+		if !ok {
+			return "", fmt.Errorf("verified client certificate expected to be *x509.Certificate, got %T", verifiedCertValue)
+		}
+
+		if slices.Contains(verifiedCert.Subject.Organization, v1beta1constants.APIServerWebhookClientOrganization) {
+			return verifiedCert.Subject.CommonName, nil
+		}
+	}
+
+	return h.determineShootNamespaceInSeedFromSourceIP(ctx)
+}
+
+// determineShootNamespaceInSeedFromSourceIP derives the shoot namespace from the TCP source address by matching it to a
+// kube-apiserver pod. This is a transitional fallback for shoots whose kube-apiserver does not yet present the client
+// certificate during rollout. It is removed once the fleet has converged (gardener/gardener#12283).
+// TODO(rfranzke): Remove this fallback (and the `RemoteAddr` plumbing) after Q2/2027 once all shoot kube-apiservers present the client certificate.
+func (h *handler) determineShootNamespaceInSeedFromSourceIP(ctx context.Context) (string, error) {
 	remoteAddrValue := ctx.Value(RemoteAddrContextKey{})
 	if remoteAddrValue == nil {
 		return "", fmt.Errorf("didn't receive remote address")
