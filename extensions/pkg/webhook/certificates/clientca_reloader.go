@@ -6,6 +6,7 @@ package certificates
 
 import (
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"fmt"
 	"sync/atomic"
@@ -22,6 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/controller-runtime/pkg/source"
+	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	"github.com/gardener/gardener/pkg/controllerutils"
@@ -42,8 +44,9 @@ type clientCAReloader struct {
 	clientCAs *atomic.Pointer[x509.CertPool]
 }
 
-// AddToManager does an initial assembly of the client CA pool and then adds the reloader to the given manager in order
-// to periodically reload the pool from the cluster.
+// AddToManager does an initial assembly of the client CA pool, configures the webhook server to verify client
+// certificates against it, and then adds the reloader to the given manager in order to periodically reload the pool
+// from the cluster.
 func (r *clientCAReloader) AddToManager(ctx context.Context, mgr manager.Manager, sourceCluster cluster.Cluster) error {
 	r.reader = mgr.GetClient()
 	if sourceCluster != nil {
@@ -61,6 +64,29 @@ func (r *clientCAReloader) AddToManager(ctx context.Context, mgr manager.Manager
 		return err
 	}
 	r.clientCAs.Store(pool)
+
+	webhookServer := mgr.GetWebhookServer()
+	defaultServer, ok := webhookServer.(*webhook.DefaultServer)
+	if !ok {
+		return fmt.Errorf("expected *webhook.DefaultServer, got %T", webhookServer)
+	}
+
+	// Verify presented client certificates against the current pool, but don't require one - shoot kube-apiservers that
+	// don't present the certificate yet (during rollout) or whose certificate can't be verified fall back to the
+	// source-IP heuristic in the handler. GetConfigForClient is evaluated per connection, so pool reloads take effect
+	// without restarting the server, and GetCertificate (set by controller-runtime after TLSOpts run) is inherited by
+	// cloning the base config at handshake time.
+	// TODO(rfranzke): Switch ClientAuth to tls.RequireAndVerifyClientCert after Q2/2027 once all shoot kube-apiservers
+	//  present the client certificate.
+	clientCAs := r.clientCAs
+	defaultServer.Options.TLSOpts = append(defaultServer.Options.TLSOpts, func(baseConfig *tls.Config) {
+		baseConfig.GetConfigForClient = func(*tls.ClientHelloInfo) (*tls.Config, error) {
+			config := baseConfig.Clone()
+			config.ClientAuth = tls.VerifyClientCertIfGiven
+			config.ClientCAs = clientCAs.Load()
+			return config, nil
+		}
+	})
 
 	opts := controller.Options{
 		Reconciler:   r,
