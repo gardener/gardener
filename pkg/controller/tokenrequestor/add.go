@@ -31,8 +31,9 @@ func (r *Reconciler) AddToManager(mgr manager.Manager, sourceCluster, targetClus
 	if r.TargetClient == nil {
 		r.TargetClient = targetCluster.GetClient()
 	}
-	if len(r.CAData) == 0 {
+	if len(r.CAData) == 0 && r.CAFile == "" {
 		r.CAData = targetCluster.GetConfig().CAData
+		r.CAFile = targetCluster.GetConfig().CAFile
 	}
 	if r.Clock == nil {
 		r.Clock = clock.RealClock{}
