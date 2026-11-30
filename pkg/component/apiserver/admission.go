@@ -59,13 +59,30 @@ func ReconcileSecretAdmissionKubeconfigs(ctx context.Context, c client.Client, s
 	secret.Data = make(map[string][]byte)
 
 	for _, plugin := range values.EnabledAdmissionPlugins {
-		if len(plugin.Kubeconfig) != 0 {
-			secret.Data[admissionPluginsKubeconfigFilename(plugin.Name)] = plugin.Kubeconfig
+		kubeconfig, err := effectiveAdmissionPluginKubeconfig(plugin, values)
+		if err != nil {
+			return err
+		}
+
+		if len(kubeconfig) != 0 {
+			secret.Data[admissionPluginsKubeconfigFilename(plugin.Name)] = kubeconfig
 		}
 	}
 
 	utilruntime.Must(kubernetesutils.MakeUnique(secret))
 	return client.IgnoreAlreadyExists(c.Create(ctx, secret))
+}
+
+// effectiveAdmissionPluginKubeconfig returns the plugin's webhook-egress kubeconfig with the configured AuthInfo
+// overlays merged in. When no overlay is configured for the plugin (e.g. for `gardener-apiserver`, which never
+// configures overlays), the plugin's kubeconfig is returned unchanged.
+func effectiveAdmissionPluginKubeconfig(plugin AdmissionPluginConfig, values Values) ([]byte, error) {
+	overlays, ok := values.AdmissionPluginKubeconfigOverlays[plugin.Name]
+	if !ok {
+		return plugin.Kubeconfig, nil
+	}
+
+	return kubernetesutils.MergeAuthInfosIntoKubeconfig(plugin.Kubeconfig, overlays)
 }
 
 // ReconcileConfigMapAdmission reconciles the ConfigMap containing the configs for the admission plugins.
@@ -74,7 +91,7 @@ func ReconcileConfigMapAdmission(ctx context.Context, c client.Client, configMap
 
 	admissionConfig := &apiserverv1.AdmissionConfiguration{}
 	for _, plugin := range values.EnabledAdmissionPlugins {
-		rawConfig, err := computeRelevantAdmissionPluginRawConfig(plugin)
+		rawConfig, err := computeRelevantAdmissionPluginRawConfig(plugin, values)
 		if err != nil {
 			return err
 		}
@@ -100,7 +117,13 @@ func ReconcileConfigMapAdmission(ctx context.Context, c client.Client, configMap
 	return client.IgnoreAlreadyExists(c.Create(ctx, configMap))
 }
 
-func computeRelevantAdmissionPluginRawConfig(plugin AdmissionPluginConfig) ([]byte, error) {
+func computeRelevantAdmissionPluginRawConfig(plugin AdmissionPluginConfig, values Values) ([]byte, error) {
+	kubeconfig, err := effectiveAdmissionPluginKubeconfig(plugin, values)
+	if err != nil {
+		return nil, err
+	}
+	plugin.Kubeconfig = kubeconfig
+
 	var (
 		nothingToMutate    = (plugin.Config == nil || plugin.Config.Raw == nil) && len(plugin.Kubeconfig) == 0
 		mustDefaultConfig  = (plugin.Config == nil || plugin.Config.Raw == nil) && len(plugin.Kubeconfig) > 0
