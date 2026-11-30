@@ -162,7 +162,21 @@ kind: WebhookAdmissionConfiguration`, webhookadmissionv1.SchemeGroupVersion.Stri
 			return nil, fmt.Errorf(`expected "imagePolicy" key in configuration but it does not exist`)
 		}
 
-		config["imagePolicy"].(map[string]any)["kubeConfigFile"] = kubeconfigFilePath
+		imagePolicy, ok := config["imagePolicy"].(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf(`expected "imagePolicy" key in configuration to be a map but it is not`)
+		}
+
+		// The kube-apiserver matches the configuration keys case-insensitively, so drop any case variant of the key
+		// before setting the canonical one. Otherwise, a variant like `kubeconfigfile` would survive and override our
+		// value.
+		for key := range imagePolicy {
+			if strings.EqualFold(key, "kubeConfigFile") {
+				delete(imagePolicy, key)
+			}
+		}
+		imagePolicy["kubeConfigFile"] = kubeconfigFilePath
+
 		return yaml.Marshal(config)
 
 	default:
