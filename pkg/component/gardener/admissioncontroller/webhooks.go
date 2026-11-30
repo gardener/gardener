@@ -404,7 +404,7 @@ func (a *gardenerAdmissionController) validatingWebhookConfiguration(caSecret *c
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{gardencorev1beta1.GroupName},
 							APIVersions: []string{"v1beta1"},
-							Resources:   []string{"backupbuckets"},
+							Resources:   []string{"backupbuckets", "backupbuckets/status"},
 						},
 					},
 					{
@@ -485,7 +485,7 @@ func (a *gardenerAdmissionController) validatingWebhookConfiguration(caSecret *c
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{gardencorev1beta1.GroupName},
 							APIVersions: []string{gardencorev1beta1.SchemeGroupVersion.Version},
-							Resources:   []string{"backupbuckets", "backupentries", "controllerinstallations"},
+							Resources:   []string{"backupbuckets", "backupbuckets/status", "backupentries", "controllerinstallations"},
 						},
 					},
 					{
