@@ -1356,6 +1356,112 @@ var _ = Describe("Constraints", func() {
 				Expect(err).To(HaveOccurred())
 			})
 
+			Context("urgency ordering", func() {
+				orderedCases := []struct {
+					classification gardencorev1beta1.VersionClassification
+					reasonSuffix   string
+				}{
+					{gardencorev1beta1.ClassificationSupported, "Supported"},
+					{gardencorev1beta1.ClassificationPreview, "Preview"},
+					{"missing-machine", "Unknown"},
+					{"missing-version", "Unknown"},
+					{"new-classification", "New-classification"},
+					{gardencorev1beta1.ClassificationUnavailable, "Unavailable"},
+					{gardencorev1beta1.ClassificationDeprecated, "Deprecated"},
+					{gardencorev1beta1.ClassificationExpired, "Expired"},
+				}
+
+				createConstraintForClassifications := func(classifications ...gardencorev1beta1.VersionClassification) *Constraint {
+					machineImage := gardencorev1beta1.MachineImage{Name: "gardenlinux"}
+					for _, testCase := range orderedCases {
+						if testCase.classification == "missing-machine" || testCase.classification == "missing-version" {
+							continue
+						}
+						machineImage.Versions = append(machineImage.Versions, gardencorev1beta1.MachineImageVersion{
+							ExpirableVersion: gardencorev1beta1.ExpirableVersion{
+								Version: string(testCase.classification),
+								Lifecycle: []gardencorev1beta1.LifecycleStage{{
+									Classification: testCase.classification,
+								}},
+							},
+						})
+					}
+
+					shootInfo := &gardencorev1beta1.Shoot{}
+					for _, classification := range classifications {
+						image := &gardencorev1beta1.ShootMachineImage{Name: machineImage.Name, Version: new(string(classification))}
+						switch classification {
+						case "missing-machine":
+							image.Name = "missing-image"
+						case "nil-version":
+							image.Version = nil
+						}
+						shootInfo.Spec.Provider.Workers = append(shootInfo.Spec.Provider.Workers, gardencorev1beta1.Worker{
+							Machine: gardencorev1beta1.Machine{Image: image},
+						})
+					}
+
+					shoot := &shootpkg.Shoot{
+						CloudProfile: &gardencorev1beta1.CloudProfile{
+							Spec: gardencorev1beta1.CloudProfileSpec{MachineImages: []gardencorev1beta1.MachineImage{machineImage}},
+						},
+					}
+					shoot.SetInfo(shootInfo)
+					return NewConstraint(GinkgoLogr, shoot, seedClient,
+						func() (kubernetes.Interface, bool, error) {
+							return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), true, nil
+						}, clock)
+				}
+
+				var entries []TableEntry
+				for firstIndex, first := range orderedCases {
+					for secondIndex, second := range orderedCases {
+						mostUrgent := first
+						if secondIndex > firstIndex {
+							mostUrgent = second
+						}
+						entries = append(entries, Entry(fmt.Sprintf("%s before %s", first.classification, second.classification),
+							first.classification, second.classification, mostUrgent.classification, mostUrgent.reasonSuffix))
+					}
+				}
+
+				DescribeTable("should report the most urgent classification regardless of worker order",
+					func(first, second, expectedClassification gardencorev1beta1.VersionClassification, expectedReasonSuffix string) {
+						constraint = createConstraintForClassifications(first, second)
+						status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported()
+						Expect(err).NotTo(HaveOccurred())
+
+						switch expectedClassification {
+						case gardencorev1beta1.ClassificationSupported:
+							expectTrueCondition(status, reason, message)
+						case "missing-machine":
+							expectUnknownMachineImageCondition(status, reason, message, "missing-image")
+						case "missing-version":
+							expectUnknownMachineImageVersionCondition(status, reason, message, "gardenlinux", "missing-version")
+						default:
+							Expect(status).To(Equal(gardencorev1beta1.ConditionFalse))
+							Expect(reason).To(Equal("MachineImageVersionsLifecycleClassification" + expectedReasonSuffix))
+							Expect(message).To(Equal(fmt.Sprintf("At least one MachineImage version of the Shoot is not classified as supported (found: MachineImage gardenlinux with version %s classified as %s; there might be more, this list is not exhaustive).", expectedClassification, expectedClassification)))
+						}
+					},
+					entries,
+				)
+
+				It("should return a 'true' condition when there are no workers", func() {
+					constraint = createConstraintForClassifications()
+					status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported()
+					Expect(err).NotTo(HaveOccurred())
+					expectTrueCondition(status, reason, message)
+				})
+
+				It("should handle a nil MachineImage version without panicking", func() {
+					constraint = createConstraintForClassifications("nil-version")
+					status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported()
+					Expect(err).NotTo(HaveOccurred())
+					expectUnknownMachineImageCondition(status, reason, message, "gardenlinux")
+				})
+			})
+
 		})
 
 	})

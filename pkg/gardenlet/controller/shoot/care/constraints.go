@@ -407,6 +407,27 @@ func (c *Constraint) CheckIfKubernetesVersionIsSupported() (gardencorev1beta1.Co
 	}
 }
 
+func classificationToUrgencyScore(classification gardencorev1beta1.VersionClassification) int {
+	switch classification {
+	case gardencorev1beta1.ClassificationSupported:
+		return 0
+	case gardencorev1beta1.ClassificationPreview:
+		return 1
+	case "_machineNotFound":
+		return 2
+	case "_versionNotFound":
+		return 3
+	default:
+		return 4
+	case gardencorev1beta1.ClassificationUnavailable:
+		return 5
+	case gardencorev1beta1.ClassificationDeprecated:
+		return 6
+	case gardencorev1beta1.ClassificationExpired:
+		return 7
+	}
+}
+
 // CheckIfMachineImageVersionIsSupported checks if all machine image versions in the worker pool of the shoot are classified as supported in the CloudProfile.
 func (c *Constraint) CheckIfMachineImageVersionIsSupported() (gardencorev1beta1.ConditionStatus, string, string, error) {
 	cloudProfile := c.shoot.CloudProfile
@@ -426,35 +447,43 @@ func (c *Constraint) CheckIfMachineImageVersionIsSupported() (gardencorev1beta1.
 		machineImages[machineImage.Name] = machineImageVersions
 	}
 
+	mostUrgentClassificationScore := 0
+	status := gardencorev1beta1.ConditionTrue
+	reason := formatLifecycleClassification("MachineImageVersions", string(gardencorev1beta1.ClassificationSupported))
+	message := "All of the Shoot's MachineImage versions are classified as supported."
 	for _, worker := range workers {
 		versions, foundMachine := machineImages[worker.Machine.Image.Name]
 		if !foundMachine || worker.Machine.Image.Version == nil {
-			return gardencorev1beta1.ConditionFalse,
-				formatLifecycleClassification("MachineImageVersions", "unknown"),
-				fmt.Sprintf("At least one MachineImage of the Shoot is not found in the CloudProfile (MachineImage %s not found; there might be more, this list is not exhaustive).", worker.Machine.Image.Name),
-				nil
+			if classificationToUrgencyScore("_machineNotFound") > mostUrgentClassificationScore {
+				mostUrgentClassificationScore = classificationToUrgencyScore("_machineNotFound")
+				status = gardencorev1beta1.ConditionFalse
+				reason = formatLifecycleClassification("MachineImageVersions", "unknown")
+				message = fmt.Sprintf("At least one MachineImage of the Shoot is not found in the CloudProfile (MachineImage %s not found; there might be more, this list is not exhaustive).", worker.Machine.Image.Name)
+			}
+			continue
 		}
 		version, foundVersion := versions[*worker.Machine.Image.Version]
 		if !foundVersion {
-			return gardencorev1beta1.ConditionFalse,
-				formatLifecycleClassification("MachineImageVersions", "unknown"),
-				fmt.Sprintf("At least one MachineImage version of the Shoot is not found in the CloudProfile (MachineImage %s with version %s not found; there might be more, this list is not exhaustive).",
-					worker.Machine.Image.Name, *worker.Machine.Image.Version),
-				nil
+			if classificationToUrgencyScore("_versionNotFound") > mostUrgentClassificationScore {
+				mostUrgentClassificationScore = classificationToUrgencyScore("_versionNotFound")
+				status = gardencorev1beta1.ConditionFalse
+				reason = formatLifecycleClassification("MachineImageVersions", "unknown")
+				message = fmt.Sprintf("At least one MachineImage version of the Shoot is not found in the CloudProfile (MachineImage %s with version %s not found; there might be more, this list is not exhaustive).", worker.Machine.Image.Name, *worker.Machine.Image.Version)
+			}
+			continue
 		}
 		classification := v1beta1helper.CurrentLifecycleClassification(version.ExpirableVersion)
-		if classification != gardencorev1beta1.ClassificationSupported {
-			return gardencorev1beta1.ConditionFalse,
-				formatLifecycleClassification("MachineImageVersions", string(classification)),
-				fmt.Sprintf("At least one MachineImage version of the Shoot is not classified as supported (found: MachineImage %s with version %s classified as %s; there might be more, this list is not exhaustive).",
-					worker.Machine.Image.Name, *worker.Machine.Image.Version, classification),
-				nil
+		if classificationToUrgencyScore(classification) > mostUrgentClassificationScore {
+			mostUrgentClassificationScore = classificationToUrgencyScore(classification)
+			status = gardencorev1beta1.ConditionFalse
+			reason = formatLifecycleClassification("MachineImageVersions", string(classification))
+			message = fmt.Sprintf("At least one MachineImage version of the Shoot is not classified as supported (found: MachineImage %s with version %s classified as %s; there might be more, this list is not exhaustive).", worker.Machine.Image.Name, *worker.Machine.Image.Version, classification)
+		}
+		if classification == gardencorev1beta1.ClassificationExpired {
+			break
 		}
 	}
-	return gardencorev1beta1.ConditionTrue,
-		formatLifecycleClassification("MachineImageVersions", string(gardencorev1beta1.ClassificationSupported)),
-		"All of the Shoot's MachineImage versions are classified as supported.",
-		nil
+	return status, reason, message, nil
 }
 
 // checkPreservation checks whether the shoot has preserved failed machines and returns the corresponding condition.
