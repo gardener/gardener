@@ -34,7 +34,7 @@ func (g *garden) runMigrations(ctx context.Context, log logr.Logger, gardenClien
 		}
 	}
 
-	// TODO(DobromirNPeev): Remove this migration after Gardener v1.158 has been released.
+	// TODO(DobromirNPeev): Remove this migration after Gardener v1.159 has been released.
 	if err := migration.RemoveVPAInPlaceUpdatesMutatedLabel(ctx, g.mgr.GetClient(), log); err != nil {
 		return err
 	}

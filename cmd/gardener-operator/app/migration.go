@@ -30,7 +30,7 @@ func runMigrations(ctx context.Context, c client.Client, log logr.Logger) manage
 			return err
 		}
 
-		// TODO(DobromirNPeev): Remove this migration after Gardener v1.158 has been released.
+		// TODO(DobromirNPeev): Remove this migration after Gardener v1.159 has been released.
 		if err := migration.RemoveVPAInPlaceUpdatesMutatedLabel(ctx, c, log); err != nil {
 			return err
 		}
