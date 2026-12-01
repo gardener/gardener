@@ -487,6 +487,63 @@ var _ = Describe("customverbauthorizer", func() {
 						Expect(admissionHandler.Validate(ctx, attrs, nil)).To(MatchError(ContainSubstring("not allowed to manage owner")))
 					})
 				})
+
+				When("multiple fields change in the same update", func() {
+					var tolerationsAttributes, manageMembersAttributes authorizer.AttributesRecord
+
+					BeforeEach(func() {
+						tolerationsAttributes = authorizeAttributes
+						tolerationsAttributes.Verb = CustomVerbModifyProjectTolerationsWhitelist
+						manageMembersAttributes = authorizeAttributes
+						manageMembersAttributes.Verb = CustomVerbProjectManageMembers
+
+						project.Spec.Owner = &rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "owner"}
+						project.Spec.Tolerations = &core.ProjectTolerations{Whitelist: []core.Toleration{{Key: "foo"}}}
+						project.Spec.Members = []core.ProjectMember{{Subject: *project.Spec.Owner}}
+					})
+
+					It("should still check manage-members when the tolerations whitelist also changes", func() {
+						auth.EXPECT().Authorize(ctx, tolerationsAttributes).Return(authorizer.DecisionAllow, "", nil)
+						auth.EXPECT().Authorize(ctx, manageMembersAttributes).Return(authorizer.DecisionDeny, "", nil)
+
+						oldProject := project.DeepCopy()
+						project.Spec.Tolerations.Whitelist = append(project.Spec.Tolerations.Whitelist, core.Toleration{Key: "bar"})
+						project.Spec.Members = append(project.Spec.Members, core.ProjectMember{
+							Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.GroupKind, Name: "system:authenticated"},
+							Roles:   []string{"admin"},
+						})
+
+						attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
+						Expect(admissionHandler.Validate(ctx, attrs, nil)).To(MatchError(ContainSubstring("not allowed to manage human users or groups")))
+					})
+
+					It("should still check manage-members for owner changes when the tolerations whitelist also changes", func() {
+						auth.EXPECT().Authorize(ctx, tolerationsAttributes).Return(authorizer.DecisionAllow, "", nil)
+						auth.EXPECT().Authorize(ctx, manageMembersAttributes).Return(authorizer.DecisionDeny, "", nil)
+
+						oldProject := project.DeepCopy()
+						project.Spec.Tolerations.Whitelist = append(project.Spec.Tolerations.Whitelist, core.Toleration{Key: "bar"})
+						project.Spec.Owner = &rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "new-owner"}
+
+						attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
+						Expect(admissionHandler.Validate(ctx, attrs, nil)).To(MatchError(ContainSubstring("not allowed to manage owner")))
+					})
+
+					It("should allow the update when the user is authorized for all changed fields", func() {
+						auth.EXPECT().Authorize(ctx, tolerationsAttributes).Return(authorizer.DecisionAllow, "", nil)
+						auth.EXPECT().Authorize(ctx, manageMembersAttributes).Return(authorizer.DecisionAllow, "", nil)
+
+						oldProject := project.DeepCopy()
+						project.Spec.Tolerations.Whitelist = append(project.Spec.Tolerations.Whitelist, core.Toleration{Key: "bar"})
+						project.Spec.Members = append(project.Spec.Members, core.ProjectMember{
+							Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "new-member"},
+							Roles:   []string{"admin"},
+						})
+
+						attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
+						Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
+					})
+				})
 			})
 		})
 
