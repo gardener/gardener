@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/go-logr/logr"
+
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -53,7 +55,7 @@ import (
 )
 
 // AddToManager adds all controllers to the given manager.
-func AddToManager(operatorCancel context.CancelFunc, mgr manager.Manager, cfg *operatorconfigv1alpha1.OperatorConfiguration, gardenClientMap clientmap.ClientMap) error {
+func AddToManager(operatorCancel context.CancelFunc, log logr.Logger, mgr manager.Manager, cfg *operatorconfigv1alpha1.OperatorConfiguration, gardenClientMap clientmap.ClientMap) error {
 	identity, err := gardenerutils.DetermineIdentity()
 	if err != nil {
 		return err
@@ -177,7 +179,7 @@ func AddToManager(operatorCancel context.CancelFunc, mgr manager.Manager, cfg *o
 					r.WatchRegisterers = []func(runtimecontroller.Controller) error{
 						func(c runtimecontroller.Controller) error {
 							return c.Watch(source.Kind[client.Object](mgr.GetCache(), &operatorv1alpha1.Garden{},
-								handler.EnqueueRequestsFromMapFunc(MapToCAInjectionSecrets(mgr.GetClient())),
+								handler.EnqueueRequestsFromMapFunc(MapToCAInjectionSecrets(mgr.GetClient(), log)),
 								operatorpredicate.GardenCARotationPreparedOrCompleted(),
 							))
 						},
@@ -194,22 +196,21 @@ func AddToManager(operatorCancel context.CancelFunc, mgr manager.Manager, cfg *o
 }
 
 // MapToCAInjectionSecrets maps Garden CA rotation events to token-requestor Secrets managed by the operator.
-func MapToCAInjectionSecrets(c client.Client) handler.MapFunc {
+func MapToCAInjectionSecrets(c client.Client, log logr.Logger) handler.MapFunc {
 	return func(ctx context.Context, _ client.Object) []reconcile.Request {
 		secrets := &corev1.SecretList{}
 		if err := c.List(ctx, secrets, client.MatchingLabels{
 			resourcesv1alpha1.ResourceManagerPurpose: resourcesv1alpha1.LabelPurposeTokenRequest,
 		}); err != nil {
-			logf.FromContext(ctx).Error(err, "Could not list token-requestor Secrets for CA injection")
+			log.Error(err, "Could not list token-requestor Secrets for CA injection")
 			return nil
 		}
 		var requests []reconcile.Request
-		for i := range secrets.Items {
-			secret := &secrets.Items[i]
+		for _, secret := range secrets.Items {
 			injectCA, _ := strconv.ParseBool(secret.Annotations[resourcesv1alpha1.ServiceAccountInjectCABundle])
 			class := secret.Labels[resourcesv1alpha1.ResourceManagerClass]
 			if injectCA && (class == resourcesv1alpha1.ResourceManagerClassGarden || class == resourcesv1alpha1.ResourceManagerClassGardenTransitional) {
-				requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(secret)})
+				requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&secret)})
 			}
 		}
 		return requests
