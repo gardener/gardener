@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -435,7 +434,7 @@ func serviceAccountMemberNamespace(subject rbacv1.Subject) string {
 		return subject.Namespace
 	}
 
-	if subject.Kind == rbacv1.UserKind && strings.HasPrefix(subject.Name, serviceaccount.ServiceAccountUsernamePrefix) {
+	if subject.Kind == rbacv1.UserKind {
 		if namespace, _, err := serviceaccount.SplitUsername(subject.Name); err == nil {
 			return namespace
 		}
