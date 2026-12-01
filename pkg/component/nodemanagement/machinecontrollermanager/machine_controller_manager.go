@@ -451,7 +451,6 @@ func (m *machineControllerManager) Deploy(ctx context.Context) error {
 						"mcm_machine_items_total",
 						"mcm_machine_current_status_phase",
 						"mcm_machine_info",
-						"mcm_machine_status_condition",
 						// Cloud API related metrics
 						"mcm_cloud_api_requests_total",
 						"mcm_cloud_api_requests_failed_total",
