@@ -184,6 +184,50 @@ var _ = Describe("WebhookRemediation", func() {
 			Expect(validatingWebhookConfiguration.Webhooks[0].ObjectSelector).To(BeNil())
 		})
 
+		It("should not re-patch a webhook that already carries the matchCondition exclusion", func() {
+			// Idempotency: once the CEL exclusion is present, the name-scoped matcher must not trigger
+			// another patch on subsequent care cycles. The kube-root-ca.crt matcher is name-blind and
+			// keeps matching every cycle, so without the already-present check this would re-patch
+			// (and rebuild the annotation) forever.
+			validatingWebhookConfiguration.Webhooks = []admissionregistrationv1.ValidatingWebhook{{
+				Name:           "some-webhook.example.com",
+				FailurePolicy:  &fail,
+				TimeoutSeconds: new(int32(10)),
+				Rules: []admissionregistrationv1.RuleWithOperations{{
+					Rule: admissionregistrationv1.Rule{
+						APIGroups:   []string{""},
+						APIVersions: []string{"*"},
+						Resources:   []string{"configmaps"},
+						Scope:       &namespacedScope,
+					},
+					Operations: []admissionregistrationv1.OperationType{
+						admissionregistrationv1.Create,
+						admissionregistrationv1.Update,
+					},
+				}},
+				// Already carries the exact exclusion the remediator would add, plus a namespaceSelector
+				// excluding kube-system so the kube-system configmaps matcher no longer matches.
+				NamespaceSelector: &metav1.LabelSelector{
+					MatchExpressions: []metav1.LabelSelectorRequirement{{
+						Key:      "kubernetes.io/metadata.name",
+						Values:   []string{"kube-system"},
+						Operator: metav1.LabelSelectorOpNotIn,
+					}},
+				},
+				MatchConditions: []admissionregistrationv1.MatchCondition{expectedMatchCondition},
+			}}
+
+			Expect(fakeClient.Create(ctx, validatingWebhookConfiguration)).To(Succeed())
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(validatingWebhookConfiguration), validatingWebhookConfiguration)).To(Succeed())
+			resourceVersionBefore := validatingWebhookConfiguration.ResourceVersion
+
+			Expect(remediator.Remediate(ctx)).To(Succeed())
+
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(validatingWebhookConfiguration), validatingWebhookConfiguration)).To(Succeed())
+			Expect(validatingWebhookConfiguration.ResourceVersion).To(Equal(resourceVersionBefore), "webhook should not be re-patched when already remediated")
+			Expect(validatingWebhookConfiguration.Webhooks[0].MatchConditions).To(ConsistOf(expectedMatchCondition))
+		})
+
 		Context("remediate offensive webhooks", func() {
 			Context("validating", func() {
 				It("timeoutSeconds", func() {

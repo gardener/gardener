@@ -26,6 +26,11 @@ import (
 	"github.com/gardener/gardener/pkg/utils/flow"
 )
 
+// excludeMatchConditionNamePrefix is the prefix of the CEL matchCondition name that the remediator
+// adds to skip a specific object by name. The checker (isNameScopedMatcherFullyExcluded) relies on
+// the same prefix to recognise an already-remediated webhook, so both must stay in sync.
+const excludeMatchConditionNamePrefix = "gardener-exclude-"
+
 // WebhookRemediation contains required information for shoot webhook remediation.
 type WebhookRemediation struct {
 	log                    logr.Logger
@@ -105,12 +110,9 @@ func (r *WebhookRemediation) Remediate(ctx context.Context) error {
 				webhookConfig.Webhooks[i].NamespaceSelector = extendSelector(webhookConfig.Webhooks[i].NamespaceSelector, namespaceSelector...)
 			}
 
-			if mustRemediateMatchConditions(matchers) {
+			if newConditions := remediate.matchConditions(webhookConfig.Webhooks[i].MatchConditions, matchers); len(newConditions) > 0 {
 				mustPatch = true
-				webhookConfig.Webhooks[i].MatchConditions = extendMatchConditions(
-					webhookConfig.Webhooks[i].MatchConditions,
-					remediate.matchConditions(matchers)...,
-				)
+				webhookConfig.Webhooks[i].MatchConditions = append(webhookConfig.Webhooks[i].MatchConditions, newConditions...)
 			}
 		}
 
@@ -164,12 +166,9 @@ func (r *WebhookRemediation) Remediate(ctx context.Context) error {
 				webhookConfig.Webhooks[i].NamespaceSelector = extendSelector(webhookConfig.Webhooks[i].NamespaceSelector, namespaceSelector...)
 			}
 
-			if mustRemediateMatchConditions(matchers) {
+			if newConditions := remediate.matchConditions(webhookConfig.Webhooks[i].MatchConditions, matchers); len(newConditions) > 0 {
 				mustPatch = true
-				webhookConfig.Webhooks[i].MatchConditions = extendMatchConditions(
-					webhookConfig.Webhooks[i].MatchConditions,
-					remediate.matchConditions(matchers)...,
-				)
+				webhookConfig.Webhooks[i].MatchConditions = append(webhookConfig.Webhooks[i].MatchConditions, newConditions...)
 			}
 		}
 
@@ -237,15 +236,6 @@ func mustRemediateFailurePolicy(matchers []webhookmatchers.WebhookConstraintMatc
 	return false
 }
 
-func mustRemediateMatchConditions(matchers []webhookmatchers.WebhookConstraintMatcher) bool {
-	for _, matcher := range matchers {
-		if len(matcher.ObjectNames) > 0 {
-			return true
-		}
-	}
-	return false
-}
-
 type remediator struct {
 	log               logr.Logger
 	webhookConfigKind string
@@ -303,17 +293,25 @@ func (r *remediator) selectors(matchers []webhookmatchers.WebhookConstraintMatch
 	return
 }
 
-func (r *remediator) matchConditions(matchers []webhookmatchers.WebhookConstraintMatcher) []admissionregistrationv1.MatchCondition {
+// matchConditions returns the CEL matchConditions that must be ADDED to the webhook to exclude the
+// name-scoped matchers' objects, skipping any that the webhook already carries. It reports (and hence
+// annotates) only the conditions it actually adds, so a webhook whose exclusions are already present is
+// not re-patched on every care cycle.
+func (r *remediator) matchConditions(existing []admissionregistrationv1.MatchCondition, matchers []webhookmatchers.WebhookConstraintMatcher) []admissionregistrationv1.MatchCondition {
+	present := sets.New[string]()
+	for _, mc := range existing {
+		present.Insert(mc.Name)
+	}
+
 	var conditions []admissionregistrationv1.MatchCondition
-	seen := sets.New[string]()
 	for _, matcher := range matchers {
 		for _, name := range matcher.ObjectNames {
 			mc := newExcludeObjectNameMatchCondition(matcher.GVR, name)
-			if seen.Has(mc.Name) {
+			if present.Has(mc.Name) {
 				continue
 			}
 			conditions = append(conditions, mc)
-			seen.Insert(mc.Name)
+			present.Insert(mc.Name)
 			r.reportf("matchConditions", "extended with %q to skip object %q", mc.Name, name)
 		}
 	}
@@ -403,25 +401,10 @@ func extendSelector(selector *metav1.LabelSelector, requirements ...metav1.Label
 
 func newExcludeObjectNameMatchCondition(gvr schema.GroupVersionResource, name string) admissionregistrationv1.MatchCondition {
 	return admissionregistrationv1.MatchCondition{
-		Name: "gardener-exclude-" + name,
+		Name: excludeMatchConditionNamePrefix + name,
 		Expression: fmt.Sprintf(
 			`!(request.resource.group == %q && request.resource.resource == %q && object != null && has(object.metadata.name) && object.metadata.name == %q)`,
 			gvr.Group, gvr.Resource, name,
 		),
 	}
-}
-
-func extendMatchConditions(existing []admissionregistrationv1.MatchCondition, additional ...admissionregistrationv1.MatchCondition) []admissionregistrationv1.MatchCondition {
-	present := sets.New[string]()
-	for _, mc := range existing {
-		present.Insert(mc.Name)
-	}
-	for _, mc := range additional {
-		if present.Has(mc.Name) {
-			continue // IDEMPOTENT: do not duplicate on re-run of the care loop
-		}
-		existing = append(existing, mc)
-		present.Insert(mc.Name)
-	}
-	return existing
 }
