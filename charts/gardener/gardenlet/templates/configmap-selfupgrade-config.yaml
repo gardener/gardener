@@ -27,9 +27,10 @@ data:
         imageVectorOverwrite: |
           {{- .Values.imageVectorOverwrite | nindent 10 }}
         {{- end }}
-        {{- if .Values.componentImageVectorOverwrite }}
+        {{- $componentImageVectorOverwrites := or .Values.componentImageVectorOverwrites .Values.componentImageVectorOverwrite }}
+        {{- if $componentImageVectorOverwrites }}
         componentImageVectorOverwrite: |
-          {{- .Values.componentImageVectorOverwrite | nindent 10 }}
+          {{- $componentImageVectorOverwrites | nindent 10 }}
         {{- end }}
         {{- if .Values.chartsImageVectorOverwrite }}
         chartsImageVectorOverwrite: |
