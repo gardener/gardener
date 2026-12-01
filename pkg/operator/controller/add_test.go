@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/go-logr/logr"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	appsv1 "k8s.io/api/apps/v1"
@@ -23,13 +24,19 @@ import (
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	resourcesv1alpha1 "github.com/gardener/gardener/pkg/apis/resources/v1alpha1"
 	"github.com/gardener/gardener/pkg/apis/seedmanagement/encoding"
-	gardenletdeployer "github.com/gardener/gardener/pkg/controller/gardenletdeployer"
+	"github.com/gardener/gardener/pkg/controller/gardenletdeployer"
 	operatorclient "github.com/gardener/gardener/pkg/operator/client"
 	. "github.com/gardener/gardener/pkg/operator/controller"
 	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
 )
 
 var _ = Describe("#MapToCAInjectionSecrets", func() {
+	var log logr.Logger
+
+	BeforeEach(func() {
+		log = logr.Discard()
+	})
+
 	It("should only enqueue operator-managed Secrets with CA injection enabled", func() {
 		newSecret := func(name, purpose, class, inject string) *corev1.Secret {
 			return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
@@ -56,7 +63,7 @@ var _ = Describe("#MapToCAInjectionSecrets", func() {
 		expectedRequest := func(name string) reconcile.Request {
 			return reconcile.Request{NamespacedName: client.ObjectKey{Namespace: "default", Name: name}}
 		}
-		Expect(MapToCAInjectionSecrets(c)(context.Background(), nil)).To(ConsistOf(expectedRequest("eligible"), expectedRequest("transitional")))
+		Expect(MapToCAInjectionSecrets(c, log)(context.Background(), nil)).To(ConsistOf(expectedRequest("eligible"), expectedRequest("transitional")))
 	})
 
 	It("should return no requests when listing Secrets fails", func() {
@@ -65,7 +72,7 @@ var _ = Describe("#MapToCAInjectionSecrets", func() {
 				return errors.New("list failed")
 			},
 		}).Build()
-		Expect(MapToCAInjectionSecrets(c)(context.Background(), nil)).To(BeEmpty())
+		Expect(MapToCAInjectionSecrets(c, log)(context.Background(), nil)).To(BeEmpty())
 	})
 })
 
