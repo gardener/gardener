@@ -417,14 +417,14 @@ func classificationToUrgencyScore(classification gardencorev1beta1.VersionClassi
 		return 2
 	case "_versionNotFound":
 		return 3
-	default:
-		return 4
 	case gardencorev1beta1.ClassificationUnavailable:
 		return 5
 	case gardencorev1beta1.ClassificationDeprecated:
 		return 6
 	case gardencorev1beta1.ClassificationExpired:
 		return 7
+	default: // unknown classification
+		return 4
 	}
 }
 
