@@ -63,7 +63,7 @@ var _ = Describe("#MapToCAInjectionSecrets", func() {
 		expectedRequest := func(name string) reconcile.Request {
 			return reconcile.Request{NamespacedName: client.ObjectKey{Namespace: "default", Name: name}}
 		}
-		Expect(MapToCAInjectionSecrets(c, log)(context.Background(), nil)).To(ConsistOf(expectedRequest("eligible"), expectedRequest("transitional")))
+		Expect(MapToCAInjectionSecrets(log, c)(context.Background(), nil)).To(ConsistOf(expectedRequest("eligible"), expectedRequest("transitional")))
 	})
 
 	It("should return no requests when listing Secrets fails", func() {
@@ -72,7 +72,7 @@ var _ = Describe("#MapToCAInjectionSecrets", func() {
 				return errors.New("list failed")
 			},
 		}).Build()
-		Expect(MapToCAInjectionSecrets(c, log)(context.Background(), nil)).To(BeEmpty())
+		Expect(MapToCAInjectionSecrets(log, c)(context.Background(), nil)).To(BeEmpty())
 	})
 })
 
