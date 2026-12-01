@@ -409,7 +409,7 @@ var _ = Describe("Warnings", func() {
 
 			Entry("should not return a warning when the worker pools count is at the maximum", "1.37.0", 300, BeEmpty()),
 			Entry("should return a warning when the worker pools count is above the maximum for Kubernetes version < 1.38", "1.37.0", 301,
-				ConsistOf(Equal("you are setting the spec.provider.workers field to an invalid value. Invalid value: 301 worker pools, valid values: at most 300 worker pools. Invalid values will no longer be allowed for Kubernetes versions >= 1.38. See: https://github.com/gardener/gardener/issues/16107")),
+				ConsistOf(Equal("the number of worker pools (301) exceeds the maximum of 300. This limit will be enforced starting with Kubernetes 1.38 or if the current worker pool count is changed. See: https://github.com/gardener/gardener/issues/16107")),
 			),
 			Entry("should not return a warning when the worker pools count is above the maximum for Kubernetes version >= 1.38 (forbidden by validation)", "1.38.0", 301, BeEmpty()),
 		)

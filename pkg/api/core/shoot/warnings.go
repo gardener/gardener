@@ -125,7 +125,7 @@ func GetProviderWarnings(provider core.Provider, kubernetesVersion string, fldPa
 
 	// TODO(ialidzhikov): Remove this warning once support for Kubernetes < 1.38 is dropped.
 	if len(provider.Workers) > validation.MaxWorkerPoolsCount && versionutils.ConstraintK8sLess138.CheckVersion(kubernetesVersion) {
-		warnings = append(warnings, fmt.Sprintf("you are setting the %s field to an invalid value. Invalid value: %d worker pools, valid values: at most %d worker pools. Invalid values will no longer be allowed for Kubernetes versions >= 1.38. See: https://github.com/gardener/gardener/issues/16107", fldPath.Child("workers").String(), len(provider.Workers), validation.MaxWorkerPoolsCount))
+		warnings = append(warnings, fmt.Sprintf("the number of worker pools (%d) exceeds the maximum of %d. This limit will be enforced starting with Kubernetes 1.38 or if the current worker pool count is changed. See: https://github.com/gardener/gardener/issues/16107", len(provider.Workers), validation.MaxWorkerPoolsCount))
 	}
 
 	for i, worker := range provider.Workers {
