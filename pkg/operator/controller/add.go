@@ -55,7 +55,7 @@ import (
 )
 
 // AddToManager adds all controllers to the given manager.
-func AddToManager(operatorCancel context.CancelFunc, log logr.Logger, mgr manager.Manager, cfg *operatorconfigv1alpha1.OperatorConfiguration, gardenClientMap clientmap.ClientMap) error {
+func AddToManager(operatorCancel context.CancelFunc, mgr manager.Manager, cfg *operatorconfigv1alpha1.OperatorConfiguration, gardenClientMap clientmap.ClientMap) error {
 	identity, err := gardenerutils.DetermineIdentity()
 	if err != nil {
 		return err
@@ -179,7 +179,7 @@ func AddToManager(operatorCancel context.CancelFunc, log logr.Logger, mgr manage
 					r.WatchRegisterers = []func(runtimecontroller.Controller) error{
 						func(c runtimecontroller.Controller) error {
 							return c.Watch(source.Kind[client.Object](mgr.GetCache(), &operatorv1alpha1.Garden{},
-								handler.EnqueueRequestsFromMapFunc(MapToCAInjectionSecrets(mgr.GetClient(), log)),
+								handler.EnqueueRequestsFromMapFunc(MapToCAInjectionSecrets(mgr.GetLogger(), mgr.GetClient())),
 								operatorpredicate.GardenCARotationPreparedOrCompleted(),
 							))
 						},
@@ -196,7 +196,7 @@ func AddToManager(operatorCancel context.CancelFunc, log logr.Logger, mgr manage
 }
 
 // MapToCAInjectionSecrets maps Garden CA rotation events to token-requestor Secrets managed by the operator.
-func MapToCAInjectionSecrets(c client.Client, log logr.Logger) handler.MapFunc {
+func MapToCAInjectionSecrets(log logr.Logger, c client.Client) handler.MapFunc {
 	return func(ctx context.Context, _ client.Object) []reconcile.Request {
 		secrets := &corev1.SecretList{}
 		if err := c.List(ctx, secrets, client.MatchingLabels{
