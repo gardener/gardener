@@ -16,11 +16,13 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/serializer"
 	"k8s.io/apimachinery/pkg/runtime/serializer/json"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
+	"k8s.io/apimachinery/pkg/util/sets"
 	webhookadmissionv1 "k8s.io/apiserver/pkg/admission/plugin/webhook/config/apis/webhookadmission/v1"
 	apiserverv1 "k8s.io/apiserver/pkg/apis/apiserver/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
+	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	kubernetesutils "github.com/gardener/gardener/pkg/utils/kubernetes"
 )
 
@@ -54,11 +56,33 @@ const (
 	volumeMountPathAdmissionKubeconfigSecrets = "/etc/kubernetes/admission-kubeconfigs" // #nosec G101 -- No credential.
 )
 
+// admissionPluginsToReconcile returns the plugins whose admission config and kubeconfig must be reconciled. It is the
+// list of enabled plugins plus synthetic entries for plugins that have a configured kubeconfig overlay but are not
+// enabled explicitly by Gardener (e.g. `MutatingAdmissionWebhook` and `ValidatingAdmissionWebhook`, which Kubernetes
+// enables by default). The overlay must still be injected for those so that the shoot kube-apiserver presents the
+// client certificate to extension webhooks.
+func admissionPluginsToReconcile(values Values) []AdmissionPluginConfig {
+	plugins := values.EnabledAdmissionPlugins
+
+	enabled := sets.New[string]()
+	for _, plugin := range plugins {
+		enabled.Insert(plugin.Name)
+	}
+
+	for _, name := range sets.List(sets.KeySet(values.AdmissionPluginKubeconfigOverlays)) {
+		if !enabled.Has(name) {
+			plugins = append(plugins, AdmissionPluginConfig{AdmissionPlugin: gardencorev1beta1.AdmissionPlugin{Name: name}})
+		}
+	}
+
+	return plugins
+}
+
 // ReconcileSecretAdmissionKubeconfigs reconciles the secret containing the kubeconfig for admission plugins.
 func ReconcileSecretAdmissionKubeconfigs(ctx context.Context, c client.Client, secret *corev1.Secret, values Values) error {
 	secret.Data = make(map[string][]byte)
 
-	for _, plugin := range values.EnabledAdmissionPlugins {
+	for _, plugin := range admissionPluginsToReconcile(values) {
 		kubeconfig, err := effectiveAdmissionPluginKubeconfig(plugin, values)
 		if err != nil {
 			return err
@@ -90,7 +114,7 @@ func ReconcileConfigMapAdmission(ctx context.Context, c client.Client, configMap
 	configMap.Data = map[string]string{}
 
 	admissionConfig := &apiserverv1.AdmissionConfiguration{}
-	for _, plugin := range values.EnabledAdmissionPlugins {
+	for _, plugin := range admissionPluginsToReconcile(values) {
 		rawConfig, err := computeRelevantAdmissionPluginRawConfig(plugin, values)
 		if err != nil {
 			return err

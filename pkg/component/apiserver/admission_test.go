@@ -127,6 +127,23 @@ var _ = Describe("Admission", func() {
 			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(actualSecret), actualSecret)).To(Succeed())
 			Expect(actualSecret.Data["validatingadmissionwebhook-kubeconfig.yaml"]).To(Equal(kubeconfig))
 		})
+
+		It("should materialize the kubeconfig for a webhook plugin that has an overlay but is not explicitly enabled", func() {
+			overlays := map[string][]clientcmdv1.NamedAuthInfo{
+				"MutatingAdmissionWebhook": {{Name: "*.extension-foo", AuthInfo: clientcmdv1.AuthInfo{ClientCertificateData: []byte("cert"), ClientKeyData: []byte("key")}}},
+			}
+
+			secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "apiserver-admission-kubeconfigs", Namespace: namespace}}
+			Expect(kubernetesutils.MakeUnique(secret)).To(Succeed())
+
+			Expect(ReconcileSecretAdmissionKubeconfigs(ctx, fakeClient, secret, Values{AdmissionPluginKubeconfigOverlays: overlays})).To(Succeed())
+
+			actualSecret := &corev1.Secret{ObjectMeta: secret.ObjectMeta}
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(actualSecret), actualSecret)).To(Succeed())
+			Expect(decodeKubeconfig(actualSecret.Data["mutatingadmissionwebhook-kubeconfig.yaml"]).AuthInfos).To(ConsistOf(
+				clientcmdv1.NamedAuthInfo{Name: "*.extension-foo", AuthInfo: clientcmdv1.AuthInfo{ClientCertificateData: []byte("cert"), ClientKeyData: []byte("key")}},
+			))
+		})
 	})
 
 	Describe("#ReconcileConfigMapAdmission", func() {
@@ -392,6 +409,28 @@ kubeConfigFile: /etc/kubernetes/foobar.yaml
 
 			configMap := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "apiserver-admission-config", Namespace: namespace}}
 			Expect(ReconcileConfigMapAdmission(ctx, fakeClient, configMap, Values{EnabledAdmissionPlugins: admissionPlugins})).To(MatchError(ContainSubstring("cannot decode config for admission plugin ValidatingAdmissionWebhook")))
+		})
+
+		It("should materialize the admission config for a webhook plugin that has an overlay but is not explicitly enabled", func() {
+			overlays := map[string][]clientcmdv1.NamedAuthInfo{
+				"MutatingAdmissionWebhook": {{Name: "*.extension-foo", AuthInfo: clientcmdv1.AuthInfo{ClientCertificateData: []byte("cert"), ClientKeyData: []byte("key")}}},
+			}
+
+			configMap := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "apiserver-admission-config", Namespace: namespace}}
+			Expect(ReconcileConfigMapAdmission(ctx, fakeClient, configMap, Values{AdmissionPluginKubeconfigOverlays: overlays})).To(Succeed())
+
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(configMap), configMap)).To(Succeed())
+			Expect(configMap.Data["admission-configuration.yaml"]).To(Equal(`apiVersion: apiserver.config.k8s.io/v1
+kind: AdmissionConfiguration
+plugins:
+- configuration: null
+  name: MutatingAdmissionWebhook
+  path: /etc/kubernetes/admission/mutatingadmissionwebhook.yaml
+`))
+			Expect(configMap.Data["mutatingadmissionwebhook.yaml"]).To(Equal(`apiVersion: apiserver.config.k8s.io/v1
+kind: WebhookAdmissionConfiguration
+kubeConfigFile: /etc/kubernetes/admission-kubeconfigs/mutatingadmissionwebhook-kubeconfig.yaml
+`))
 		})
 	})
 
