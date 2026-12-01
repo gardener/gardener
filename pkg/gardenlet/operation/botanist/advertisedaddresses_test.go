@@ -464,5 +464,51 @@ var _ = Describe("AdvertisedAddresses", func() {
 				},
 			}))
 		})
+
+		It("returns valid endpoints with application from virtual service resources", func() {
+			virtualServiceA := &istionetworkingv1beta1.VirtualService{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "virtual-service-1",
+					Namespace: shootNamespace.Name,
+					Labels: map[string]string{
+						v1beta1constants.LabelShootEndpointAdvertise:   "true",
+						v1beta1constants.LabelShootEndpointApplication: "Dashboard",
+					},
+				},
+				Spec: istioapinetworkingv1beta1.VirtualService{
+					Hosts: []string{"foo.example.org"},
+				},
+			}
+			virtualServiceB := &istionetworkingv1beta1.VirtualService{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "virtual-service-2",
+					Namespace: shootNamespace.Name,
+					Labels: map[string]string{
+						v1beta1constants.LabelShootEndpointAdvertise:   "true",
+						v1beta1constants.LabelShootEndpointApplication: "victoria-metrics--victoria-logs",
+					},
+				},
+				Spec: istioapinetworkingv1beta1.VirtualService{
+					Hosts: []string{"bar.example.org"},
+				},
+			}
+
+			Expect(botanist.SeedClientSet.Client().Create(ctx, virtualServiceA)).To(Succeed())
+			Expect(botanist.SeedClientSet.Client().Create(ctx, virtualServiceB)).To(Succeed())
+			items, err := botanist.GetVirtualServiceAdvertisedEndpoints(ctx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(items).To(HaveExactElements([]gardencorev1beta1.ShootAdvertisedAddress{
+				{
+					Name:        "virtualservice/virtual-service-1/0",
+					URL:         "https://foo.example.org",
+					Application: new("Dashboard"),
+				},
+				{
+					Name:        "virtualservice/virtual-service-2/0",
+					URL:         "https://bar.example.org",
+					Application: new("victoria-metrics--victoria-logs"),
+				},
+			}))
+		})
 	})
 })
