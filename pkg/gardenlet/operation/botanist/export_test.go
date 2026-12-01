@@ -44,3 +44,9 @@ var IgnoreObjectsCreatedAfter = func(t time.Time) utilclient.IgnoreLeftoverFunc 
 var IgnoreObjectsManagedByManagedResourceInNamespace = func(ctx context.Context, c client.Reader, namespace string) utilclient.IgnoreLeftoverFunc {
 	return ignoreObjectsManagedByManagedResourceInNamespace(ctx, c, namespace)
 }
+
+var MergeFilesIntoOSC = mergeFilesIntoOSC
+
+var AppendEtcdCAsToFiles = func(b *Botanist, ctx context.Context, files []extensionsv1alpha1.File) ([]extensionsv1alpha1.File, error) {
+	return b.appendEtcdCAsToFiles(ctx, files)
+}
