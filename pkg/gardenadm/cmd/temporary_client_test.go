@@ -284,6 +284,42 @@ users:
 			})
 		})
 
+		When("the cache directory was pre-created with lax permissions", func() {
+			It("should tighten the directory to owner-only before writing the cache file", func() {
+				Expect(fakeFS.MkdirAll(filepath.Dir(cachedPath), 0777)).NotTo(HaveOccurred())
+
+				fakeKubernetesClientset.PrependReactor("create", "certificatesigningrequests", func(testing.Action) (bool, runtime.Object, error) {
+					return true, csr, nil
+				})
+				fakeKubernetesClientset.PrependReactor("get", "certificatesigningrequests", func(testing.Action) (bool, runtime.Object, error) {
+					return true, csr, nil
+				})
+
+				_, err := InitializeTemporaryClientSet(ctx, b, bootstrapClientSet)
+				Expect(err).NotTo(HaveOccurred())
+
+				dirInfo, err := fakeFS.Stat(filepath.Dir(cachedPath))
+				Expect(err).NotTo(HaveOccurred())
+				Expect(dirInfo.Mode().Perm()).To(Equal(os.FileMode(0700)))
+			})
+		})
+
+		When("a file is planted at the cache path in the window between removal and creation", func() {
+			It("should refuse the planted file via the exclusive create instead of trusting it", func() {
+				b.FS = afero.Afero{Fs: &replantingFs{Fs: afero.NewMemMapFs(), path: cachedPath, content: []byte("planted")}}
+
+				fakeKubernetesClientset.PrependReactor("create", "certificatesigningrequests", func(testing.Action) (bool, runtime.Object, error) {
+					return true, csr, nil
+				})
+				fakeKubernetesClientset.PrependReactor("get", "certificatesigningrequests", func(testing.Action) (bool, runtime.Object, error) {
+					return true, csr, nil
+				})
+
+				_, err := InitializeTemporaryClientSet(ctx, b, bootstrapClientSet)
+				Expect(err).To(MatchError(ContainSubstring("file already exists")))
+			})
+		})
+
 		When("filesystem operations fail", func() {
 			It("should fail when unable to write kubeconfig to cache", func() {
 				// Make filesystem read-only to simulate write failure
@@ -385,3 +421,20 @@ users:
 		})
 	})
 })
+
+// replantingFs re-plants a file at a given path right after it is removed, simulating an unprivileged local user who
+// wins the TOCTOU window between the stale-file removal and the exclusive create in writeCachedBootstrapKubeconfig.
+type replantingFs struct {
+	afero.Fs
+
+	path    string
+	content []byte
+}
+
+func (f *replantingFs) Remove(name string) error {
+	err := f.Fs.Remove(name)
+	if name == f.path {
+		_ = afero.WriteFile(f.Fs, name, f.content, 0600)
+	}
+	return err
+}

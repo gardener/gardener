@@ -82,12 +82,19 @@ func InitializeTemporaryClientSet(ctx context.Context, b *botanist.GardenadmBota
 	)
 }
 
-// writeCachedBootstrapKubeconfig writes the bootstrap kubeconfig to its cache file. The parent directory is created
-// with mode 0700 and the file with O_EXCL, so that an unprivileged local user sharing the temporary directory can
+// writeCachedBootstrapKubeconfig writes the bootstrap kubeconfig to its cache file. The parent directory is forced to
+// mode 0700 and the file is created with O_EXCL, so that an unprivileged local user sharing the temporary directory can
 // neither plant a file at the predictable path nor have a planted file be trusted on the next read.
 func writeCachedBootstrapKubeconfig(fs afero.Afero, path string, bootstrapKubeconfig []byte) error {
-	if err := fs.MkdirAll(filepath.Dir(path), 0700); err != nil {
+	dir := filepath.Dir(path)
+	if err := fs.MkdirAll(dir, 0700); err != nil {
 		return fmt.Errorf("failed creating cache directory: %w", err)
+	}
+
+	// MkdirAll does not tighten the permissions of a pre-existing directory, so we enforce them explicitly - otherwise
+	// an unprivileged local user could pre-create the directory with laxer permissions and plant a cache file.
+	if err := fs.Chmod(dir, 0700); err != nil {
+		return fmt.Errorf("failed restricting cache directory permissions: %w", err)
 	}
 
 	// On a cache miss any pre-existing file is either expired or foreign, hence we remove it before the O_EXCL create.
@@ -99,9 +106,17 @@ func writeCachedBootstrapKubeconfig(fs afero.Afero, path string, bootstrapKubeco
 	if err != nil {
 		return err
 	}
-	defer file.Close()
 
+	// A partial write or close error leaves a truncated file with a fresh modification time, which the next invocation
+	// would trust as a cache hit (validity is decided on mtime alone). Hence, we remove it so the next run re-requests.
 	if _, err := file.Write(bootstrapKubeconfig); err != nil {
+		_ = file.Close()
+		_ = fs.Remove(path)
+		return err
+	}
+
+	if err := file.Close(); err != nil {
+		_ = fs.Remove(path)
 		return err
 	}
 
