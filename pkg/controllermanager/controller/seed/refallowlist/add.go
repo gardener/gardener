@@ -22,6 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
+	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	securityv1alpha1 "github.com/gardener/gardener/pkg/apis/security/v1alpha1"
 	"github.com/gardener/gardener/pkg/apis/seedmanagement/encoding"
 	seedmanagementv1alpha1 "github.com/gardener/gardener/pkg/apis/seedmanagement/v1alpha1"
@@ -64,14 +65,17 @@ func (r *Reconciler) AddToManager(mgr manager.Manager) error {
 		WatchesMetadata(
 			secretMeta,
 			metadataEventHandler(corev1.SchemeGroupVersion.WithKind("Secret")),
+			builder.WithPredicates(HasSeedNamesAnnotation()),
 		).
 		WatchesMetadata(
 			configMapMeta,
 			metadataEventHandler(corev1.SchemeGroupVersion.WithKind("ConfigMap")),
+			builder.WithPredicates(HasSeedNamesAnnotation()),
 		).
 		WatchesMetadata(
 			workloadIdentityMeta,
 			metadataEventHandler(securityv1alpha1.SchemeGroupVersion.WithKind("WorkloadIdentity")),
+			builder.WithPredicates(HasSeedNamesAnnotation()),
 		).
 		Watches(
 			&seedmanagementv1alpha1.Gardenlet{},
@@ -92,6 +96,27 @@ func (r *Reconciler) AddToManager(mgr manager.Manager) error {
 			ReconciliationTimeout:   controllerutils.DefaultReconciliationTimeout,
 		}).
 		Complete(r)
+}
+
+// HasSeedNamesAnnotation returns a predicate that only passes Secret/ConfigMap/WorkloadIdentity objects
+// which already carry the `seed.gardener.cloud/names` annotation. The vast majority of such objects in
+// the garden cluster are not referenced by any seed; filtering them here avoids enqueuing (and, on
+// controller restart, reconciling) every Secret and ConfigMap in the cluster. Objects that only just
+// became referenced do not yet carry the annotation, but they are enqueued via the Gardenlet/ManagedSeed
+// watches (which emit the referenced requests directly), so they are not missed. Update is evaluated
+// against both the old and new object so that a manually removed annotation is still re-stamped.
+func HasSeedNamesAnnotation() predicate.Predicate {
+	hasAnnotation := func(obj client.Object) bool {
+		_, ok := obj.GetAnnotations()[v1beta1constants.AnnotationSeedNames]
+		return ok
+	}
+
+	return predicate.Funcs{
+		CreateFunc:  func(e event.CreateEvent) bool { return hasAnnotation(e.Object) },
+		UpdateFunc:  func(e event.UpdateEvent) bool { return hasAnnotation(e.ObjectOld) || hasAnnotation(e.ObjectNew) },
+		DeleteFunc:  func(_ event.DeleteEvent) bool { return false },
+		GenericFunc: func(_ event.GenericEvent) bool { return false },
+	}
 }
 
 // metadataEventHandler returns a typed event handler that enqueues Secret/ConfigMap/WorkloadIdentity

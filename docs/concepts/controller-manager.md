@@ -426,6 +426,10 @@ On each reconciliation the controller scans all `Gardenlet` and `ManagedSeed` ob
 The annotation is removed when no seed references the object any longer.
 Because the annotation is always recomputed from the full current state, it is self-healing: a missed event or a controller restart will never leave a stale entry.
 
+The vast majority of `Secret`s and `ConfigMap`s in the garden cluster are not referenced by any `Seed`.
+To avoid enqueuing all of them (which would be especially expensive on controller restart, when the informer replays every object as a create event), the `Secret`/`ConfigMap`/`WorkloadIdentity` watches only enqueue objects that already carry the `seed.gardener.cloud/names` annotation.
+Objects that have only just become referenced do not yet carry the annotation, but they are enqueued via the `Gardenlet`/`ManagedSeed` watches, which map each change directly to the referenced objects — so they are never missed.
+
 Operators who manage `Seed` objects directly (without a `Gardenlet` or `ManagedSeed`) must annotate the referenced resources manually.
 
 ### [`Shoot` Controller](../../pkg/controllermanager/controller/shoot)
