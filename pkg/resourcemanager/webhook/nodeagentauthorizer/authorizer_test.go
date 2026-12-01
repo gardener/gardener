@@ -680,7 +680,7 @@ var _ = Describe("Authorizer", func() {
 					Entry("watch", "watch"),
 				)
 
-				DescribeTable("should deny accessing control plane access tokens for a node-agent of a regular worker pool", func(verb string) {
+				DescribeTable("should deny accessing access tokens not declared in the operating system config of a regular worker pool", func(verb string) {
 					attrs := &auth.AttributesRecord{
 						User:            newNodeAgentUser,
 						Namespace:       "kube-system",
@@ -689,7 +689,7 @@ var _ = Describe("Authorizer", func() {
 						ResourceRequest: true,
 						Verb:            verb,
 					}
-					secretNames := []string{"shoot-access-kube-controller-manager", "shoot-access-kube-scheduler", "shoot-access-etcd-main", "shoot-access-etcd-events", "shoot-access-cluster-admin"}
+					secretNames := []string{"gardener-valitail", "gardener-opentelemetry-collector", "shoot-access-kube-controller-manager", "shoot-access-kube-scheduler", "shoot-access-etcd-main", "shoot-access-etcd-events", "shoot-access-cluster-admin"}
 
 					for _, secretName := range secretNames {
 						attrs.Name = secretName

@@ -47,11 +47,6 @@ func NewAuthorizer(logger logr.Logger, sourceClient, targetClient client.Client,
 	}
 }
 
-const (
-	valitailTokenSecretName               = "gardener-valitail"
-	openTelemetryCollectorTokenSecretName = "gardener-opentelemetry-collector"
-)
-
 var (
 	certificateSigningRequestResource = certificatesv1.Resource("certificatesigningrequests")
 	eventCoreResource                 = corev1.Resource("events")
@@ -303,13 +298,11 @@ func (a *authorizer) authorizeSecret(ctx context.Context, log logr.Logger, machi
 		return auth.DecisionDeny, reason, nil
 	}
 
-	// valitailTokenSecretName and openTelemetryCollectorTokenSecretName are allowed for all worker pools. The remaining
-	// access tokens (e.g. for the control plane components of self-hosted shoots) are only readable by the node-agents of
-	// the worker pool whose operating system config references them, see tokenSecretNamesFromOSCSecret below.
-	validSecrets := []string{
-		valitailTokenSecretName,
-		openTelemetryCollectorTokenSecretName,
-	}
+	// The access tokens a node-agent may read (e.g. the observability token or, for self-hosted shoots, the control
+	// plane component tokens) are derived from the worker pool's own operating system config, see
+	// authorizedSecretNamesFromOSCSecret below. This way a node-agent is only authorized for the tokens its pool
+	// actually syncs.
+	var validSecrets []string
 
 	if a.machineNamespace != nil {
 		machine := &machinev1alpha1.Machine{}
