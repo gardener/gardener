@@ -571,7 +571,7 @@ It manages the lifecycle of control-plane `Machine`s as externally managed ETCD 
 When a control-plane `Machine` reports an address in `.status.addresses[]`, the controller adds a finalizer (`gardenlet.gardener.cloud/etcd-member`) and appends the machine's preferred IP address to `.spec.externallyManagedMemberAddresses[]` (and increments `.spec.replicas`) on both `etcd-main` and `etcd-events` `Etcd` objects.
 This registers the machine with `etcd-druid` as an externally managed ETCD member.
 
-When the machine is being deleted, MCM first drains the node and then suspends instance deletion by setting the `InstanceDeletionSuspended` condition to `True` on the machine (via the `node.machine.sapcloud.io.suspend-instance-deletion/remove-etcd-member` annotation, which must be present on the machine at creation time).
+When the machine is being deleted, MCM first drains the node and then suspends instance deletion by setting the `InstanceDeletionSuspended` condition to `True` on the machine (via the `node.machine.sapcloud.io.suspend-instance-deletion/remove-etcd-member` annotation, which the worker extension sets on the control-plane pool's `MachineDeployment` template so that it is present on all control-plane machines at creation time).
 Once the controller observes this condition, it removes the machine's IP from both `Etcd` objects (and decrements `.spec.replicas`), removes the suspend annotation, and finally removes its finalizer — allowing MCM to proceed with the actual instance deletion.
 
 ### [`SelfHostedShootExposure` Reconciler](../../pkg/gardenlet/controller/shoot/selfhostedshootexposure)
