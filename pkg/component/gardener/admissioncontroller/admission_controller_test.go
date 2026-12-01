@@ -1320,7 +1320,7 @@ func validatingWebhookConfiguration(namespace string, caBundle []byte, testValue
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{gardencorev1beta1.GroupName},
 							APIVersions: []string{"v1beta1"},
-							Resources:   []string{"backupbuckets"},
+							Resources:   []string{"backupbuckets", "backupbuckets/status"},
 						},
 					},
 					{
@@ -1401,7 +1401,7 @@ func validatingWebhookConfiguration(namespace string, caBundle []byte, testValue
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{"core.gardener.cloud"},
 							APIVersions: []string{"v1beta1"},
-							Resources:   []string{"backupbuckets", "backupentries", "controllerinstallations"},
+							Resources:   []string{"backupbuckets", "backupbuckets/status", "backupentries", "controllerinstallations"},
 						},
 					},
 					{

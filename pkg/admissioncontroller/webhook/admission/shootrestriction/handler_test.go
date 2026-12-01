@@ -208,6 +208,61 @@ var _ = Describe("handler", func() {
 					})
 				})
 
+				When("operation is update on the status subresource", func() {
+					var setStatusBucket func(*corev1.SecretReference)
+
+					BeforeEach(func() {
+						request.Operation = admissionv1.Update
+						request.SubResource = "status"
+
+						setStatusBucket = func(generatedSecretRef *corev1.SecretReference) {
+							GinkgoHelper()
+							bucket := &gardencorev1beta1.BackupBucket{
+								ObjectMeta: metav1.ObjectMeta{Name: "foo"},
+								Status:     gardencorev1beta1.BackupBucketStatus{GeneratedSecretRef: generatedSecretRef},
+							}
+							oldRaw, err := stdjson.Marshal(bucket)
+							Expect(err).NotTo(HaveOccurred())
+							newRaw, err := stdjson.Marshal(bucket)
+							Expect(err).NotTo(HaveOccurred())
+							request.OldObject = runtime.RawExtension{Raw: oldRaw}
+							request.Object = runtime.RawExtension{Raw: newRaw}
+						}
+					})
+
+					It("should allow the request when the generated secret reference is not set", func() {
+						setStatusBucket(nil)
+
+						Expect(handler.Handle(ctx, request)).To(Equal(responseAllowed))
+					})
+
+					It("should allow the request when the generated secret reference matches the expected shape", func() {
+						setStatusBucket(&corev1.SecretReference{Namespace: "garden", Name: "generated-bucket-foo"})
+
+						Expect(handler.Handle(ctx, request)).To(Equal(responseAllowed))
+					})
+
+					DescribeTable("should forbid the request when the generated secret reference does not match the expected shape",
+						func(generatedSecretRef *corev1.SecretReference) {
+							setStatusBucket(generatedSecretRef)
+
+							Expect(handler.Handle(ctx, request)).To(Equal(admission.Response{
+								AdmissionResponse: admissionv1.AdmissionResponse{
+									Allowed: false,
+									Result: &metav1.Status{
+										Code:    int32(http.StatusForbidden),
+										Message: fmt.Sprintf("gardenlet may only set .status.generatedSecretRef of BackupBucket to secret %q in namespace %q", "generated-bucket-foo", "garden"),
+									},
+								},
+							}))
+						},
+
+						Entry("wrong namespace", &corev1.SecretReference{Namespace: "garden-foo", Name: "generated-bucket-foo"}),
+						Entry("wrong name", &corev1.SecretReference{Namespace: "garden", Name: "other-team-credentials"}),
+						Entry("empty reference", &corev1.SecretReference{}),
+					)
+				})
+
 				When("operation is create", func() {
 					BeforeEach(func() {
 						request.Operation = admissionv1.Create

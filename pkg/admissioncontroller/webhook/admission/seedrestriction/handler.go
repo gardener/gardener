@@ -127,6 +127,14 @@ func (h *Handler) admitBackupBucket(ctx context.Context, seedName string, reques
 		if err := h.Decoder.Decode(request, newBucket); err != nil {
 			return admission.Errored(http.StatusBadRequest, err)
 		}
+
+		if request.SubResource == "status" {
+			if response := admissionwebhook.ForbidsForeignBackupBucketGeneratedSecretRef(newBucket.Status.GeneratedSecretRef, newBucket.Name); response != nil {
+				return *response
+			}
+			return admission.Allowed("")
+		}
+
 		return h.admitBackupBucketSpecMatchesSeedBackup(ctx, seedName, newBucket)
 
 	case admissionv1.Create:

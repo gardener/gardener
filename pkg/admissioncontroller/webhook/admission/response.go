@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	admissionv1 "k8s.io/api/admission/v1"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
@@ -51,5 +52,22 @@ func ForbidsRestrictedOperationAnnotation(oldAnnotations, newAnnotations map[str
 	}
 
 	response := admission.Errored(http.StatusForbidden, fmt.Errorf("gardenlet must not set the %q annotation to %q on %s", v1beta1constants.GardenerOperation, newOperation, kind))
+	return &response
+}
+
+// ForbidsForeignBackupBucketGeneratedSecretRef returns an error response if the `.status.generatedSecretRef` of a
+// `BackupBucket` is set but does not point to the secret which the gardenlet generates for the bucket, i.e.
+// `generated-bucket-<bucket name>` in the `garden` namespace. It returns nil otherwise.
+func ForbidsForeignBackupBucketGeneratedSecretRef(generatedSecretRef *corev1.SecretReference, bucketName string) *admission.Response {
+	if generatedSecretRef == nil {
+		return nil
+	}
+
+	if generatedSecretRef.Namespace == v1beta1constants.GardenNamespace &&
+		generatedSecretRef.Name == v1beta1constants.SecretPrefixGeneratedBackupBucket+bucketName {
+		return nil
+	}
+
+	response := admission.Errored(http.StatusForbidden, fmt.Errorf("gardenlet may only set .status.generatedSecretRef of BackupBucket to secret %q in namespace %q", v1beta1constants.SecretPrefixGeneratedBackupBucket+bucketName, v1beta1constants.GardenNamespace))
 	return &response
 }

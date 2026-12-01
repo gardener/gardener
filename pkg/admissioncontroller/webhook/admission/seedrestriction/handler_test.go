@@ -702,6 +702,64 @@ var _ = Describe("handler", func() {
 						Expect(handler.Handle(ctx, request)).To(Equal(responseAllowed))
 					})
 				})
+
+				When("operation is UPDATE on the status subresource", func() {
+					var encodeStatusBucket func(*corev1.SecretReference) []byte
+
+					BeforeEach(func() {
+						request.Operation = admissionv1.Update
+						request.SubResource = "status"
+						request.Resource = metav1.GroupVersionResource{
+							Group:    gardencorev1beta1.SchemeGroupVersion.Group,
+							Version:  gardencorev1beta1.SchemeGroupVersion.Version,
+							Resource: "backupbuckets",
+						}
+						request.Name = "bucket-" + seedName
+						request.UserInfo = gardenletUser
+
+						encodeStatusBucket = func(generatedSecretRef *corev1.SecretReference) []byte {
+							GinkgoHelper()
+							objData, err := runtime.Encode(encoder, &gardencorev1beta1.BackupBucket{
+								ObjectMeta: metav1.ObjectMeta{Name: "bucket-" + seedName},
+								Status:     gardencorev1beta1.BackupBucketStatus{GeneratedSecretRef: generatedSecretRef},
+							})
+							Expect(err).NotTo(HaveOccurred())
+							return objData
+						}
+					})
+
+					It("should allow the request when the generated secret reference is not set", func() {
+						request.Object.Raw = encodeStatusBucket(nil)
+
+						Expect(handler.Handle(ctx, request)).To(Equal(responseAllowed))
+					})
+
+					It("should allow the request when the generated secret reference matches the expected shape", func() {
+						request.Object.Raw = encodeStatusBucket(&corev1.SecretReference{Namespace: "garden", Name: "generated-bucket-bucket-" + seedName})
+
+						Expect(handler.Handle(ctx, request)).To(Equal(responseAllowed))
+					})
+
+					DescribeTable("should forbid the request when the generated secret reference does not match the expected shape",
+						func(generatedSecretRef *corev1.SecretReference) {
+							request.Object.Raw = encodeStatusBucket(generatedSecretRef)
+
+							Expect(handler.Handle(ctx, request)).To(Equal(admission.Response{
+								AdmissionResponse: admissionv1.AdmissionResponse{
+									Allowed: false,
+									Result: &metav1.Status{
+										Code:    int32(http.StatusForbidden),
+										Message: fmt.Sprintf("gardenlet may only set .status.generatedSecretRef of BackupBucket to secret %q in namespace %q", "generated-bucket-bucket-"+seedName, "garden"),
+									},
+								},
+							}))
+						},
+
+						Entry("wrong namespace", &corev1.SecretReference{Namespace: "garden-foo", Name: "generated-bucket-bucket-" + seedName}),
+						Entry("wrong name", &corev1.SecretReference{Namespace: "garden", Name: "other-team-credentials"}),
+						Entry("empty reference", &corev1.SecretReference{}),
+					)
+				})
 			})
 
 			Context("when requested for BackupEntries", func() {

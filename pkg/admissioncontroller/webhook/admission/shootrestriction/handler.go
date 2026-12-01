@@ -149,6 +149,14 @@ func (h *Handler) admitBackupBucket(ctx context.Context, gardenletShootInfo type
 		if err := h.Decoder.Decode(request, newBB); err != nil {
 			return admission.Errored(http.StatusBadRequest, err)
 		}
+
+		if request.SubResource == "status" {
+			if response := admissionwebhook.ForbidsForeignBackupBucketGeneratedSecretRef(newBB.Status.GeneratedSecretRef, newBB.Name); response != nil {
+				return *response
+			}
+			return admission.Allowed("")
+		}
+
 		if !apiequality.Semantic.DeepEqual(oldBB.Spec, newBB.Spec) {
 			return admission.Errored(http.StatusForbidden, errors.New("gardenlet must not modify .spec of BackupBucket"))
 		}
