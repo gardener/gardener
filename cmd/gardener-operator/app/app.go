@@ -197,7 +197,7 @@ func run(ctx context.Context, cancel context.CancelFunc, log logr.Logger, cfg *o
 			gardenClientMap,
 			manager.RunnableFunc(func(context.Context) error {
 				log.Info("Adding controllers to manager")
-				return controller.AddToManager(cancel, mgr, cfg, gardenClientMap)
+				return controller.AddToManager(cancel, log, mgr, cfg, gardenClientMap)
 			}),
 		},
 	}); err != nil {
