@@ -325,6 +325,34 @@ var _ = Describe("Seed reference allowlist controller", func() {
 			}).Should(Succeed())
 		})
 
+		It("should never annotate an unreferenced resource that carries no annotation", func() {
+			By("Wait for annotations to be stamped on the referenced resources")
+			Eventually(func(g Gomega) {
+				expectAnnotated(g, gardenlet.Name)
+			}).Should(Succeed())
+
+			By("Create a Secret that no seed references")
+			unreferencedSecret := &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{
+					GenerateName: "unreferenced-creds-",
+					Namespace:    testNamespace.Name,
+					Labels:       map[string]string{testID: testRunID},
+				},
+			}
+			Expect(testClient.Create(ctx, unreferencedSecret)).To(Succeed())
+			log.Info("Created unreferenced Secret for test", "secret", client.ObjectKeyFromObject(unreferencedSecret))
+			DeferCleanup(func() {
+				By("Delete unreferenced Secret")
+				Expect(client.IgnoreNotFound(testClient.Delete(ctx, unreferencedSecret))).To(Succeed())
+			})
+
+			By("Verify the unreferenced Secret is never annotated")
+			Consistently(func(g Gomega) {
+				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(unreferencedSecret), unreferencedSecret)).To(Succeed())
+				g.Expect(unreferencedSecret.GetAnnotations()).NotTo(HaveKey("seed.gardener.cloud/names"))
+			}).Should(Succeed())
+		})
+
 		It("should include all referencing seed names in the annotation", func() {
 			By("Wait for first Gardenlet annotation to be stamped")
 			Eventually(func(g Gomega) {
