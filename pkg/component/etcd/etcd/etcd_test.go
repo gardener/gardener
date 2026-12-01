@@ -152,7 +152,7 @@ var _ = Describe("Etcd", func() {
 			if class == ClassImportant {
 				resourcesContainerEtcd = &corev1.ResourceRequirements{
 					Requests: corev1.ResourceList{
-						corev1.ResourceCPU:    resource.MustParse("150m"),
+						corev1.ResourceCPU:    resource.MustParse("200m"),
 						corev1.ResourceMemory: resource.MustParse("500M"),
 					},
 				}
@@ -462,6 +462,7 @@ var _ = Describe("Etcd", func() {
 			if class == ClassImportant {
 				vpa.Spec.ResourcePolicy.ContainerPolicies[0].MinAllowed = corev1.ResourceList{
 					corev1.ResourceMemory: resource.MustParse("300M"),
+					corev1.ResourceCPU:    resource.MustParse("200m"),
 				}
 			}
 
