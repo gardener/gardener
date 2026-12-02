@@ -200,6 +200,9 @@ type WebhookConstraintMatcher struct {
 	// name-scoped CEL matchConditions (skipping exactly these object names) instead of failurePolicy
 	// or objectSelector. It does NOT participate in Match() because admission webhook rules are
 	// name-blind (no resourceNames); detection stays at GVR/scope granularity.
+	//
+	// Expected to be set EITHER with label scoping (ObjectLabels/NamespaceLabels) OR with ObjectNames,
+	// not both; model a mixed resource as two separate matchers.
 	ObjectNames []string
 }
 
