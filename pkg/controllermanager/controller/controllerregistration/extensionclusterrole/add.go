@@ -25,6 +25,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	"github.com/gardener/gardener/pkg/controllerutils"
 	"github.com/gardener/gardener/pkg/utils"
@@ -72,6 +73,10 @@ func (r *Reconciler) AddToManager(mgr manager.Manager) error {
 			handler.EnqueueRequestsFromMapFunc(r.MapToMatchingClusterRoles(mgr.GetLogger().WithValues("controller", ControllerName))),
 			builder.WithPredicates(r.ServiceAccountPredicate()),
 		).
+		Watches(
+			&gardencorev1beta1.ControllerInstallation{},
+			handler.EnqueueRequestsFromMapFunc(r.MapControllerInstallationToMatchingClusterRoles(mgr.GetLogger().WithValues("controller", ControllerName))),
+		).
 		Complete(r)
 }
 
@@ -87,28 +92,47 @@ func (r *Reconciler) ServiceAccountPredicate() predicate.Predicate {
 // matches the labels of the given service account object.
 func (r *Reconciler) MapToMatchingClusterRoles(log logr.Logger) handler.MapFunc {
 	return func(ctx context.Context, serviceAccount client.Object) []reconcile.Request {
-		clusterRoleList := &metav1.PartialObjectMetadataList{}
-		clusterRoleList.SetGroupVersionKind(rbacv1.SchemeGroupVersion.WithKind("ClusterRoleList"))
-		if err := r.Client.List(ctx, clusterRoleList, client.MatchingLabelsSelector{Selector: labels.NewSelector().Add(utils.MustNewRequirement(v1beta1constants.LabelAuthorizationCustomExtensionsPermissions, selection.In, "true"))}); err != nil {
-			log.Error(err, "Failed to list ClusterRoles")
+		return r.mapToMatchingClusterRoles(ctx, log, labels.Set(serviceAccount.GetLabels()))
+	}
+}
+
+// MapControllerInstallationToMatchingClusterRoles returns reconcile.Request objects for all ClusterRoles whose service
+// account selector matches the ControllerRegistration the given ControllerInstallation refers to. It ensures that
+// ServiceAccounts which are backed by a ControllerInstallation created after them get bound once the
+// ControllerInstallation appears.
+func (r *Reconciler) MapControllerInstallationToMatchingClusterRoles(log logr.Logger) handler.MapFunc {
+	return func(ctx context.Context, obj client.Object) []reconcile.Request {
+		controllerInstallation, ok := obj.(*gardencorev1beta1.ControllerInstallation)
+		if !ok {
 			return nil
 		}
 
-		var requests []reconcile.Request
-		for _, clusterRole := range clusterRoleList.Items {
-			labelSelector, err := clusterRoleServiceAccountLabelSelectorToSelector(clusterRole.Annotations)
-			if err != nil {
-				log.Error(err, "Failed parsing label selector", "clusterRoleName", clusterRole.Name)
-				continue
-			}
+		return r.mapToMatchingClusterRoles(ctx, log, labels.Set{v1beta1constants.LabelControllerRegistrationName: controllerInstallation.Spec.RegistrationRef.Name})
+	}
+}
 
-			if labelSelector.Matches(labels.Set(serviceAccount.GetLabels())) {
-				requests = append(requests, reconcile.Request{NamespacedName: types.NamespacedName{Name: clusterRole.Name}})
-			}
+func (r *Reconciler) mapToMatchingClusterRoles(ctx context.Context, log logr.Logger, labelSet labels.Set) []reconcile.Request {
+	clusterRoleList := &metav1.PartialObjectMetadataList{}
+	clusterRoleList.SetGroupVersionKind(rbacv1.SchemeGroupVersion.WithKind("ClusterRoleList"))
+	if err := r.Client.List(ctx, clusterRoleList, client.MatchingLabelsSelector{Selector: labels.NewSelector().Add(utils.MustNewRequirement(v1beta1constants.LabelAuthorizationCustomExtensionsPermissions, selection.In, "true"))}); err != nil {
+		log.Error(err, "Failed to list ClusterRoles")
+		return nil
+	}
+
+	var requests []reconcile.Request
+	for _, clusterRole := range clusterRoleList.Items {
+		labelSelector, err := clusterRoleServiceAccountLabelSelectorToSelector(clusterRole.Annotations)
+		if err != nil {
+			log.Error(err, "Failed parsing label selector", "clusterRoleName", clusterRole.Name)
+			continue
 		}
 
-		return requests
+		if labelSelector.Matches(labelSet) {
+			requests = append(requests, reconcile.Request{NamespacedName: types.NamespacedName{Name: clusterRole.Name}})
+		}
 	}
+
+	return requests
 }
 
 func clusterRoleServiceAccountLabelSelectorToSelector(annotations map[string]string) (labels.Selector, error) {
