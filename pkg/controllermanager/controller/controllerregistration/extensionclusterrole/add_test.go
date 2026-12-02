@@ -20,6 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	"github.com/gardener/gardener/pkg/client/kubernetes"
 	. "github.com/gardener/gardener/pkg/controllermanager/controller/controllerregistration/extensionclusterrole"
 )
@@ -146,6 +147,46 @@ var _ = Describe("Add", func() {
 			}})).To(Succeed())
 
 			Expect(reconciler.MapToMatchingClusterRoles(log)(ctx, serviceAccount)).To(HaveExactElements(reconcile.Request{NamespacedName: types.NamespacedName{Name: clusterRole1.Name}}))
+		})
+	})
+
+	Describe("#MapControllerInstallationToMatchingClusterRoles", func() {
+		var (
+			ctx        = context.Background()
+			log        logr.Logger
+			fakeClient client.Client
+
+			controllerInstallation *gardencorev1beta1.ControllerInstallation
+		)
+
+		BeforeEach(func() {
+			log = logr.Discard()
+			fakeClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.GardenScheme).Build()
+			reconciler.Client = fakeClient
+
+			Expect(fakeClient.Create(ctx, &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{
+				Name:        "clusterRole1",
+				Labels:      map[string]string{"authorization.gardener.cloud/custom-extensions-permissions": "true"},
+				Annotations: map[string]string{"authorization.gardener.cloud/extensions-serviceaccount-selector": `{"matchLabels":{"controllerregistration.core.gardener.cloud/name":"provider-aws"}}`},
+			}})).To(Succeed())
+			Expect(fakeClient.Create(ctx, &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{
+				Name:        "clusterRole2",
+				Labels:      map[string]string{"authorization.gardener.cloud/custom-extensions-permissions": "true"},
+				Annotations: map[string]string{"authorization.gardener.cloud/extensions-serviceaccount-selector": `{"matchLabels":{"controllerregistration.core.gardener.cloud/name":"provider-azure"}}`},
+			}})).To(Succeed())
+
+			controllerInstallation = &gardencorev1beta1.ControllerInstallation{
+				ObjectMeta: metav1.ObjectMeta{Name: "provider-aws-abc12"},
+				Spec:       gardencorev1beta1.ControllerInstallationSpec{RegistrationRef: corev1.ObjectReference{Name: "provider-aws"}},
+			}
+		})
+
+		It("should map to the ClusterRoles whose selector matches the referenced ControllerRegistration", func() {
+			Expect(reconciler.MapControllerInstallationToMatchingClusterRoles(log)(ctx, controllerInstallation)).To(HaveExactElements(reconcile.Request{NamespacedName: types.NamespacedName{Name: "clusterRole1"}}))
+		})
+
+		It("should return nil when the object is not a ControllerInstallation", func() {
+			Expect(reconciler.MapControllerInstallationToMatchingClusterRoles(log)(ctx, &corev1.ServiceAccount{})).To(BeNil())
 		})
 	})
 })
