@@ -26,12 +26,14 @@ import (
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/gardener/gardener/pkg/api/indexer"
+	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	resourcesv1alpha1 "github.com/gardener/gardener/pkg/apis/resources/v1alpha1"
 	"github.com/gardener/gardener/pkg/client/kubernetes"
 	"github.com/gardener/gardener/pkg/gardenlet/operation"
 	botanistpkg "github.com/gardener/gardener/pkg/gardenlet/operation/botanist"
 	shootpkg "github.com/gardener/gardener/pkg/gardenlet/operation/shoot"
+	"github.com/gardener/gardener/pkg/utils/kubernetes/bootstraptoken"
 	secretsutils "github.com/gardener/gardener/pkg/utils/secrets"
 	. "github.com/gardener/gardener/pkg/utils/test/matchers"
 )
@@ -365,6 +367,37 @@ var _ = Describe("Restore", func() {
 			Expect(b.DeleteNodeAgentRestrictionWebhook(ctx, fakeClient)).To(Succeed())
 
 			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(webhookConfig), &admissionregistrationv1.ValidatingWebhookConfiguration{})).To(BeNotFoundError())
+		})
+	})
+
+	Describe("#DeleteStaleBootstrapTokenSecret", func() {
+		BeforeEach(func() {
+			b.Shoot.SetInfo(&gardencorev1beta1.Shoot{ObjectMeta: metav1.ObjectMeta{Name: "root", Namespace: "garden"}})
+		})
+
+		bootstrapTokenSecret := func(tokenID string) *corev1.Secret {
+			return &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: "bootstrap-token-" + tokenID, Namespace: "kube-system"},
+				Data:       map[string][]byte{"description": []byte("prior-machine")},
+			}
+		}
+
+		It("should delete the stale bootstrap token Secret restored from the ETCD snapshot", func(ctx SpecContext) {
+			restoredSecret := bootstrapTokenSecret(bootstraptoken.TokenID(metav1.ObjectMeta{Name: "root", Namespace: "garden"}))
+			Expect(fakeClient.Create(ctx, restoredSecret)).To(Succeed())
+
+			Expect(b.DeleteStaleBootstrapTokenSecret(ctx, fakeClient)).To(Succeed())
+
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(restoredSecret), &corev1.Secret{})).To(BeNotFoundError())
+		})
+
+		It("should not delete other bootstrap token Secrets", func(ctx SpecContext) {
+			otherSecret := bootstrapTokenSecret("abcdef")
+			Expect(fakeClient.Create(ctx, otherSecret)).To(Succeed())
+
+			Expect(b.DeleteStaleBootstrapTokenSecret(ctx, fakeClient)).To(Succeed())
+
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(otherSecret), &corev1.Secret{})).To(Succeed())
 		})
 	})
 
