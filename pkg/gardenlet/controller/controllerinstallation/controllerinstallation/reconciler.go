@@ -464,6 +464,20 @@ func (r *Reconciler) reconcile(
 		return reconcile.Result{}, fmt.Errorf("failed to inject garden access secrets: %w", err)
 	}
 
+	if err := gardenerutils.MutateObjectsInSecretData(
+		secretData,
+		namespace.Name,
+		[]string{corev1.GroupName},
+		r.SuffixCustomPermissionGardenServiceAccountName(controllerInstallation),
+	); err != nil {
+		return reconcile.Result{}, fmt.Errorf("failed suffixing custom permission garden ServiceAccount names: %w", err)
+	}
+
+	// TODO(rfranzke): Remove this migration code after v1.160 has been released.
+	if err := r.DeleteStaleCustomPermissionGardenServiceAccounts(gardenCtx, log, controllerInstallation, seed, secretData); err != nil {
+		return reconcile.Result{}, fmt.Errorf("failed deleting stale custom permission garden ServiceAccounts: %w", err)
+	}
+
 	managedResourceName := gardenerutils.ManagedResourceNameForControllerInstallation(controllerInstallation)
 
 	if err := managedresources.Create(
@@ -607,6 +621,84 @@ func getNamespaceForControllerInstallation(controllerInstallation *gardencorev1b
 			Name: gardenerutils.NamespaceNameForControllerInstallation(controllerInstallation),
 		},
 	}
+}
+
+// SuffixCustomPermissionGardenServiceAccountName returns a mutator which suffixes the name of a custom permission garden
+// ServiceAccount (an operator-authored garden access secret whose ServiceAccount name is not already prefixed with
+// `extension-`) with the ControllerInstallation name. This anchors their provenance so that the
+// gardener-controller-manager can verify them before binding them to extension ClusterRoles, while keeping them
+// unprefixed so that they do not inherit the gardenlet permissions.
+func (r *Reconciler) SuffixCustomPermissionGardenServiceAccountName(controllerInstallation *gardencorev1beta1.ControllerInstallation) func(runtime.Object) error {
+	return func(obj runtime.Object) error {
+		secret, ok := obj.(*corev1.Secret)
+		if !ok {
+			return nil
+		}
+		if secret.Labels[resourcesv1alpha1.ResourceManagerClass] != resourcesv1alpha1.ResourceManagerClassGarden ||
+			secret.Labels[resourcesv1alpha1.ResourceManagerPurpose] != resourcesv1alpha1.LabelPurposeTokenRequest {
+			return nil
+		}
+
+		serviceAccountName := secret.Annotations[resourcesv1alpha1.ServiceAccountName]
+		if serviceAccountName == "" ||
+			strings.HasPrefix(serviceAccountName, v1beta1constants.ExtensionGardenServiceAccountPrefix) {
+			return nil
+		}
+
+		if _, _, ok := gardenerutils.ParseCustomPermissionGardenServiceAccountName(serviceAccountName); ok {
+			return nil
+		}
+
+		metav1.SetMetaDataAnnotation(&secret.ObjectMeta, resourcesv1alpha1.ServiceAccountName, gardenerutils.CustomPermissionGardenServiceAccountName(serviceAccountName, controllerInstallation.Name))
+		return nil
+	}
+}
+
+// DeleteStaleCustomPermissionGardenServiceAccounts deletes the formerly unsuffixed custom permission garden
+// ServiceAccounts which gardenlet created before it started suffixing their names (see
+// SuffixCustomPermissionGardenServiceAccountName).
+// TODO(rfranzke): Remove this migration code after v1.160 has been released.
+func (r *Reconciler) DeleteStaleCustomPermissionGardenServiceAccounts(
+	gardenCtx context.Context,
+	log logr.Logger,
+	controllerInstallation *gardencorev1beta1.ControllerInstallation,
+	seed *gardencorev1beta1.Seed,
+	secretData map[string][]byte,
+) error {
+	return gardenerutils.MutateObjectsInSecretData(
+		secretData,
+		gardenerutils.NamespaceNameForControllerInstallation(controllerInstallation),
+		[]string{corev1.GroupName},
+		func(obj runtime.Object) error {
+			secret, ok := obj.(*corev1.Secret)
+			if !ok {
+				return nil
+			}
+			if secret.Labels[resourcesv1alpha1.ResourceManagerClass] != resourcesv1alpha1.ResourceManagerClassGarden ||
+				secret.Labels[resourcesv1alpha1.ResourceManagerPurpose] != resourcesv1alpha1.LabelPurposeTokenRequest {
+				return nil
+			}
+
+			unsuffixedName, _, ok := gardenerutils.ParseCustomPermissionGardenServiceAccountName(secret.Annotations[resourcesv1alpha1.ServiceAccountName])
+			if !ok {
+				return nil
+			}
+
+			namespace := secret.Annotations[resourcesv1alpha1.ServiceAccountNamespace]
+			if namespace == "" && seed != nil {
+				namespace = gardenerutils.ComputeGardenNamespace(seed.Name)
+			}
+			if namespace == "" {
+				return nil
+			}
+
+			log.Info("Deleting stale custom permission garden ServiceAccount", "serviceAccountName", unsuffixedName, "serviceAccountNamespace", namespace)
+			if err := r.GardenClient.Delete(gardenCtx, &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: unsuffixedName, Namespace: namespace}}); client.IgnoreNotFound(err) != nil {
+				return fmt.Errorf("failed deleting stale custom permission garden ServiceAccount %s/%s: %w", namespace, unsuffixedName, err)
+			}
+			return nil
+		},
+	)
 }
 
 func (r *Reconciler) reconcileGenericGardenKubeconfig(ctx context.Context, namespace string) (string, error) {
