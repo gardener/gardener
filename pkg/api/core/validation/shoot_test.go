@@ -7535,8 +7535,8 @@ var _ = Describe("Shoot Validation Tests", func() {
 					shoot.Status.Credentials = &core.ShootCredentials{Rotation: &core.ShootCredentialsRotation{
 						CertificateAuthorities: &core.CARotation{Phase: core.RotationPrepared},
 						ServiceAccountKey:      &core.ServiceAccountKeyRotation{Phase: core.RotationPrepared},
-						ETCDEncryptionKey:     &core.ETCDEncryptionKeyRotation{Phase: core.RotationPrepared},
-						SSHKeypair:            rotation,
+						ETCDEncryptionKey:      &core.ETCDEncryptionKeyRotation{Phase: core.RotationPrepared},
+						SSHKeypair:             rotation,
 					}}
 
 					if allowed {
@@ -7570,8 +7570,8 @@ var _ = Describe("Shoot Validation Tests", func() {
 							shoot.Status.Credentials = &core.ShootCredentials{Rotation: &core.ShootCredentialsRotation{
 								CertificateAuthorities: &core.CARotation{Phase: credentialsPhase},
 								ServiceAccountKey:      &core.ServiceAccountKeyRotation{Phase: credentialsPhase},
-								ETCDEncryptionKey:     &core.ETCDEncryptionKeyRotation{Phase: credentialsPhase},
-								SSHKeypair:            &core.ShootSSHKeypairRotation{Phase: new(sshPhase)},
+								ETCDEncryptionKey:      &core.ETCDEncryptionKeyRotation{Phase: credentialsPhase},
+								SSHKeypair:             &core.ShootSSHKeypairRotation{Phase: new(sshPhase)},
 							}}
 
 							if sshEnabled {
