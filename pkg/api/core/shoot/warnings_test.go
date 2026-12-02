@@ -242,6 +242,34 @@ var _ = Describe("Warnings", func() {
 			)
 		})
 
+		DescribeTable("warnings for deprecated SSH keypair rotation operation",
+			func(operation string, expectedWarning bool) {
+				for _, annotation := range []string{"gardener.cloud/operation", "maintenance.gardener.cloud/operation"} {
+					shoot.Annotations = map[string]string{annotation: operation}
+					warnings := GetWarnings(ctx, shoot, nil, credentialsRotationInterval, nil)
+					if expectedWarning {
+						Expect(warnings).To(ConsistOf("Operation rotate-ssh-keypair is deprecated. Use rotate-ssh-keypair-start to start SSH keypair rotation and rotate-ssh-keypair-complete to complete it. The legacy operation starts rotation when the SSH rotation phase is unset or Completed, and completes it when the phase is Prepared."))
+					} else {
+						Expect(warnings).To(BeEmpty())
+					}
+				}
+			},
+			Entry("legacy operation", "rotate-ssh-keypair", true),
+			Entry("legacy operation in a combined list", "reconcile; rotate-ssh-keypair ;rotate-observability-credentials", true),
+			Entry("duplicate legacy operation", "rotate-ssh-keypair;rotate-ssh-keypair", true),
+			Entry("explicit start", "rotate-ssh-keypair-start", false),
+			Entry("explicit completion", "rotate-ssh-keypair-complete", false),
+			Entry("no operation", "", false),
+		)
+
+		It("should warn only once when both operation annotations use legacy SSH rotation", func() {
+			shoot.Annotations = map[string]string{
+				"gardener.cloud/operation":             "rotate-ssh-keypair",
+				"maintenance.gardener.cloud/operation": "rotate-ssh-keypair",
+			}
+			Expect(GetWarnings(ctx, shoot, nil, credentialsRotationInterval, nil)).To(ConsistOf(ContainSubstring("Operation rotate-ssh-keypair is deprecated.")))
+		})
+
 		It("should warn when rotate-etcd-encryption-key-start operation annotation is set", func() {
 			shoot.Annotations = map[string]string{
 				"gardener.cloud/operation": "rotate-etcd-encryption-key-start",

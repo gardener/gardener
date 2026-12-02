@@ -12607,11 +12607,13 @@ func (m *ShootSSHKeypairRotation) MarshalToSizedBuffer(dAtA []byte) (int, error)
 		i--
 		dAtA[i] = 0x22
 	}
-	i -= len(m.Phase)
-	copy(dAtA[i:], m.Phase)
-	i = encodeVarintGenerated(dAtA, i, uint64(len(m.Phase)))
-	i--
-	dAtA[i] = 0x1a
+	if m.Phase != nil {
+		i -= len(*m.Phase)
+		copy(dAtA[i:], *m.Phase)
+		i = encodeVarintGenerated(dAtA, i, uint64(len(*m.Phase)))
+		i--
+		dAtA[i] = 0x1a
+	}
 	if m.LastCompletionTime != nil {
 		{
 			size, err := m.LastCompletionTime.MarshalToSizedBuffer(dAtA[:i])
@@ -18985,8 +18987,10 @@ func (m *ShootSSHKeypairRotation) Size() (n int) {
 		l = m.LastCompletionTime.Size()
 		n += 1 + l + sovGenerated(uint64(l))
 	}
-	l = len(m.Phase)
-	n += 1 + l + sovGenerated(uint64(l))
+	if m.Phase != nil {
+		l = len(*m.Phase)
+		n += 1 + l + sovGenerated(uint64(l))
+	}
 	if m.LastInitiationFinishedTime != nil {
 		l = m.LastInitiationFinishedTime.Size()
 		n += 1 + l + sovGenerated(uint64(l))
@@ -22849,7 +22853,7 @@ func (this *ShootSSHKeypairRotation) String() string {
 	s := strings.Join([]string{`&ShootSSHKeypairRotation{`,
 		`LastInitiationTime:` + strings.Replace(fmt.Sprintf("%v", this.LastInitiationTime), "Time", "v11.Time", 1) + `,`,
 		`LastCompletionTime:` + strings.Replace(fmt.Sprintf("%v", this.LastCompletionTime), "Time", "v11.Time", 1) + `,`,
-		`Phase:` + fmt.Sprintf("%v", this.Phase) + `,`,
+		`Phase:` + valueToStringGenerated(this.Phase) + `,`,
 		`LastInitiationFinishedTime:` + strings.Replace(fmt.Sprintf("%v", this.LastInitiationFinishedTime), "Time", "v11.Time", 1) + `,`,
 		`LastCompletionTriggeredTime:` + strings.Replace(fmt.Sprintf("%v", this.LastCompletionTriggeredTime), "Time", "v11.Time", 1) + `,`,
 		`}`,
@@ -58625,7 +58629,8 @@ func (m *ShootSSHKeypairRotation) Unmarshal(dAtA []byte) error {
 			if postIndex > l {
 				return io.ErrUnexpectedEOF
 			}
-			m.Phase = CredentialsRotationPhase(dAtA[iNdEx:postIndex])
+			s := CredentialsRotationPhase(dAtA[iNdEx:postIndex])
+			m.Phase = &s
 			iNdEx = postIndex
 		case 4:
 			if wireType != 2 {

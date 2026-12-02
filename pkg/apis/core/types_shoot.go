@@ -304,7 +304,7 @@ type ShootKubeconfigRotation struct {
 // ShootSSHKeypairRotation contains information about the ssh-keypair credential rotation.
 type ShootSSHKeypairRotation struct {
 	// Phase describes the phase of the ssh-keypair credential rotation.
-	Phase CredentialsRotationPhase
+	Phase *CredentialsRotationPhase
 	// LastInitiationTime is the most recent time when the ssh-keypair credential rotation was initiated.
 	LastInitiationTime *metav1.Time
 	// LastCompletionTime is the most recent time when the ssh-keypair credential rotation was successfully completed.

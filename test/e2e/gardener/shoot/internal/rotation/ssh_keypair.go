@@ -12,6 +12,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	. "github.com/onsi/gomega/gstruct"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -78,7 +79,7 @@ func (v *SSHKeypairVerifier) Before(_ context.Context) {
 
 // ExpectPreparingStatus is called while waiting for the Preparing status.
 func (v *SSHKeypairVerifier) ExpectPreparingStatus(g Gomega) {
-	g.Expect(v.Shoot.Status.Credentials.Rotation.SSHKeypair.Phase).To(Equal(gardencorev1beta1.RotationPreparing))
+	g.Expect(v.Shoot.Status.Credentials.Rotation.SSHKeypair.Phase).To(PointTo(Equal(gardencorev1beta1.RotationPreparing)))
 	g.Expect(time.Now().UTC().Sub(v.Shoot.Status.Credentials.Rotation.SSHKeypair.LastInitiationTime.Time.UTC())).To(BeNumerically("<=", time.Minute))
 }
 
@@ -92,7 +93,7 @@ func (v *SSHKeypairVerifier) ExpectWaitingForWorkersRolloutStatus(_ Gomega) {}
 func (v *SSHKeypairVerifier) AfterPrepared(_ context.Context) {
 	It("rotation should be prepared", func() {
 		sshKeypairRotation := v.Shoot.Status.Credentials.Rotation.SSHKeypair
-		Expect(sshKeypairRotation.Phase).To(Equal(gardencorev1beta1.RotationPrepared))
+		Expect(sshKeypairRotation.Phase).To(PointTo(Equal(gardencorev1beta1.RotationPrepared)))
 		Expect(sshKeypairRotation.LastInitiationFinishedTime.Time.UTC().After(sshKeypairRotation.LastInitiationTime.Time.UTC())).To(BeTrue())
 	})
 
@@ -129,13 +130,13 @@ func (v *SSHKeypairVerifier) AfterPrepared(_ context.Context) {
 
 // ExpectCompletingStatus is called while waiting for the Completing status.
 func (v *SSHKeypairVerifier) ExpectCompletingStatus(g Gomega) {
-	g.Expect(v.Shoot.Status.Credentials.Rotation.SSHKeypair.Phase).To(Equal(gardencorev1beta1.RotationCompleting))
+	g.Expect(v.Shoot.Status.Credentials.Rotation.SSHKeypair.Phase).To(PointTo(Equal(gardencorev1beta1.RotationCompleting)))
 }
 
 // AfterCompleted is called when the Shoot is in Completed status.
 func (v *SSHKeypairVerifier) AfterCompleted(_ context.Context) {
 	It("Verify SSH rotation completed without generating another keypair", func(ctx SpecContext) {
-		Expect(v.Shoot.Status.Credentials.Rotation.SSHKeypair.Phase).To(Equal(gardencorev1beta1.RotationCompleted))
+		Expect(v.Shoot.Status.Credentials.Rotation.SSHKeypair.Phase).To(PointTo(Equal(gardencorev1beta1.RotationCompleted)))
 		Eventually(ctx, func(g Gomega) {
 			secret := &corev1.Secret{}
 			g.Expect(v.GardenClient.Get(ctx, client.ObjectKey{Namespace: v.Shoot.Namespace, Name: gardenerutils.ComputeShootProjectResourceName(v.Shoot.Name, "ssh-keypair")}, secret)).To(Succeed())

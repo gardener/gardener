@@ -383,7 +383,7 @@ var _ = Describe("Secrets", func() {
 
 				rotationTime = metav1.NewTime(rotationTime.Add(time.Minute))
 				shoot := botanist.Shoot.GetInfo()
-				shoot.Status.Credentials = &gardencorev1beta1.ShootCredentials{Rotation: &gardencorev1beta1.ShootCredentialsRotation{SSHKeypair: &gardencorev1beta1.ShootSSHKeypairRotation{Phase: gardencorev1beta1.RotationPreparing, LastInitiationTime: &rotationTime}}}
+				shoot.Status.Credentials = &gardencorev1beta1.ShootCredentials{Rotation: &gardencorev1beta1.ShootCredentialsRotation{SSHKeypair: &gardencorev1beta1.ShootSSHKeypairRotation{Phase: new(gardencorev1beta1.RotationPreparing), LastInitiationTime: &rotationTime}}}
 				botanist.Shoot.SetInfo(shoot)
 				initialize()
 				newSecret := &corev1.Secret{}
@@ -394,7 +394,7 @@ var _ = Describe("Secrets", func() {
 				Expect(retainedSecret.Data).To(Equal(oldSecret.Data))
 
 				for _, phase := range []gardencorev1beta1.CredentialsRotationPhase{gardencorev1beta1.RotationCompleting, gardencorev1beta1.RotationCompleted} {
-					shoot.Status.Credentials.Rotation.SSHKeypair.Phase = phase
+					shoot.Status.Credentials.Rotation.SSHKeypair.Phase = new(phase)
 					botanist.Shoot.SetInfo(shoot)
 					initialize()
 					currentSecret := &corev1.Secret{}

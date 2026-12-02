@@ -1025,12 +1025,12 @@ func (r *Reconciler) patchShootStatusOperationSuccess(
 	switch v1beta1helper.GetShootSSHKeypairRotationPhase(shoot.Status.Credentials) {
 	case gardencorev1beta1.RotationPreparing:
 		v1beta1helper.MutateShootSSHKeypairRotation(shoot, func(rotation *gardencorev1beta1.ShootSSHKeypairRotation) {
-			rotation.Phase = gardencorev1beta1.RotationPrepared
+			rotation.Phase = new(gardencorev1beta1.RotationPrepared)
 			rotation.LastInitiationFinishedTime = &now
 		})
 	case gardencorev1beta1.RotationCompleting:
 		v1beta1helper.MutateShootSSHKeypairRotation(shoot, func(rotation *gardencorev1beta1.ShootSSHKeypairRotation) {
-			rotation.Phase = gardencorev1beta1.RotationCompleted
+			rotation.Phase = new(gardencorev1beta1.RotationCompleted)
 			rotation.LastCompletionTime = &now
 			rotation.LastInitiationFinishedTime = nil
 			rotation.LastCompletionTriggeredTime = nil
@@ -1039,7 +1039,7 @@ func (r *Reconciler) patchShootStatusOperationSuccess(
 		// Finish rotations initiated before the two-phase lifecycle was introduced.
 		if v1beta1helper.IsShootSSHKeypairRotationInitiationTimeAfterLastCompletionTime(shoot.Status.Credentials) {
 			v1beta1helper.MutateShootSSHKeypairRotation(shoot, func(rotation *gardencorev1beta1.ShootSSHKeypairRotation) {
-				rotation.Phase = gardencorev1beta1.RotationPrepared
+				rotation.Phase = new(gardencorev1beta1.RotationPrepared)
 				rotation.LastInitiationFinishedTime = &now
 			})
 		}
@@ -1361,7 +1361,7 @@ func completeRotationETCDEncryptionKey(shoot *gardencorev1beta1.Shoot, now *meta
 
 func startRotationSSHKeypair(shoot *gardencorev1beta1.Shoot, now *metav1.Time) {
 	v1beta1helper.MutateShootSSHKeypairRotation(shoot, func(rotation *gardencorev1beta1.ShootSSHKeypairRotation) {
-		rotation.Phase = gardencorev1beta1.RotationPreparing
+		rotation.Phase = new(gardencorev1beta1.RotationPreparing)
 		rotation.LastInitiationTime = now
 		rotation.LastInitiationFinishedTime = nil
 		rotation.LastCompletionTriggeredTime = nil
@@ -1370,7 +1370,7 @@ func startRotationSSHKeypair(shoot *gardencorev1beta1.Shoot, now *metav1.Time) {
 
 func completeRotationSSHKeypair(shoot *gardencorev1beta1.Shoot, now *metav1.Time) {
 	v1beta1helper.MutateShootSSHKeypairRotation(shoot, func(rotation *gardencorev1beta1.ShootSSHKeypairRotation) {
-		rotation.Phase = gardencorev1beta1.RotationCompleting
+		rotation.Phase = new(gardencorev1beta1.RotationCompleting)
 		rotation.LastCompletionTriggeredTime = now
 	})
 }

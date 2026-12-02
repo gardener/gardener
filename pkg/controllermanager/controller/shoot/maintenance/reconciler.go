@@ -679,11 +679,13 @@ func computeCredentialsToRotationResults(log logr.Logger, shoot *gardencorev1bet
 		v1beta1helper.SSHKeypairRotationPassedRotationPeriod(shoot, now.Time, *shoot.Spec.Maintenance.AutoRotation.Credentials.SSHKeypair.RotationPeriod) {
 		reason := "Automatic rotation of SSH keypair configured"
 		description := "SSH keypair rotation started"
+		operation := v1beta1constants.OperationRotateSSHKeypairStart
 		if sshKeypairRotationPhase == gardencorev1beta1.RotationPrepared {
 			description = "SSH keypair rotation completion triggered"
+			operation = v1beta1constants.OperationRotateSSHKeypairComplete
 		}
 		log.Info("SSH keypair for workers will be rotated", "reason", reason)
-		maintenanceResults[v1beta1constants.ShootOperationRotateSSHKeypair] = updateResult{
+		maintenanceResults[operation] = updateResult{
 			description:  description,
 			reason:       reason,
 			isSuccessful: true,
@@ -798,13 +800,23 @@ func getOperation(shoot *gardencorev1beta1.Shoot, credentialsToRotationUpdate ma
 
 	// Add pending automatic credentials rotations in the current maintenance cycle.
 	for credentials, updateResult := range credentialsToRotationUpdate {
-		switch {
-		case credentials == v1beta1constants.ShootOperationRotateSSHKeypair && updateResult.isSuccessful:
-			maintenanceOperations = append(maintenanceOperations, v1beta1constants.ShootOperationRotateSSHKeypair)
-		case credentials == v1beta1constants.OperationRotateObservabilityCredentials && updateResult.isSuccessful:
+		if !updateResult.isSuccessful {
+			continue
+		}
+
+		switch credentials {
+		case v1beta1constants.OperationRotateSSHKeypairStart, v1beta1constants.OperationRotateSSHKeypairComplete:
+			// A legacy maintenance operation already covers the automatic SSH operation.
+			if slices.Contains(maintenanceOperations, v1beta1constants.ShootOperationRotateSSHKeypair) {
+				continue
+			}
+			maintenanceOperations = append(maintenanceOperations, credentials)
+		case v1beta1constants.OperationRotateObservabilityCredentials:
 			maintenanceOperations = append(maintenanceOperations, v1beta1constants.OperationRotateObservabilityCredentials)
-		case credentials == v1beta1constants.OperationRotateETCDEncryptionKey && updateResult.isSuccessful &&
-			!slices.Contains(maintenanceOperations, v1beta1constants.OperationRotateETCDEncryptionKeyStart):
+		case v1beta1constants.OperationRotateETCDEncryptionKey:
+			if slices.Contains(maintenanceOperations, v1beta1constants.OperationRotateETCDEncryptionKeyStart) {
+				continue
+			}
 			maintenanceOperations = append(maintenanceOperations, v1beta1constants.OperationRotateETCDEncryptionKey)
 		}
 	}

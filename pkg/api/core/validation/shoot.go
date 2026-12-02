@@ -134,18 +134,11 @@ var (
 		v1beta1constants.OperationRotateETCDEncryptionKey: {
 			v1beta1constants.OperationRotateETCDEncryptionKeyStart,
 		},
-		v1beta1constants.OperationRotateCredentialsComplete: {
-			v1beta1constants.OperationRotateSSHKeypairStart,
-		},
 		v1beta1constants.OperationRotateSSHKeypairStart: {
-			v1beta1constants.OperationRotateSSHKeypairComplete,
 			v1beta1constants.ShootOperationRotateSSHKeypair,
-			v1beta1constants.OperationRotateCredentialsComplete,
 		},
 		v1beta1constants.OperationRotateSSHKeypairComplete: {
 			v1beta1constants.ShootOperationRotateSSHKeypair,
-			v1beta1constants.OperationRotateCredentialsStart,
-			v1beta1constants.OperationRotateCredentialsStartWithoutWorkersRollout,
 		},
 	}
 	availableShootPurposes = sets.New(
@@ -3586,7 +3579,7 @@ func validateShootOperationContext(operation string, shoot *core.Shoot, fldPath 
 		if k8sLess134 && helper.GetShootETCDEncryptionKeyRotationPhase(shoot.Status.Credentials) != core.RotationPrepared {
 			allErrs = append(allErrs, field.Forbidden(fldPath, "cannot complete rotation of all credentials if .status.credentials.rotation.etcdEncryptionKey.phase is not 'Prepared'"))
 		}
-		if phase := helper.GetShootSSHKeypairRotationPhase(shoot.Status.Credentials); helper.ShootEnablesSSHAccess(shoot) && len(phase) > 0 && phase != core.RotationPrepared {
+		if helper.ShootEnablesSSHAccess(shoot) && helper.GetShootSSHKeypairRotationPhase(shoot.Status.Credentials) != core.RotationPrepared {
 			allErrs = append(allErrs, field.Forbidden(fldPath, "cannot complete rotation of all credentials if .status.credentials.rotation.sshKeypair.phase is not 'Prepared'"))
 		}
 

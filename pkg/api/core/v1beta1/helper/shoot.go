@@ -167,8 +167,8 @@ func MutateShootCARotation(shoot *gardencorev1beta1.Shoot, f func(*gardencorev1b
 
 // GetShootSSHKeypairRotationPhase returns the specified shoot SSH keypair rotation phase or an empty string.
 func GetShootSSHKeypairRotationPhase(credentials *gardencorev1beta1.ShootCredentials) gardencorev1beta1.CredentialsRotationPhase {
-	if credentials != nil && credentials.Rotation != nil && credentials.Rotation.SSHKeypair != nil {
-		return credentials.Rotation.SSHKeypair.Phase
+	if credentials != nil && credentials.Rotation != nil && credentials.Rotation.SSHKeypair != nil && credentials.Rotation.SSHKeypair.Phase != nil {
+		return *credentials.Rotation.SSHKeypair.Phase
 	}
 	return ""
 }

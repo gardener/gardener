@@ -408,7 +408,7 @@ type ShootKubeconfigRotation struct {
 type ShootSSHKeypairRotation struct {
 	// Phase describes the phase of the ssh-keypair credential rotation.
 	// +optional
-	Phase CredentialsRotationPhase `json:"phase,omitempty" protobuf:"bytes,3,opt,name=phase"`
+	Phase *CredentialsRotationPhase `json:"phase,omitempty" protobuf:"bytes,3,opt,name=phase"`
 	// LastInitiationTime is the most recent time when the ssh-keypair credential rotation was initiated.
 	// +optional
 	LastInitiationTime *metav1.Time `json:"lastInitiationTime,omitempty" protobuf:"bytes,1,opt,name=lastInitiationTime"`

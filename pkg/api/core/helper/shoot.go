@@ -120,8 +120,8 @@ func GetShootCARotationPhase(credentials *core.ShootCredentials) core.Credential
 
 // GetShootSSHKeypairRotationPhase returns the specified shoot SSH keypair rotation phase or an empty string.
 func GetShootSSHKeypairRotationPhase(credentials *core.ShootCredentials) core.CredentialsRotationPhase {
-	if credentials != nil && credentials.Rotation != nil && credentials.Rotation.SSHKeypair != nil {
-		return credentials.Rotation.SSHKeypair.Phase
+	if credentials != nil && credentials.Rotation != nil && credentials.Rotation.SSHKeypair != nil && credentials.Rotation.SSHKeypair.Phase != nil {
+		return *credentials.Rotation.SSHKeypair.Phase
 	}
 	return ""
 }

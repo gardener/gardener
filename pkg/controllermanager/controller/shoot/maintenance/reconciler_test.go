@@ -1555,19 +1555,30 @@ var _ = Describe("Shoot Maintenance", func() {
 		})
 
 		DescribeTable("should only trigger SSH rotation between phases",
-			func(phase gardencorev1beta1.CredentialsRotationPhase, expected bool) {
-				shoot.Status.Credentials = &gardencorev1beta1.ShootCredentials{Rotation: &gardencorev1beta1.ShootCredentialsRotation{SSHKeypair: &gardencorev1beta1.ShootSSHKeypairRotation{Phase: phase}}}
+			func(phase gardencorev1beta1.CredentialsRotationPhase, expectedOperation string) {
+				shoot.Spec.Maintenance.AutoRotation.Credentials.Observability.RotationPeriod.Duration = 0
+				shoot.Spec.Maintenance.AutoRotation.Credentials.ETCDEncryptionKey.RotationPeriod.Duration = 0
+				shoot.Status.Credentials = &gardencorev1beta1.ShootCredentials{Rotation: &gardencorev1beta1.ShootCredentialsRotation{SSHKeypair: &gardencorev1beta1.ShootSSHKeypairRotation{Phase: new(phase)}}}
 				results := computeCredentialsToRotationResults(log, shoot, metav1.Time{Time: now})
-				result, ok := results["rotate-ssh-keypair"]
-				Expect(ok).To(Equal(expected))
-				if phase == gardencorev1beta1.RotationPrepared {
-					Expect(result.description).To(Equal("SSH keypair rotation completion triggered"))
+				if expectedOperation == "" {
+					Expect(results).To(BeEmpty())
+				} else {
+					description := "SSH keypair rotation started"
+					if phase == gardencorev1beta1.RotationPrepared {
+						description = "SSH keypair rotation completion triggered"
+					}
+					Expect(results).To(Equal(map[string]updateResult{expectedOperation: {
+						description:  description,
+						reason:       "Automatic rotation of SSH keypair configured",
+						isSuccessful: true,
+					}}))
 				}
 			},
-			Entry("preparing", gardencorev1beta1.RotationPreparing, false),
-			Entry("prepared", gardencorev1beta1.RotationPrepared, true),
-			Entry("completing", gardencorev1beta1.RotationCompleting, false),
-			Entry("completed", gardencorev1beta1.RotationCompleted, true),
+			Entry("empty", gardencorev1beta1.CredentialsRotationPhase(""), "rotate-ssh-keypair-start"),
+			Entry("preparing", gardencorev1beta1.RotationPreparing, ""),
+			Entry("prepared", gardencorev1beta1.RotationPrepared, "rotate-ssh-keypair-complete"),
+			Entry("completing", gardencorev1beta1.RotationCompleting, ""),
+			Entry("completed", gardencorev1beta1.RotationCompleted, "rotate-ssh-keypair-start"),
 		)
 
 		It("should return empty results if no credentials rotation is required", func() {
@@ -1584,7 +1595,7 @@ var _ = Describe("Shoot Maintenance", func() {
 			results := computeCredentialsToRotationResults(log, shoot, metav1.Time{Time: now})
 
 			Expect(results).To(HaveLen(3))
-			Expect(results["rotate-ssh-keypair"]).To(Equal(updateResult{
+			Expect(results["rotate-ssh-keypair-start"]).To(Equal(updateResult{
 				description:  "SSH keypair rotation started",
 				reason:       "Automatic rotation of SSH keypair configured",
 				isSuccessful: true,
@@ -1618,7 +1629,7 @@ var _ = Describe("Shoot Maintenance", func() {
 			results := computeCredentialsToRotationResults(log, shoot, metav1.Time{Time: now})
 
 			Expect(results).To(HaveLen(3))
-			Expect(results["rotate-ssh-keypair"]).To(Equal(updateResult{
+			Expect(results["rotate-ssh-keypair-start"]).To(Equal(updateResult{
 				description:  "SSH keypair rotation started",
 				reason:       "Automatic rotation of SSH keypair configured",
 				isSuccessful: true,
@@ -1641,7 +1652,7 @@ var _ = Describe("Shoot Maintenance", func() {
 			results := computeCredentialsToRotationResults(log, shoot, metav1.Time{Time: now})
 
 			Expect(results).To(HaveLen(3))
-			Expect(results["rotate-ssh-keypair"]).To(Equal(updateResult{
+			Expect(results["rotate-ssh-keypair-start"]).To(Equal(updateResult{
 				description:  "SSH keypair rotation started",
 				reason:       "Automatic rotation of SSH keypair configured",
 				isSuccessful: true,
@@ -1759,12 +1770,22 @@ var _ = Describe("Shoot Maintenance", func() {
 						isSuccessful: true,
 					},
 				}, []string{"reconcile", "rotate-observability-credentials", "rotate-etcd-encryption-key"}),
-			Entry("should return appended options when maintenance operation is rotate-ssh-keypair", new("rotate-ssh-keypair"),
+			Entry("should preserve legacy maintenance operation when automatic SSH rotation starts", new("rotate-ssh-keypair"),
 				map[string]updateResult{
-					"rotate-ssh-keypair": {
+					"rotate-ssh-keypair-start": {
 						isSuccessful: true,
 					},
-				}, []string{"reconcile", "rotate-ssh-keypair", "rotate-ssh-keypair"}),
+				}, []string{"reconcile", "rotate-ssh-keypair"}),
+			Entry("should preserve legacy maintenance operation when automatic SSH rotation completes", new("rotate-ssh-keypair"),
+				map[string]updateResult{"rotate-ssh-keypair-complete": {isSuccessful: true}}, []string{"reconcile", "rotate-ssh-keypair"}),
+			Entry("should append explicit SSH rotation start", nil,
+				map[string]updateResult{"rotate-ssh-keypair-start": {isSuccessful: true}}, []string{"reconcile", "rotate-ssh-keypair-start"}),
+			Entry("should append explicit SSH rotation completion", nil,
+				map[string]updateResult{"rotate-ssh-keypair-complete": {isSuccessful: true}}, []string{"reconcile", "rotate-ssh-keypair-complete"}),
+			Entry("should leave duplicate explicit SSH rotation starts for API server cleanup", new("rotate-ssh-keypair-start"),
+				map[string]updateResult{"rotate-ssh-keypair-start": {isSuccessful: true}}, []string{"reconcile", "rotate-ssh-keypair-start", "rotate-ssh-keypair-start"}),
+			Entry("should leave duplicate explicit SSH rotation completions for API server cleanup", new("rotate-ssh-keypair-complete"),
+				map[string]updateResult{"rotate-ssh-keypair-complete": {isSuccessful: true}}, []string{"reconcile", "rotate-ssh-keypair-complete", "rotate-ssh-keypair-complete"}),
 			Entry("should return appended options when maintenance operation is rotate-observability-credentials", new("rotate-credentials-start"),
 				map[string]updateResult{
 					"rotate-observability-credentials": {
@@ -1779,7 +1800,7 @@ var _ = Describe("Shoot Maintenance", func() {
 				}, []string{"reconcile", "rotate-etcd-encryption-key-start"}),
 			Entry("should return reconcile when all operations in result updates have failed", nil,
 				map[string]updateResult{
-					"rotate-ssh-keypair": {
+					"rotate-ssh-keypair-start": {
 						isSuccessful: false,
 					},
 					"rotate-observability-credentials": {
@@ -1791,7 +1812,7 @@ var _ = Describe("Shoot Maintenance", func() {
 				}, []string{"reconcile"}),
 			Entry("should return correct operations", nil,
 				map[string]updateResult{
-					"rotate-ssh-keypair": {
+					"rotate-ssh-keypair-complete": {
 						isSuccessful: false,
 					},
 					"rotate-observability-credentials": {
@@ -1803,7 +1824,7 @@ var _ = Describe("Shoot Maintenance", func() {
 				}, []string{"reconcile", "rotate-observability-credentials", "rotate-etcd-encryption-key"}),
 			Entry("should return all operations", new("rotate-credentials-start"),
 				map[string]updateResult{
-					"rotate-ssh-keypair": {
+					"rotate-ssh-keypair-start": {
 						isSuccessful: true,
 					},
 					"rotate-observability-credentials": {
@@ -1812,7 +1833,7 @@ var _ = Describe("Shoot Maintenance", func() {
 					"rotate-etcd-encryption-key": {
 						isSuccessful: true,
 					},
-				}, []string{"reconcile", "rotate-credentials-start", "rotate-ssh-keypair", "rotate-observability-credentials", "rotate-etcd-encryption-key"}),
+				}, []string{"reconcile", "rotate-credentials-start", "rotate-ssh-keypair-start", "rotate-observability-credentials", "rotate-etcd-encryption-key"}),
 		)
 	})
 
