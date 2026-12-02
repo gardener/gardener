@@ -41,7 +41,7 @@ func (h *Handler) Handle(_ context.Context, request admission.Request) admission
 	}
 
 	var (
-		shootName, isExtensionServiceAccount                                = gardenerutils.ParseExtensionShootServiceAccountName(request.Name)
+		shootName, _, isExtensionServiceAccount                             = gardenerutils.ParseExtensionShootServiceAccountName(request.Name)
 		gardenletNamespace, gardenletShootName, isSelfHostedShoot, userType = shootidentity.FromAuthenticationV1UserInfo(request.UserInfo)
 
 		isOwningGardenlet = isExtensionServiceAccount && isSelfHostedShoot && userType == gardenletidentity.UserTypeGardenlet &&
