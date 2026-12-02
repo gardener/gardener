@@ -192,7 +192,9 @@ rules:
 Note the label `authorization.gardener.cloud/extensions-serviceaccount-selector` which contains a label selector for `ServiceAccount`s.
 
 There is a controller part of `gardener-controller-manager` which takes care of maintaining the respective `ClusterRoleBinding` resources.
-It binds all extension `ServiceAccount`s in the garden cluster whose labels match: those in seed namespaces (all names), the `garden` namespace, and project namespaces (`garden-*`) — where the latter two are restricted to `ServiceAccount`s whose name is prefixed with `extension-shoot--` (i.e., extension clients of self-hosted shoot clusters).
+It binds all extension `ServiceAccount`s in the garden cluster whose labels match: those in seed namespaces (all names), the `garden` namespace, and project namespaces (`garden-*`) — where the latter two are restricted to `ServiceAccount`s whose name is prefixed with `extension-shoot--` (i.e., extension clients of self-hosted shoot clusters) or suffixed with `--extension-<controller-installation-name>` ([custom permission `ServiceAccount`s](#custom-permissions)).
+Before binding a `ServiceAccount`, the controller verifies that it is genuinely backed by the `ControllerInstallation` encoded in its name: the `ControllerInstallation` must exist and its (immutable) `.spec.shootRef`/`.spec.seedRef` must point to the shoot/seed owning the `ServiceAccount`'s namespace.
+For default extension `ServiceAccount`s, the selector is additionally re-evaluated against the backing `ControllerRegistration` instead of the `ServiceAccount`'s own (forgeable) labels; [custom permission `ServiceAccount`s](#custom-permissions) are matched by their own labels, which is safe because their backing `ControllerInstallation` is derived from the gardenlet-assigned name.
 You can read more about this controller [here](../concepts/controller-manager.md#extension-clusterrole-reconciler).
 
 #### Custom Permissions
@@ -209,12 +211,16 @@ metadata:
     resources.gardener.cloud/purpose: token-requestor
     resources.gardener.cloud/class: garden
   annotations:
-    serviceaccount.resources.gardener.cloud/name: my-custom-component-extension-foo
+    serviceaccount.resources.gardener.cloud/name: my-custom-component
     serviceaccount.resources.gardener.cloud/labels: '{"foo":"bar}'
 type: Opaque
 ```
 
-❗️**️Do not prefix the service account name with `extension-` to prevent inheriting the gardenlet permissions!** It is still recommended to add the extension name (e.g., as a suffix) for easier identification where this `ServiceAccount` comes from.
+❗️**️Do not prefix the service account name with `extension-` to prevent inheriting the gardenlet permissions!**
+
+> [!NOTE]
+> gardenlet appends a `--extension-<controller-installation-name>` suffix to the configured `ServiceAccount` name (e.g., `my-custom-component--extension-foo-abc12`) so that `gardener-controller-manager` can verify the `ServiceAccount`'s provenance before binding it (see [above](#additional-permissions)).
+> As the suffix does not start with `extension-`, it does not cause the gardenlet permissions to be inherited.
 
 Next, you can follow the same approach [described above](#additional-permissions).
 However, the `authorization.gardener.cloud/extensions-serviceaccount-selector` annotation should **not** contain `controllerregistration.core.gardener.cloud/name=<extension-name>` but rather custom labels, e.g. `foo=bar`.
