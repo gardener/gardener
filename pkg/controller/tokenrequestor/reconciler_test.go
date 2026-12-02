@@ -8,6 +8,8 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"os"
+	"path/filepath"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -414,6 +416,47 @@ var _ = Describe("Reconciler", func() {
 
 			Expect(sourceClient.Get(ctx, client.ObjectKeyFromObject(secret), secret)).To(Succeed())
 			Expect(secret.Data).To(HaveKeyWithValue("kubeconfig", newKubeconfigRaw(token, []byte("fake-ca-bundle"))))
+		})
+
+		Context("CA bundle from file", func() {
+			BeforeEach(func() {
+				caFile := filepath.Join(GinkgoT().TempDir(), "ca-bundle.crt")
+				Expect(os.WriteFile(caFile, []byte("fake-ca-bundle"), 0o600)).To(Succeed())
+				ctrl.CAData = nil
+				ctrl.CAFile = caFile
+			})
+
+			It("should create a new service account, generate a new token for the kubeconfig, inject the CA from file and requeue", func() {
+				metav1.SetMetaDataAnnotation(&secret.ObjectMeta, "serviceaccount.resources.gardener.cloud/inject-ca-bundle", "true")
+				secret.Data = map[string][]byte{"kubeconfig": newKubeconfigRaw("", nil)}
+
+				Expect(sourceClient.Create(ctx, secret)).To(Succeed())
+				Expect(targetClient.Get(ctx, client.ObjectKeyFromObject(serviceAccount), serviceAccount)).To(BeNotFoundError())
+
+				result, err := ctrl.Reconcile(ctx, request)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(result).To(Equal(reconcile.Result{RequeueAfter: expectedRenewDuration}))
+
+				Expect(sourceClient.Get(ctx, client.ObjectKeyFromObject(secret), secret)).To(Succeed())
+				Expect(secret.Data).To(HaveKeyWithValue("kubeconfig", newKubeconfigRaw(token, []byte("fake-ca-bundle"))))
+			})
+
+			It("should not request a new token if the CA bundle in the kubeconfig matches the CA file", func() {
+				metav1.SetMetaDataAnnotation(&secret.ObjectMeta, "serviceaccount.resources.gardener.cloud/inject-ca-bundle", "true")
+				secret.Data = map[string][]byte{"kubeconfig": newKubeconfigRaw("some-token", []byte("fake-ca-bundle"))}
+
+				delay := time.Minute
+				metav1.SetMetaDataAnnotation(&secret.ObjectMeta, "serviceaccount.resources.gardener.cloud/token-renew-timestamp", fakeNow.Add(delay).Format(time.RFC3339))
+
+				Expect(sourceClient.Create(ctx, secret)).To(Succeed())
+
+				result, err := ctrl.Reconcile(ctx, request)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(result).To(Equal(reconcile.Result{RequeueAfter: delay}))
+
+				Expect(sourceClient.Get(ctx, client.ObjectKeyFromObject(secret), secret)).To(Succeed())
+				Expect(secret.Data).To(HaveKeyWithValue("kubeconfig", newKubeconfigRaw("some-token", []byte("fake-ca-bundle"))))
+			})
 		})
 
 		It("should issue a new token since the renew timestamp is in the past", func() {

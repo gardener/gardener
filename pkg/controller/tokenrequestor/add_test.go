@@ -5,17 +5,65 @@
 package tokenrequestor_test
 
 import (
+	"os"
+	"path/filepath"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/rest"
+	"k8s.io/utils/ptr"
+	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/cluster"
+	runtimeconfig "sigs.k8s.io/controller-runtime/pkg/config"
 	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/manager"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	. "github.com/gardener/gardener/pkg/controller/tokenrequestor"
 )
 
 var _ = Describe("Add", func() {
+	Describe("#AddToManager", func() {
+		var (
+			mgr           manager.Manager
+			targetCluster cluster.Cluster
+			r             *Reconciler
+		)
+
+		BeforeEach(func() {
+			var err error
+			mgr, err = manager.New(&rest.Config{Host: "https://example.com"}, manager.Options{
+				Controller: runtimeconfig.Controller{
+					SkipNameValidation: ptr.To(true),
+				},
+			})
+			Expect(err).NotTo(HaveOccurred())
+			caFile := filepath.Join(GinkgoT().TempDir(), "ca-bundle.crt")
+			Expect(os.WriteFile(caFile, []byte(testCA), 0o600)).To(Succeed())
+			targetCluster, err = cluster.New(&rest.Config{Host: "https://example.com", CAFile: caFile})
+			Expect(err).NotTo(HaveOccurred())
+			r = &Reconciler{
+				SourceClient: fakeclient.NewClientBuilder().WithScheme(scheme.Scheme).Build(),
+				TargetClient: fakeclient.NewClientBuilder().WithScheme(scheme.Scheme).Build(),
+			}
+		})
+
+		It("should use the CA file of the target cluster if no CA data is set", func() {
+			Expect(r.AddToManager(mgr, targetCluster, targetCluster)).To(Succeed())
+			Expect(r.CAFile).To(MatchRegexp("ca-bundle\\.crt$"))
+		})
+
+		It("should prefer the explicitly set CA data over the CA file", func() {
+			r.CAData = []byte("ca")
+			Expect(r.AddToManager(mgr, targetCluster, targetCluster)).To(Succeed())
+			Expect(r.CAFile).To(BeEmpty())
+			Expect(r.CAData).To(Equal([]byte("ca")))
+		})
+	})
+
 	Describe("#SecretPredicate", func() {
 		var (
 			p      predicate.Predicate
@@ -144,3 +192,16 @@ var _ = Describe("Add", func() {
 		})
 	})
 })
+
+// testCA is a self-signed CA certificate for testing the CA file handling.
+const testCA = `-----BEGIN CERTIFICATE-----
+MIIBdDCCARmgAwIBAgIBATAKBggqhkjOPQQDAjAhMR8wHQYDVQQDExZ0b2tlbnJl
+cXVlc3Rvci10ZXN0LWNhMB4XDTI2MTIwMjA3MjIxMloXDTM2MTEyOTA4MjIxMlow
+ITEfMB0GA1UEAxMWdG9rZW5yZXF1ZXN0b3ItdGVzdC1jYTBZMBMGByqGSM49AgEG
+CCqGSM49AwEHA0IABKJ301nHB4WjJDIdWRY3vpeqnLe5PL8AdjsyaOXSREOuuNDa
+2BEwYfnkoOKu0JQJbNEXeqz17X9MahKqICZkae2jQjBAMA4GA1UdDwEB/wQEAwIC
+BDAPBgNVHRMBAf8EBTADAQH/MB0GA1UdDgQWBBQxyEXx55SigVDRIgp5fgKvbRJE
+nDAKBggqhkjOPQQDAgNJADBGAiEAzXUSiXMkXsCmsve9kU7Mmkrsrmphr/24Mxj2
+G+d8aE8CIQC2X/T3urOmDZF0A1d9dTSK5G4dYvPtpenuy9zmlr5peQ==
+-----END CERTIFICATE-----
+`

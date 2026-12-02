@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strconv"
 	"time"
 
@@ -47,6 +48,9 @@ type Reconciler struct {
 	Classes         []string
 	APIAudiences    []string
 	CAData          []byte
+	// CAFile is the path to a file containing the CA bundle, used if CAData is not set.
+	// It is read on every reconciliation so that CA rotations via file replacement are picked up.
+	CAFile string
 	// TargetDefaultNamespace is the namespace that requested ServiceAccounts should be created in
 	// if the serviceaccount.resources.gardener.cloud/namespace annotation is not set.
 
@@ -175,7 +179,10 @@ func (r *Reconciler) populateSecretData(log logr.Logger, secret *corev1.Secret, 
 		}
 		var ca []byte
 		if shouldInjectCA {
-			ca = r.CAData
+			var err error
+			if ca, err = r.caData(); err != nil {
+				return fmt.Errorf("could not read CA bundle: %w", err)
+			}
 		}
 		return updateSecretData(log, secret.Data, token, ca)
 	}
@@ -312,9 +319,27 @@ func (r *Reconciler) getServiceAccountFromAnnotations(ctx context.Context, annot
 	}, nil
 }
 
+// caData returns the CA bundle of the target cluster. It prefers the explicitly configured
+// CAData and falls back to reading CAFile, which allows the CA bundle to be rotated by
+// replacing the file content without restarting the controller.
+func (r *Reconciler) caData() ([]byte, error) {
+	if len(r.CAData) > 0 {
+		return r.CAData, nil
+	}
+	if r.CAFile == "" {
+		return nil, nil
+	}
+	return os.ReadFile(r.CAFile)
+}
+
 func (r *Reconciler) isCABundleUpdated(data map[string][]byte) (bool, error) {
+	ca, err := r.caData()
+	if err != nil {
+		return false, err
+	}
+
 	if _, ok := data[resourcesv1alpha1.DataKeyKubeconfig]; !ok {
-		return bytes.Equal(data[resourcesv1alpha1.DataKeyCABundle], r.CAData), nil
+		return bytes.Equal(data[resourcesv1alpha1.DataKeyCABundle], ca), nil
 	}
 
 	kubeconfig, err := decodeKubeconfig(data[resourcesv1alpha1.DataKeyKubeconfig])
@@ -327,7 +352,7 @@ func (r *Reconciler) isCABundleUpdated(data map[string][]byte) (bool, error) {
 		return false, err
 	}
 
-	return bytes.Equal(cluster.CertificateAuthorityData, r.CAData), nil
+	return bytes.Equal(cluster.CertificateAuthorityData, ca), nil
 }
 
 func getTargetSecretFromAnnotations(annotations map[string]string) *corev1.Secret {

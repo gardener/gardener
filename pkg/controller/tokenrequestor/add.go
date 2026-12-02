@@ -32,7 +32,13 @@ func (r *Reconciler) AddToManager(mgr manager.Manager, sourceCluster, targetClus
 		r.TargetClient = targetCluster.GetClient()
 	}
 	if len(r.CAData) == 0 {
-		r.CAData = targetCluster.GetConfig().CAData
+		if caFile := targetCluster.GetConfig().CAFile; caFile != "" {
+			// The target cluster's CA may be referenced via a file (e.g. the operator's virtual
+			// garden client), in which case there is no inline CA data.
+			r.CAFile = caFile
+		} else {
+			r.CAData = targetCluster.GetConfig().CAData
+		}
 	}
 	if r.Clock == nil {
 		r.Clock = clock.RealClock{}
