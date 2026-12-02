@@ -143,12 +143,14 @@
       groupName: 'istio',
       groupSlug: 'istio',
       description: 'Group Istio updates in one PR.',
+      // The istio images in imagevector track the `istio/istio` github-releases datasource (their docker
+      // datasource is disabled below), so the go modules and the images are updated together in one PR.
       matchDatasources: [
-        'docker',
+        'github-releases',
         'go',
       ],
       matchPackageNames: [
-        '/europe-docker\\.pkg\\.dev/gardener-project/releases/3rd/istio/.+/',
+        'istio/istio',
         '/istio\\.io/api/',
         '/istio\\.io/client-go/',
       ],
@@ -367,7 +369,7 @@
       dependencyDashboardApproval: true,
       matchPackageNames: [
         '/fluent/.+/',
-        '/europe-docker\\.pkg\\.dev/gardener-project/releases/3rd/istio/.+/',
+        'istio/istio',
         '/europe-docker\\.pkg\\.dev/gardener-project/releases/3rd/credativ/valitail/',
       ],
     },
@@ -497,6 +499,23 @@
       versioning: 'regex:^(?:distroless-)?v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$',
     },
     {
+      // Treat the `-distroless` suffixed istio tag as equal to the upstream `X.Y.Z` release so Renovate does
+      // not revert the suffix that the `renovate-post-upgrade` Action re-adds after each update. Renovate still
+      // writes the tag without the suffix on the initial update; the Action restores it, and this versioning
+      // stops subsequent runs from treating the suffixed tag as outdated and clobbering it. The images track
+      // the github-releases datasource so istio update PRs include the release notes.
+      matchDatasources: [
+        'github-releases',
+      ],
+      matchPackageNames: [
+        'istio/istio',
+      ],
+      matchFileNames: [
+        'imagevector/**',
+      ],
+      versioning: 'regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)(?:-distroless)?$',
+    },
+    {
       // Use GitHub releases only for external dependencies we mirror.
       matchDatasources: [
         'github-releases',
@@ -510,6 +529,7 @@
         '!/credativ/.+/',
         '!/envoyproxy/.+/',
         '!/fluent/.+/',
+        '!/istio/.+/',
         '!/perses/.+/',
         '!/open-telemetry/.+/',
         '!/VictoriaMetrics/.+/',

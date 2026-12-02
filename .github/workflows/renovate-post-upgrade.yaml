@@ -25,6 +25,7 @@ jobs:
       run-tidy: ${{ steps.tasks.outputs.run-tidy }}
       run-generate: ${{ steps.tasks.outputs.run-generate }}
       run-envoy: ${{ steps.tasks.outputs.run-envoy }}
+      run-istio: ${{ steps.tasks.outputs.run-istio }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -50,6 +51,7 @@ jobs:
           run_tidy=false
           run_generate=false
           run_envoy=false
+          run_istio=false
 
           # Run `make tidy` when any module's go.mod/go.sum changed. The repository contains multiple modules
           # wired via `go.work` that all need to stay in sync, which `gomodTidy` alone does not guarantee.
@@ -87,9 +89,27 @@ jobs:
             fi
           fi
 
+          # Run the istio task when Renovate dropped the `-distroless` suffix from the istio image tags.
+          # Renovate does not support tag suffixes (see the imagevector custom manager referenced in
+          # .github/renovate.json5), so it drops the suffix when it updates the dependency. Both istio images
+          # (proxyv2, pilot) share `sourceRepository: github.com/istio/istio` and are updated in the same commit.
+          istio_diff="$(git diff HEAD~1 HEAD -- "${CONTAINERS_FILE}" | grep -A3 'sourceRepository: github.com/istio/istio' || true)"
+          if [ -n "${istio_diff}" ]; then
+            # Extract the new tag from the first added tag line (both images share the same version).
+            new_tag="$(echo "${istio_diff}" | grep -E '^\+[[:space:]]*tag:' | head -1 | sed -E 's/.*"(.+)".*/\1/' || true)"
+
+            # Act only when Renovate updated the tag and dropped the suffix. If the tag already carries the
+            # `-distroless` suffix (e.g. a commit pushed by this Action), it is already correct and there is
+            # nothing to do.
+            if [ -n "${new_tag}" ] && [[ "${new_tag}" != *-distroless ]]; then
+              run_istio=true
+            fi
+          fi
+
           echo "run-tidy=${run_tidy}" >> "${GITHUB_OUTPUT}"
           echo "run-generate=${run_generate}" >> "${GITHUB_OUTPUT}"
           echo "run-envoy=${run_envoy}" >> "${GITHUB_OUTPUT}"
+          echo "run-istio=${run_istio}" >> "${GITHUB_OUTPUT}"
       - name: Run make tidy
         if: steps.tasks.outputs.run-tidy == 'true'
         run: PATH="${PATH}:$(go env GOROOT)/bin" make tidy
@@ -106,6 +126,16 @@ jobs:
           # Prepend the `distroless-` prefix that Renovate dropped from the current `envoyproxy/envoy` tag.
           current_tag="$(yq '(.images[] | select(.sourceRepository == "github.com/envoyproxy/envoy")).tag' "${CONTAINERS_FILE}")"
           yq -i "(.images[] | select(.sourceRepository == \"github.com/envoyproxy/envoy\")).tag = \"distroless-${current_tag}\"" "${CONTAINERS_FILE}"
+      - name: Restore -distroless suffix for istio image tags
+        if: steps.tasks.outputs.run-istio == 'true'
+        env:
+          CONTAINERS_FILE: imagevector/containers.yaml
+        run: |
+          set -euo pipefail
+
+          # Append the `-distroless` suffix that Renovate dropped from the istio tags. Both istio images
+          # (proxyv2, pilot) share `sourceRepository: github.com/istio/istio`; `+=` appends per matching node.
+          yq -i '(.images[] | select(.sourceRepository == "github.com/istio/istio")).tag += "-distroless"' "${CONTAINERS_FILE}"
       - name: Capture changes
         id: diff
         run: |
@@ -161,6 +191,7 @@ jobs:
           RUN_TIDY: ${{ needs.post-upgrade-tasks.outputs.run-tidy }}
           RUN_GENERATE: ${{ needs.post-upgrade-tasks.outputs.run-generate }}
           RUN_ENVOY: ${{ needs.post-upgrade-tasks.outputs.run-envoy }}
+          RUN_ISTIO: ${{ needs.post-upgrade-tasks.outputs.run-istio }}
         run: |
           set -euo pipefail
 
@@ -176,6 +207,9 @@ jobs:
           fi
           if [ "${RUN_ENVOY}" = "true" ]; then
             parts+=("Add distroless- prefix to envoy image tag")
+          fi
+          if [ "${RUN_ISTIO}" = "true" ]; then
+            parts+=("Add -distroless suffix to istio image tags")
           fi
 
           message=""
