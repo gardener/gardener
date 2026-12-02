@@ -414,7 +414,7 @@
       ],
       enabled: false,
       matchPackageNames: [
-        '/go/',
+        'go',
       ],
     },
     {
