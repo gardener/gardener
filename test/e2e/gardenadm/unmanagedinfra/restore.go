@@ -31,18 +31,11 @@ import (
 
 var _ = Describe("gardenadm unmanaged infrastructure control plane restoration test", Label("gardenadm", "unmanaged-infra", "restore"), func() {
 	Describe("Single-node control plane", Ordered, Label("single"), func() {
-		var (
-			log = logf.Log.WithName("test")
-
-			shootClientSet  kubernetes.Interface
-			gardenClientSet kubernetes.Interface
-
-			// priorControlPlaneOrdinal identifies the control plane node that is lost in the simulated disaster
-			// (gind-machine-0). restoreTargetOrdinal identifies the new node the control plane is restored onto
-			// (gind-machine-3). Restoring into a node with a different hostname is a superset of restoring into a
-			// node with the same hostname, so this is the only scenario we cover (see issue #16317).
+		const (
+			// priorControlPlaneOrdinal identifies the control plane node that is lost in the simulated disaster (gind-machine-0).
 			priorControlPlaneOrdinal = 0
-			restoreTargetOrdinal     = 3
+			// restoreTargetOrdinal identifies the new node the control plane is restored onto (gind-machine-3).
+			restoreTargetOrdinal = 3
 
 			shootNamespace        = "garden"
 			shootName             = "root"
@@ -52,6 +45,13 @@ var _ = Describe("gardenadm unmanaged infrastructure control plane restoration t
 			gardenKubeconfigPathOnNode = "/virtual-garden-kubeconfig"
 			// configDirOnNode holds the discovered resources consumed by 'gardenadm restore -d'.
 			configDirOnNode = "/gardenadm/discover-output"
+		)
+
+		var (
+			log = logf.Log.WithName("test")
+
+			shootClientSet  kubernetes.Interface
+			gardenClientSet kubernetes.Interface
 
 			// backupDataPathOnNode is the etcd backup path passed to 'gardenadm restore --backup-data-path'; computed
 			// when copying the local backup onto the node.
@@ -140,27 +140,26 @@ var _ = Describe("gardenadm unmanaged infrastructure control plane restoration t
 		}, SpecTimeout(time.Minute))
 
 		It("should simulate a disaster by destroying the control plane node", func(ctx SpecContext) {
-			// Stopping and removing the container with its volumes destroys the etcd data. Unlike the same-hostname
-			// scenario, we do not recreate the container: the control plane is restored onto a different, already
-			// running machine (gind-machine-3), leaving the cluster broken until 'gardenadm restore' recovers it there.
+			// Stopping and removing the container with its volumes destroys the etcd data.
 			By("Stop and remove the control plane node container including its volumes")
 			_, _, err := dockerCommand(ctx, "stop", machineContainerName(priorControlPlaneOrdinal))
 			Expect(err).NotTo(HaveOccurred())
 			_, _, err = dockerCommand(ctx, "rm", "--volumes", machineContainerName(priorControlPlaneOrdinal))
 			Expect(err).NotTo(HaveOccurred())
-		}, SpecTimeout(5*time.Minute))
+		}, SpecTimeout(time.Minute))
 
 		It("should re-point the API server load balancer to the restore target node", func(ctx SpecContext) {
 			// In the unmanaged infrastructure scenario the external API server address is managed outside of Gardener.
 			// Restoring onto a node with a different hostname requires repointing that address to the new node. In the
 			// local GinD setup this is the Envoy load balancer (gind-apiserver-lb); the operator action is simulated by
 			// rewriting its upstream to the restore target machine.
-			cmd := exec.CommandContext(ctx, "./dev-setup/gind/set-api-server-upstream.sh", machineContainerName(restoreTargetOrdinal), "dev/gind-lb") // #nosec G204 -- Used for e2e tests only.
+			By("Rewrite Envoy upstream to point at the restore target node")
+			cmd := exec.CommandContext(ctx, "./dev-setup/gind/set-apiserver-lb-upstream.sh", machineContainerName(restoreTargetOrdinal)) // #nosec G204 -- Used for e2e tests only.
 			cmd.Dir = filepath.Join("..", "..", "..")
 			cmd.Stdout = gexec.NewPrefixedWriter("[out] ", GinkgoWriter)
 			cmd.Stderr = gexec.NewPrefixedWriter("[err] ", GinkgoWriter)
 			Expect(cmd.Run()).To(Succeed())
-		}, SpecTimeout(time.Minute))
+		}, SpecTimeout(10*time.Second))
 
 		It("should discover the Gardener configuration resources from the garden cluster", func(ctx SpecContext) {
 			// The virtual garden survives the node disaster, so we copy its kubeconfig onto the restore target node and
@@ -249,6 +248,13 @@ var _ = Describe("gardenadm unmanaged infrastructure control plane restoration t
 				for _, node := range nodeList.Items {
 					g.Expect(health.CheckNode(&node)).To(Succeed(), "node %q should be healthy", node.Name)
 				}
+
+				// The control plane was restored onto a different node, so the prior node is gone and the restore
+				// target node has joined the cluster.
+				g.Expect(nodeList.Items).To(ContainElement(HaveField("Name", machineContainerName(restoreTargetOrdinal))),
+					"restore target node should exist in the cluster")
+				g.Expect(nodeList.Items).NotTo(ContainElement(HaveField("Name", machineContainerName(priorControlPlaneOrdinal))),
+					"prior control plane node should be removed from the cluster")
 			}).Should(Succeed())
 		}, SpecTimeout(5*time.Minute))
 
