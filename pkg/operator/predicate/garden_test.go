@@ -11,6 +11,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
+	"github.com/gardener/gardener/pkg/api/operator/v1alpha1/helper"
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	operatorv1alpha1 "github.com/gardener/gardener/pkg/apis/operator/v1alpha1"
 	operatorpredicate "github.com/gardener/gardener/pkg/operator/predicate"
@@ -28,6 +29,40 @@ var _ = Describe("Garden", func() {
 				Name: "garden",
 			},
 		}
+	})
+
+	Describe("#GardenCARotationPreparedOrCompleted", func() {
+		BeforeEach(func() {
+			p = operatorpredicate.GardenCARotationPreparedOrCompleted()
+		})
+
+		DescribeTable("should only react to completed CA rotation steps", func(oldPhase, newPhase gardencorev1beta1.CredentialsRotationPhase, expected bool) {
+			oldGarden := garden.DeepCopy()
+			if oldPhase != "" {
+				helper.MutateCARotation(oldGarden, func(rotation *gardencorev1beta1.CARotation) { rotation.Phase = oldPhase })
+			}
+			if newPhase != "" {
+				helper.MutateCARotation(garden, func(rotation *gardencorev1beta1.CARotation) { rotation.Phase = newPhase })
+			}
+			Expect(p.Update(event.UpdateEvent{ObjectOld: oldGarden, ObjectNew: garden})).To(Equal(expected))
+		},
+			Entry("no credentials", gardencorev1beta1.CredentialsRotationPhase(""), gardencorev1beta1.CredentialsRotationPhase(""), false),
+			Entry("preparation started", gardencorev1beta1.RotationCompleted, gardencorev1beta1.RotationPreparing, false),
+			Entry("preparation finished", gardencorev1beta1.RotationPreparing, gardencorev1beta1.RotationPrepared, true),
+			Entry("completion started", gardencorev1beta1.RotationPrepared, gardencorev1beta1.RotationCompleting, false),
+			Entry("completion finished", gardencorev1beta1.RotationCompleting, gardencorev1beta1.RotationCompleted, true),
+			Entry("unchanged prepared", gardencorev1beta1.RotationPrepared, gardencorev1beta1.RotationPrepared, false),
+			Entry("unchanged completed", gardencorev1beta1.RotationCompleted, gardencorev1beta1.RotationCompleted, false),
+			Entry("credentials removed", gardencorev1beta1.RotationPrepared, gardencorev1beta1.CredentialsRotationPhase(""), false),
+		)
+
+		It("should ignore other events and invalid objects", func() {
+			Expect(p.Create(event.CreateEvent{Object: garden})).To(BeFalse())
+			Expect(p.Delete(event.DeleteEvent{Object: garden})).To(BeFalse())
+			Expect(p.Generic(event.GenericEvent{Object: garden})).To(BeFalse())
+			Expect(p.Update(event.UpdateEvent{ObjectOld: garden})).To(BeFalse())
+			Expect(p.Update(event.UpdateEvent{ObjectNew: garden})).To(BeFalse())
+		})
 	})
 
 	Describe("#GardenCreatedOrReconciledSuccessfully", func() {
