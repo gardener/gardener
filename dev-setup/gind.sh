@@ -35,8 +35,12 @@ case "$COMMAND" in
     # when the Dockerfile or its build context actually changed.
     GIND_BUILD_CONTEXT="$(dirname "$0")/../pkg/provider-local/machine-provider/node"
     export GIND_MACHINE_IMAGE="gind-machine:$(find "$GIND_BUILD_CONTEXT" -type f | sort | xargs shasum -a 256 | shasum -a 256 | cut -c1-12)"
-    # The API server load balancer reads its upstream from this directory. Start with the first machine.
-    "$(dirname "$0")/gind/set-api-server-upstream.sh" gind-machine-0 "$(dirname "$0")/../dev/gind-lb"
+    # The API server load balancer reads its upstream from this directory. Seed it with the first machine only on a
+    # fresh setup - on a re-run we must not clobber an upstream that was repointed (e.g. after a control plane restore
+    # onto a different machine), otherwise we'd silently break API server access.
+    if [[ ! -f "$(dirname "$0")/../dev/gind-apiserver-lb/cds.yaml" ]]; then
+      "$(dirname "$0")/gind/set-apiserver-lb-upstream.sh" gind-machine-0
+    fi
     docker compose -f "$GIND_COMPOSE_FILE" up -d
 
     make gardenadm-up SCENARIO=unmanaged-infra
@@ -112,6 +116,9 @@ case "$COMMAND" in
     make gardenadm-down SCENARIO=unmanaged-infra
 
     docker compose -f "$GIND_COMPOSE_FILE" down --volumes
+
+    # Remove the API server load balancer upstream config so a fresh setup starts from gind-machine-0 again.
+    rm -rf "$(dirname "$0")/../dev/gind-apiserver-lb"
 
     # Tear down the shared infra only once the 'gardener-local' kind cluster is gone, to allow the kind cluster and the
     # Gardener control plane running on it to be reused across gind-up/gind-down cycles. If the kind cluster exists,

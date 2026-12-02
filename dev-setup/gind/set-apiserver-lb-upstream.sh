@@ -4,16 +4,16 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Points the GinD API server load balancer (gind-apiserver-lb) to the given upstream host or IP.
-# Usage: set-api-server-upstream.sh <host-or-ip> [directory]
-# directory defaults to <repo-root>/dev/gind-lb
+# Usage: set-apiserver-lb-upstream.sh <host-or-ip>
 
 set -o errexit
 set -o nounset
 set -o pipefail
 
-upstream="${1:?usage: $0 <host-or-ip> [directory]}"
-repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
-dir="${2:-${repo_root}/dev/gind-lb}"
+upstream="${1:?usage: $0 <host-or-ip>}"
+repo_root="$(git rev-parse --show-toplevel)"
+# Envoy (gind-apiserver-lb) always watches dev/gind-apiserver-lb/cds.yaml - see dev-setup/gind/docker-compose.yaml and envoy.yaml.
+dir="${repo_root}/dev/gind-apiserver-lb"
 
 mkdir -p "$dir"
 tmp="$(mktemp "$dir/.cds.XXXXXX")"

@@ -143,6 +143,9 @@ gind-machine-0   Ready    control-plane   7m15s   v1.35.0
 >     ...
 >     inet 172.18.255.123/16
 > ```
+>
+> The load balancer's upstream is controlled by `dev-setup/gind/set-apiserver-lb-upstream.sh <machine>`, which rewrites the Envoy config so that traffic is forwarded to the given machine.
+> `make gind-up` points it at `gind-machine-0`, but it can be repointed at another machine (e.g., after restoring the control plane onto a different node).
 
 ### Joining a Worker Node
 
