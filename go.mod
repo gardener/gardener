@@ -23,7 +23,7 @@ require (
 	github.com/Masterminds/sprig/v3 v3.3.0
 	github.com/VictoriaMetrics/operator/api v0.74.1
 	github.com/andybalholm/brotli v1.3.0
-	github.com/bramvdbogaerde/go-scp v1.6.0
+	github.com/bramvdbogaerde/go-scp v1.6.1
 	github.com/containerd/containerd/v2 v2.4.2
 	github.com/containerd/errdefs v1.0.0
 	github.com/coreos/go-systemd/v22 v22.7.0
