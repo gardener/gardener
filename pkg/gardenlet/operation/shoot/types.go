@@ -189,12 +189,14 @@ type ControlPlane struct {
 
 // Extensions contains references to extension resources.
 type Extensions struct {
-	ContainerRuntime                containerruntime.Interface
-	ControlPlane                    controlplane.Interface
-	ExternalDNSRecord               dnsrecord.Interface
-	PriorExternalDNSRecord          dnsrecord.Interface
-	InternalDNSRecord               dnsrecord.Interface
-	IngressDNSRecord                dnsrecord.Interface
+	ContainerRuntime       containerruntime.Interface
+	ControlPlane           controlplane.Interface
+	ExternalDNSRecord      dnsrecord.Interface
+	PriorExternalDNSRecord dnsrecord.Interface
+	InternalDNSRecord      dnsrecord.Interface
+	IngressDNSRecord       dnsrecord.Interface
+	// LiveMigrationVPNDNSRecord is non-nil only on the destination seed during live control plane migration.
+	LiveMigrationVPNDNSRecord       dnsrecord.Interface
 	SelfHostedShootIngressDNSRecord dnsrecord.Interface
 	Extension                       extension.Interface
 	Infrastructure                  infrastructure.Interface
@@ -202,8 +204,6 @@ type Extensions struct {
 	OperatingSystemConfig           operatingsystemconfig.Interface
 	SelfHostedShootExposure         *selfhostedshootexposure.SelfHostedShootExposure
 	Worker                          worker.Interface
-	// LiveMigrationVPNDNSRecord is non-nil only on the destination seed during live control plane migration.
-	LiveMigrationVPNDNSRecord dnsrecord.Interface
 }
 
 // SystemComponents contains references to system components.
