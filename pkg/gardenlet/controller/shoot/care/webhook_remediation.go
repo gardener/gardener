@@ -92,11 +92,21 @@ func (r *WebhookRemediation) Remediate(ctx context.Context) error {
 				webhookConfig.Webhooks[i].TimeoutSeconds = remediate.timeoutSeconds()
 			}
 
+			matchers = getMatchingRules(w.Rules, w.ObjectSelector, w.NamespaceSelector)
+
+			// Name-scoped CEL matchCondition exclusions are applied regardless of failurePolicy: a webhook
+			// that is up and actively denies the excluded object (e.g. kube-root-ca.crt) blocks the write
+			// even with failurePolicy=Ignore, and the exclusion is what unblocks it.
+			if newConditions := remediate.matchConditions(webhookConfig.Webhooks[i].MatchConditions, matchers); len(newConditions) > 0 {
+				mustPatch = true
+				webhookConfig.Webhooks[i].MatchConditions = append(webhookConfig.Webhooks[i].MatchConditions, newConditions...)
+			}
+
+			// failurePolicy and selector remediation only matter when the webhook fails closed; an Ignore
+			// webhook that is unreachable already lets the request through.
 			if w.FailurePolicy != nil && *w.FailurePolicy == admissionregistrationv1.Ignore {
 				continue
 			}
-
-			matchers = getMatchingRules(w.Rules, w.ObjectSelector, w.NamespaceSelector)
 
 			if mustRemediateFailurePolicy(matchers) {
 				mustPatch = true
@@ -108,11 +118,6 @@ func (r *WebhookRemediation) Remediate(ctx context.Context) error {
 				objectSelector, namespaceSelector := remediate.selectors(matchers)
 				webhookConfig.Webhooks[i].ObjectSelector = extendSelector(webhookConfig.Webhooks[i].ObjectSelector, objectSelector...)
 				webhookConfig.Webhooks[i].NamespaceSelector = extendSelector(webhookConfig.Webhooks[i].NamespaceSelector, namespaceSelector...)
-			}
-
-			if newConditions := remediate.matchConditions(webhookConfig.Webhooks[i].MatchConditions, matchers); len(newConditions) > 0 {
-				mustPatch = true
-				webhookConfig.Webhooks[i].MatchConditions = append(webhookConfig.Webhooks[i].MatchConditions, newConditions...)
 			}
 		}
 
@@ -148,11 +153,21 @@ func (r *WebhookRemediation) Remediate(ctx context.Context) error {
 				webhookConfig.Webhooks[i].TimeoutSeconds = remediate.timeoutSeconds()
 			}
 
+			matchers = getMatchingRules(w.Rules, w.ObjectSelector, w.NamespaceSelector)
+
+			// Name-scoped CEL matchCondition exclusions are applied regardless of failurePolicy: a webhook
+			// that is up and actively denies the excluded object (e.g. kube-root-ca.crt) blocks the write
+			// even with failurePolicy=Ignore, and the exclusion is what unblocks it.
+			if newConditions := remediate.matchConditions(webhookConfig.Webhooks[i].MatchConditions, matchers); len(newConditions) > 0 {
+				mustPatch = true
+				webhookConfig.Webhooks[i].MatchConditions = append(webhookConfig.Webhooks[i].MatchConditions, newConditions...)
+			}
+
+			// failurePolicy and selector remediation only matter when the webhook fails closed; an Ignore
+			// webhook that is unreachable already lets the request through.
 			if w.FailurePolicy != nil && *w.FailurePolicy == admissionregistrationv1.Ignore {
 				continue
 			}
-
-			matchers = getMatchingRules(w.Rules, w.ObjectSelector, w.NamespaceSelector)
 
 			if mustRemediateFailurePolicy(matchers) {
 				mustPatch = true
@@ -164,11 +179,6 @@ func (r *WebhookRemediation) Remediate(ctx context.Context) error {
 				objectSelector, namespaceSelector := remediate.selectors(matchers)
 				webhookConfig.Webhooks[i].ObjectSelector = extendSelector(webhookConfig.Webhooks[i].ObjectSelector, objectSelector...)
 				webhookConfig.Webhooks[i].NamespaceSelector = extendSelector(webhookConfig.Webhooks[i].NamespaceSelector, namespaceSelector...)
-			}
-
-			if newConditions := remediate.matchConditions(webhookConfig.Webhooks[i].MatchConditions, matchers); len(newConditions) > 0 {
-				mustPatch = true
-				webhookConfig.Webhooks[i].MatchConditions = append(webhookConfig.Webhooks[i].MatchConditions, newConditions...)
 			}
 		}
 

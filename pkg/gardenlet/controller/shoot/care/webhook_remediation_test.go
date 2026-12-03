@@ -228,6 +228,40 @@ var _ = Describe("WebhookRemediation", func() {
 			Expect(validatingWebhookConfiguration.Webhooks[0].MatchConditions).To(ConsistOf(expectedMatchCondition))
 		})
 
+		It("should add the matchCondition exclusion even when failurePolicy is Ignore", func() {
+			// An Ignore webhook that is up and actively denies kube-root-ca.crt still blocks the write
+			// (a deny is not a failure, so Ignore does not help). The name-scoped CEL exclusion must be
+			// applied regardless of failurePolicy; it is independent of the Ignore fast-path that skips
+			// failurePolicy/selector remediation.
+			validatingWebhookConfiguration.Webhooks = []admissionregistrationv1.ValidatingWebhook{{
+				Name:           "some-webhook.example.com",
+				FailurePolicy:  &ignore,
+				TimeoutSeconds: new(int32(10)),
+				Rules: []admissionregistrationv1.RuleWithOperations{{
+					Rule: admissionregistrationv1.Rule{
+						APIGroups:   []string{""},
+						APIVersions: []string{"*"},
+						Resources:   []string{"configmaps"},
+						Scope:       &namespacedScope,
+					},
+					Operations: []admissionregistrationv1.OperationType{
+						admissionregistrationv1.Create,
+						admissionregistrationv1.Update,
+					},
+				}},
+			}}
+
+			Expect(fakeClient.Create(ctx, validatingWebhookConfiguration)).To(Succeed())
+			Expect(remediator.Remediate(ctx)).To(Succeed())
+
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(validatingWebhookConfiguration), validatingWebhookConfiguration)).To(Succeed())
+			Expect(validatingWebhookConfiguration.Webhooks[0].MatchConditions).To(ConsistOf(expectedMatchCondition))
+			// failurePolicy stays Ignore and selectors are untouched (the Ignore fast-path skips those).
+			Expect(validatingWebhookConfiguration.Webhooks[0].FailurePolicy).To(Equal(&ignore))
+			Expect(validatingWebhookConfiguration.Webhooks[0].NamespaceSelector).To(BeNil())
+			Expect(validatingWebhookConfiguration.Webhooks[0].ObjectSelector).To(BeNil())
+		})
+
 		Context("remediate offensive webhooks", func() {
 			Context("validating", func() {
 				It("timeoutSeconds", func() {
