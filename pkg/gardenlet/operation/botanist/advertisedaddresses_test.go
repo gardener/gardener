@@ -343,6 +343,36 @@ var _ = Describe("AdvertisedAddresses", func() {
 			}))
 		})
 
+		It("ignores empty application label from ingress resources", func() {
+			ingress := &networkingv1.Ingress{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "ingress-1",
+					Namespace: shootNamespace.Name,
+					Labels: map[string]string{
+						v1beta1constants.LabelShootEndpointAdvertise:   "true",
+						v1beta1constants.LabelShootEndpointApplication: "",
+					},
+				},
+				Spec: networkingv1.IngressSpec{
+					TLS: []networkingv1.IngressTLS{
+						{
+							Hosts: []string{"foo.example.org"},
+						},
+					},
+				},
+			}
+
+			Expect(botanist.SeedClientSet.Client().Create(ctx, ingress)).To(Succeed())
+			items, err := botanist.GetIngressAdvertisedEndpoints(ctx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(items).To(HaveExactElements([]gardencorev1beta1.ShootAdvertisedAddress{
+				{
+					Name: "ingress/ingress-1/0/0",
+					URL:  "https://foo.example.org",
+				},
+			}))
+		})
+
 		It("returns valid endpoints with application from ingress resources", func() {
 			ingressA := &networkingv1.Ingress{
 				ObjectMeta: metav1.ObjectMeta{
@@ -461,6 +491,32 @@ var _ = Describe("AdvertisedAddresses", func() {
 				{
 					Name: "virtualservice/virtual-service-2/0",
 					URL:  "https://bar.example.org",
+				},
+			}))
+		})
+
+		It("ignores empty application label from virtual service resources", func() {
+			virtualService := &istionetworkingv1beta1.VirtualService{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "virtual-service-1",
+					Namespace: shootNamespace.Name,
+					Labels: map[string]string{
+						v1beta1constants.LabelShootEndpointAdvertise:   "true",
+						v1beta1constants.LabelShootEndpointApplication: "",
+					},
+				},
+				Spec: istioapinetworkingv1beta1.VirtualService{
+					Hosts: []string{"foo.example.org"},
+				},
+			}
+
+			Expect(botanist.SeedClientSet.Client().Create(ctx, virtualService)).To(Succeed())
+			items, err := botanist.GetVirtualServiceAdvertisedEndpoints(ctx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(items).To(HaveExactElements([]gardencorev1beta1.ShootAdvertisedAddress{
+				{
+					Name: "virtualservice/virtual-service-1/0",
+					URL:  "https://foo.example.org",
 				},
 			}))
 		})
