@@ -44,6 +44,7 @@ build:
             - pkg/apis/config/admissioncontroller/v1alpha1
             - pkg/apis/config/controllermanager/v1alpha1
             - pkg/apis/config/gardenlet/v1alpha1
+            - pkg/apis/config/nodeagent/v1alpha1
             - pkg/apis/config/operator/v1alpha1
             - pkg/apis/config/resourcemanager/v1alpha1
             - pkg/apis/config/scheduler/v1alpha1
@@ -207,6 +208,8 @@ build:
             - pkg/resourcemanager/webhook/extensionvalidation
             - pkg/resourcemanager/webhook/highavailabilityconfig
             - pkg/resourcemanager/webhook/kubernetesservicehost
+            - pkg/resourcemanager/webhook/nodeagentauthorizer
+            - pkg/resourcemanager/webhook/nodeagentrestriction
             - pkg/resourcemanager/webhook/podkubeapiserverloadbalancing
             - pkg/resourcemanager/webhook/podschedulername
             - pkg/resourcemanager/webhook/podtopologyspreadconstraints
@@ -250,6 +253,7 @@ build:
             - pkg/utils/version
             - pkg/utils/vpa
             - pkg/utils/workloadidentity
+            - pkg/webhook/authorizer
             - pkg/webhook/configvalidator
             - plugin/pkg
             - VERSION
@@ -342,6 +346,7 @@ build:
             - pkg/resourcemanager/webhook/highavailabilityconfig
             - pkg/resourcemanager/webhook/kubernetesservicehost
             - pkg/resourcemanager/webhook/nodeagentauthorizer
+            - pkg/resourcemanager/webhook/nodeagentrestriction
             - pkg/resourcemanager/webhook/podkubeapiserverloadbalancing
             - pkg/resourcemanager/webhook/podschedulername
             - pkg/resourcemanager/webhook/podtopologyspreadconstraints
