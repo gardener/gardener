@@ -104,7 +104,6 @@ type components struct {
 	istio                   component.DeployWaiter
 	istioDefaultLabels      map[string]string
 	istioDefaultNamespace   string
-	nginxIngressController  component.DeployWaiter
 	verticalPodAutoscaler   component.DeployWaiter
 	etcdDruid               component.DeployWaiter
 	dwdWeeder               component.DeployWaiter
@@ -215,10 +214,6 @@ func (r *Reconciler) instantiateComponents(
 		return
 	}
 	c.istio, c.istioDefaultLabels, c.istioDefaultNamespace, err = r.newIstio(ctx, seed, seedIsGarden, seedIsSelfHostedShoot)
-	if err != nil {
-		return
-	}
-	c.nginxIngressController, err = r.newNginxIngressController(seed, c.istioDefaultLabels, c.istioDefaultNamespace, seedIsGarden)
 	if err != nil {
 		return
 	}
@@ -1118,33 +1113,6 @@ func (r *Reconciler) newBackupBucket(log logr.Logger, seed *gardencorev1beta1.Se
 		},
 		corebackupbucket.DefaultInterval,
 		corebackupbucket.DefaultTimeout,
-	)
-}
-
-func (r *Reconciler) newNginxIngressController(seed *seedpkg.Seed, istioDefaultLabels map[string]string, istioDefaultNamespace string, seedIsGarden bool) (component.DeployWaiter, error) {
-	providerConfig, err := getConfig(seed.GetInfo())
-	if err != nil {
-		return nil, err
-	}
-
-	return sharedcomponent.NewNginxIngress(
-		r.SeedClientSet.Client(),
-		r.GardenNamespace,
-		r.GardenNamespace,
-		r.SeedVersion,
-		providerConfig,
-		seed.GetLoadBalancerServiceAnnotations(),
-		nil,
-		v1beta1constants.PriorityClassNameSeedSystem600,
-		true,
-		component.ClusterTypeSeed,
-		"",
-		v1beta1constants.SeedNginxIngressClass,
-		[]string{seed.GetIngressFQDN("*")},
-		istioDefaultLabels,
-		istioDefaultNamespace,
-		seedIsGarden,
-		true,
 	)
 }
 

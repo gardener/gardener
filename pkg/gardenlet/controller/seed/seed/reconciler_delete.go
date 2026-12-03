@@ -157,10 +157,6 @@ func (r *Reconciler) runDeleteSeedFlow(
 			Name: "Destroying AlertManager",
 			Fn:   c.alertManager.Destroy,
 		})
-		destroyNginxIngress = g.Add(flow.Task{
-			Name: "Destroying nginx-ingress",
-			Fn:   component.OpDestroyAndWait(c.nginxIngressController).Destroy,
-		})
 		destroyDWDWeeder = g.Add(flow.Task{
 			Name: "Destroy dependency-watchdog-weeder",
 			Fn:   component.OpDestroyAndWait(c.dwdWeeder).Destroy,
@@ -294,7 +290,6 @@ func (r *Reconciler) runDeleteSeedFlow(
 			destroyOpenTelemetryCollector,
 			destroyAggregatePrometheus,
 			destroyAlertManager,
-			destroyNginxIngress,
 			destroyDWDWeeder,
 			destroyDWDProber,
 			destroyKubeAPIServerIngress,
