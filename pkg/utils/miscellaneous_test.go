@@ -359,38 +359,134 @@ baz`, spaces)).To(Equal(`foo
 		Entry("prefer IPv6, multiple IPv6 → returns first match", true, []net.IP{net.ParseIP("2001:db8::1"), net.ParseIP("2001:db8::2")}, net.ParseIP("2001:db8::1")),
 	)
 
-	Describe("#MachineIP", func() {
-		BeforeEach(func() {
+	DescribeTable("#MachineIP",
+		func(
+			preferIPv6 bool,
+			lookupIP func(string) ([]net.IP, error),
+			interfaceAddrs func() ([]net.Addr, error),
+			expectedIP net.IP,
+			expectedErr string,
+		) {
 			originalLookupIP := LookupIP
-			DeferCleanup(func() { LookupIP = originalLookupIP })
-		})
+			originalInterfaceAddrs := InterfaceAddrs
+			DeferCleanup(func() {
+				LookupIP = originalLookupIP
+				InterfaceAddrs = originalInterfaceAddrs
+			})
 
-		It("should return the preferred IP address", func() {
-			LookupIP = func(string) ([]net.IP, error) {
-				return []net.IP{net.ParseIP("1.2.3.4"), net.ParseIP("2001:db8::1")}, nil
+			LookupIP = lookupIP
+			InterfaceAddrs = interfaceAddrs
+
+			ip, err := MachineIP("foo.example.com", preferIPv6)
+			if expectedErr != "" {
+				Expect(err).To(MatchError(ContainSubstring(expectedErr)))
+				Expect(ip).To(BeNil())
+				return
 			}
-
-			Expect(MachineIP("foo.example.com", true)).To(Equal(net.ParseIP("2001:db8::1")))
-		})
-
-		It("should return an error when the lookup fails", func() {
-			LookupIP = func(string) ([]net.IP, error) {
-				return nil, fmt.Errorf("fake")
-			}
-
-			_, err := MachineIP("foo.example.com", false)
-			Expect(err).To(MatchError(ContainSubstring("failed to lookup IPs for hostname foo.example.com")))
-		})
-
-		It("should return an error when no IP address is found", func() {
-			LookupIP = func(string) ([]net.IP, error) {
+			Expect(err).NotTo(HaveOccurred())
+			Expect(ip).To(Equal(expectedIP))
+		},
+		Entry("should prefer IPv4 from LookupIP when preferIPv6 is false",
+			false,
+			func(host string) ([]net.IP, error) {
+				Expect(host).To(Equal("foo.example.com"))
+				return []net.IP{net.ParseIP("2001:db8::1"), net.ParseIP("1.2.3.4")}, nil
+			},
+			func() ([]net.Addr, error) {
+				Fail("InterfaceAddrs should not be called when LookupIP succeeds")
 				return nil, nil
-			}
-
-			_, err := MachineIP("foo.example.com", false)
-			Expect(err).To(MatchError("no IP address found for hostname foo.example.com"))
-		})
-	})
+			},
+			net.ParseIP("1.2.3.4"),
+			"",
+		),
+		Entry("should prefer IPv6 from LookupIP when preferIPv6 is true",
+			true,
+			func(host string) ([]net.IP, error) {
+				Expect(host).To(Equal("foo.example.com"))
+				return []net.IP{net.ParseIP("1.2.3.4"), net.ParseIP("2001:db8::1")}, nil
+			},
+			func() ([]net.Addr, error) {
+				Fail("InterfaceAddrs should not be called when LookupIP succeeds")
+				return nil, nil
+			},
+			net.ParseIP("2001:db8::1"),
+			"",
+		),
+		Entry("should fall back to InterfaceAddrs (IPv4) when LookupIP fails",
+			false,
+			func(string) ([]net.IP, error) {
+				return nil, fmt.Errorf("fake")
+			},
+			func() ([]net.Addr, error) {
+				return []net.Addr{
+					&net.IPNet{IP: net.IPv4zero, Mask: net.CIDRMask(32, 32)},
+					&net.IPNet{IP: net.ParseIP("127.0.0.1"), Mask: net.CIDRMask(8, 32)},
+					&net.IPNet{IP: net.ParseIP("::1"), Mask: net.CIDRMask(128, 128)},
+					&net.IPNet{IP: net.ParseIP("fe80::1"), Mask: net.CIDRMask(64, 128)},
+					&net.IPNet{IP: net.ParseIP("169.254.1.1"), Mask: net.CIDRMask(16, 32)},
+					&net.IPNet{IP: net.ParseIP("224.0.0.1"), Mask: net.CIDRMask(24, 32)},
+					&net.IPAddr{IP: net.ParseIP("2001:db8::2")},
+					&net.IPNet{IP: net.ParseIP("10.0.0.2"), Mask: net.CIDRMask(24, 32)},
+				}, nil
+			},
+			net.ParseIP("10.0.0.2"),
+			"",
+		),
+		Entry("should fall back to InterfaceAddrs (IPv6) when LookupIP fails and preferIPv6 is true",
+			true,
+			func(string) ([]net.IP, error) {
+				return nil, fmt.Errorf("fake")
+			},
+			func() ([]net.Addr, error) {
+				return []net.Addr{
+					&net.IPNet{IP: net.ParseIP("127.0.0.1"), Mask: net.CIDRMask(8, 32)},
+					&net.IPNet{IP: net.ParseIP("fe80::1"), Mask: net.CIDRMask(64, 128)},
+					&net.IPNet{IP: net.ParseIP("10.0.0.2"), Mask: net.CIDRMask(24, 32)},
+					&net.IPAddr{IP: net.ParseIP("2001:db8::2")},
+				}, nil
+			},
+			net.ParseIP("2001:db8::2"),
+			"",
+		),
+		Entry("should fall back to InterfaceAddrs when LookupIP returns no addresses",
+			false,
+			func(string) ([]net.IP, error) {
+				return nil, nil
+			},
+			func() ([]net.Addr, error) {
+				return []net.Addr{
+					&net.IPNet{IP: net.ParseIP("10.0.0.3"), Mask: net.CIDRMask(24, 32)},
+				}, nil
+			},
+			net.ParseIP("10.0.0.3"),
+			"",
+		),
+		Entry("should return an error when both LookupIP and InterfaceAddrs fail",
+			false,
+			func(string) ([]net.IP, error) {
+				return nil, fmt.Errorf("fake")
+			},
+			func() ([]net.Addr, error) {
+				return nil, fmt.Errorf("interface addrs failed")
+			},
+			nil,
+			"failed to list interface addresses",
+		),
+		Entry("should return an error when no global unicast IP is found on interfaces",
+			false,
+			func(string) ([]net.IP, error) {
+				return nil, fmt.Errorf("fake")
+			},
+			func() ([]net.Addr, error) {
+				return []net.Addr{
+					&net.IPNet{IP: net.ParseIP("127.0.0.1"), Mask: net.CIDRMask(8, 32)},
+					&net.IPNet{IP: net.ParseIP("fe80::1"), Mask: net.CIDRMask(64, 128)},
+				}, nil
+			},
+			nil,
+			"no IP address found for node",
+		),
+	)
 
 	DescribeTable("#SplitAndTrimString",
 		func(str, sep string, expectedResult []string) {

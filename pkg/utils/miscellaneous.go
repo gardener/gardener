@@ -238,20 +238,45 @@ func PreferredIPAddress(preferIPv6 bool, addrs ...net.IP) net.IP {
 	return fallback
 }
 
-// LookupIP is an alias for net.LookupIP that can be overridden in tests.
-var LookupIP = net.LookupIP
+var (
+	// LookupIP is an alias for net.LookupIP that can be overridden in tests.
+	LookupIP = net.LookupIP
+	// InterfaceAddrs is an alias for net.InterfaceAddrs that can be overridden in tests.
+	InterfaceAddrs = net.InterfaceAddrs
+)
 
 // MachineIP returns the IP address based on the given hostname. It prefers IPv6 addresses if indicated, yet falling
 // back to any available address.
 // Similar to https://github.com/kubernetes/kubernetes/blob/ec9f0d55360f74337f9ef40879434a063821ff5b/pkg/kubelet/nodestatus/setters.go#L162-L178
 func MachineIP(hostName string, preferIPv6 bool) (net.IP, error) {
-	addrs, err := LookupIP(hostName)
-	if err != nil {
-		return nil, fmt.Errorf("failed to lookup IPs for hostname %s: %w", hostName, err)
+	if addrs, err := LookupIP(hostName); err == nil {
+		if ip := PreferredIPAddress(preferIPv6, addrs...); ip != nil {
+			return ip, nil
+		}
 	}
 
-	if ip := PreferredIPAddress(preferIPv6, addrs...); ip != nil {
+	ifaceAddrs, err := InterfaceAddrs()
+	if err != nil {
+		return nil, fmt.Errorf("failed to list interface addresses: %w", err)
+	}
+
+	ips := make([]net.IP, 0, len(ifaceAddrs))
+	for _, addr := range ifaceAddrs {
+		var ip net.IP
+		switch v := addr.(type) {
+		case *net.IPNet:
+			ip = v.IP
+		case *net.IPAddr:
+			ip = v.IP
+		}
+		if ip != nil && ip.IsGlobalUnicast() {
+			ips = append(ips, ip)
+		}
+	}
+
+	if ip := PreferredIPAddress(preferIPv6, ips...); ip != nil {
 		return ip, nil
 	}
-	return nil, fmt.Errorf("no IP address found for hostname %s", hostName)
+
+	return nil, fmt.Errorf("no IP address found for node")
 }

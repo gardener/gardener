@@ -86,13 +86,18 @@ var _ = Describe("etcd", func() {
 
 	Describe("#mutateETCDStaticPodManifest", func() {
 		var (
-			originalLookupIP func(string) ([]net.IP, error)
-			machineIPv4      = net.ParseIP("1.2.3.4")
+			originalLookupIP       func(string) ([]net.IP, error)
+			originalInterfaceAddrs func() ([]net.Addr, error)
+			machineIPv4            = net.ParseIP("1.2.3.4")
 		)
 
 		BeforeEach(func() {
 			originalLookupIP = utils.LookupIP
-			DeferCleanup(func() { utils.LookupIP = originalLookupIP })
+			originalInterfaceAddrs = utils.InterfaceAddrs
+			DeferCleanup(func() {
+				utils.LookupIP = originalLookupIP
+				utils.InterfaceAddrs = originalInterfaceAddrs
+			})
 			utils.LookupIP = func(string) ([]net.IP, error) {
 				return []net.IP{machineIPv4}, nil
 			}
@@ -157,6 +162,9 @@ var _ = Describe("etcd", func() {
 		It("should return an error when the machine IP cannot be determined", func() {
 			utils.LookupIP = func(string) ([]net.IP, error) {
 				return nil, fmt.Errorf("lookup failed")
+			}
+			utils.InterfaceAddrs = func() ([]net.Addr, error) {
+				return nil, fmt.Errorf("interface addrs failed")
 			}
 
 			_, err := reconciler.mutateETCDStaticPodManifest(podManifest(
