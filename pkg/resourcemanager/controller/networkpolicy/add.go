@@ -126,17 +126,6 @@ func (r *Reconciler) AddToManager(ctx context.Context, mgr manager.Manager, targ
 		}
 	}()
 
-	if r.Config.IngressControllerSelector != nil {
-		if err := c.Watch(source.Kind[client.Object](
-			targetCluster.GetCache(),
-			&networkingv1.Ingress{},
-			handler.EnqueueRequestsFromMapFunc(r.MapIngressToServices),
-			r.IngressPredicate(),
-		)); err != nil {
-			return err
-		}
-	}
-
 	gvk, err := apiutil.GVKForObject(&istionetworkingv1beta1.VirtualService{}, r.TargetClient.Scheme())
 	if err != nil {
 		return fmt.Errorf("cannot determine GVK for virtual service: %w", err)
@@ -207,26 +196,6 @@ func fromPolicyAnnotationsChanged(oldAnnotations, newAnnotations map[string]stri
 	getPolicies(newAnnotations, newFromPolicies)
 
 	return !maps.Equal(oldFromPolicies, newFromPolicies)
-}
-
-// IngressPredicate returns a predicate which filters UPDATE events on Ingresses such that only updates to the rules
-// are relevant.
-func (r *Reconciler) IngressPredicate() predicate.Predicate {
-	return predicate.Funcs{
-		UpdateFunc: func(e event.UpdateEvent) bool {
-			ingress, ok := e.ObjectNew.(*networkingv1.Ingress)
-			if !ok {
-				return false
-			}
-
-			oldIngress, ok := e.ObjectOld.(*networkingv1.Ingress)
-			if !ok {
-				return false
-			}
-
-			return !apiequality.Semantic.DeepEqual(oldIngress.Spec.Rules, ingress.Spec.Rules)
-		},
-	}
 }
 
 // VirtualServicePredicate returns a predicate which filters UPDATE events on VirtualServices such that only updates to
@@ -344,30 +313,6 @@ func (r *Reconciler) getRelevantServiceForNamespace(ctx context.Context, namespa
 			if selector.Matches(labels.Set(namespace.GetLabels())) {
 				requests = append(requests, reconcile.Request{NamespacedName: types.NamespacedName{Name: service.Name, Namespace: service.Namespace}})
 				break
-			}
-		}
-	}
-
-	return requests
-}
-
-// MapIngressToServices is a handler.MapFunc for mapping a Ingresses to all referenced services.
-func (r *Reconciler) MapIngressToServices(_ context.Context, obj client.Object) []reconcile.Request {
-	ingress, ok := obj.(*networkingv1.Ingress)
-	if !ok {
-		return nil
-	}
-
-	var requests []reconcile.Request
-
-	for _, rule := range ingress.Spec.Rules {
-		if rule.HTTP == nil {
-			continue
-		}
-
-		for _, path := range rule.HTTP.Paths {
-			if path.Backend.Service != nil {
-				requests = append(requests, reconcile.Request{NamespacedName: types.NamespacedName{Name: path.Backend.Service.Name, Namespace: ingress.Namespace}})
 			}
 		}
 	}

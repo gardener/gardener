@@ -58,9 +58,6 @@ var (
 
 	testRunID string
 
-	ingressControllerNamespace   = "ingress-ctrl-ns"
-	ingressControllerPodSelector = metav1.LabelSelector{MatchLabels: map[string]string{"app": "ingress-controller"}}
-
 	istioNamespace   = "istio-ingress-ns"
 	istioPodSelector = metav1.LabelSelector{MatchLabels: map[string]string{"istio": "ingressgateway"}}
 )
@@ -113,10 +110,6 @@ var _ = BeforeSuite(func() {
 		Config: resourcemanagerconfigv1alpha1.NetworkPolicyControllerConfig{
 			ConcurrentSyncs:    new(int32(5)),
 			NamespaceSelectors: []metav1.LabelSelector{{MatchLabels: map[string]string{testID: testRunID}}},
-			IngressControllerSelector: &resourcemanagerconfigv1alpha1.IngressControllerSelector{
-				Namespace:   ingressControllerNamespace,
-				PodSelector: ingressControllerPodSelector,
-			},
 		},
 	}).AddToManager(ctx, mgr, mgr)).To(Succeed())
 

@@ -71,36 +71,32 @@ var _ = Describe("ResourceManager", func() {
 		binPackingSchedulingProfile       = gardencorev1beta1.SchedulingProfileBinPacking
 
 		// optional configuration
-		clusterIdentity                    = "foo"
-		secretNameServer                   = "gardener-resource-manager-server"
-		secretMountPathServer              = "/etc/gardener-resource-manager-tls"
-		secretMountPathConfig              = "/etc/gardener-resource-manager-config"
-		secretMountPathAPIAccess           = "/var/run/secrets/kubernetes.io/serviceaccount"
-		secrets                            Secrets
-		alwaysUpdate                       = true
-		concurrentSyncs                    = int32(20)
-		genericTokenKubeconfigSecretName   = "generic-token-kubeconfig"
-		clusterRoleName                    = "gardener-resource-manager-seed"
-		healthSyncPeriod                   = metav1.Duration{Duration: time.Minute}
-		maxConcurrentHealthWorkers         = int32(20)
-		maxConcurrentTokenRequestorWorkers = int32(21)
-		maxConcurrentCSRApproverWorkers    = int32(24)
-		maxConcurrentNetworkPolicyWorkers  = int32(25)
-		resourceClass                      = "fake-ResourceClass"
-		watchedNamespace                   = "fake-ns"
-		targetDisableCache                 = true
-		maxUnavailable                     = intstr.FromInt32(1)
-		failurePolicyFail                  = admissionregistrationv1.Fail
-		failurePolicyIgnore                = admissionregistrationv1.Ignore
-		reinvocationPolicyNever            = admissionregistrationv1.NeverReinvocationPolicy
-		matchPolicyExact                   = admissionregistrationv1.Exact
-		matchPolicyEquivalent              = admissionregistrationv1.Equivalent
-		sideEffect                         = admissionregistrationv1.SideEffectClassNone
-		priorityClassName                  = v1beta1constants.PriorityClassNameSeedSystemCritical
-		ingressControllerSelector          = &resourcemanagerconfigv1alpha1.IngressControllerSelector{
-			Namespace:   "foo",
-			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{"bar": "baz"}},
-		}
+		clusterIdentity                           = "foo"
+		secretNameServer                          = "gardener-resource-manager-server"
+		secretMountPathServer                     = "/etc/gardener-resource-manager-tls"
+		secretMountPathConfig                     = "/etc/gardener-resource-manager-config"
+		secretMountPathAPIAccess                  = "/var/run/secrets/kubernetes.io/serviceaccount"
+		secrets                                   Secrets
+		alwaysUpdate                              = true
+		concurrentSyncs                           = int32(20)
+		genericTokenKubeconfigSecretName          = "generic-token-kubeconfig"
+		clusterRoleName                           = "gardener-resource-manager-seed"
+		healthSyncPeriod                          = metav1.Duration{Duration: time.Minute}
+		maxConcurrentHealthWorkers                = int32(20)
+		maxConcurrentTokenRequestorWorkers        = int32(21)
+		maxConcurrentCSRApproverWorkers           = int32(24)
+		maxConcurrentNetworkPolicyWorkers         = int32(25)
+		resourceClass                             = "fake-ResourceClass"
+		watchedNamespace                          = "fake-ns"
+		targetDisableCache                        = true
+		maxUnavailable                            = intstr.FromInt32(1)
+		failurePolicyFail                         = admissionregistrationv1.Fail
+		failurePolicyIgnore                       = admissionregistrationv1.Ignore
+		reinvocationPolicyNever                   = admissionregistrationv1.NeverReinvocationPolicy
+		matchPolicyExact                          = admissionregistrationv1.Exact
+		matchPolicyEquivalent                     = admissionregistrationv1.Equivalent
+		sideEffect                                = admissionregistrationv1.SideEffectClassNone
+		priorityClassName                         = v1beta1constants.PriorityClassNameSeedSystemCritical
 		additionalNetworkPolicyNamespaceSelectors = []metav1.LabelSelector{{MatchLabels: map[string]string{"foo": "bar"}}}
 		kubernetesServiceHost                     = "some-host"
 		targetNamespaces                          = []string{"foo", "bar"}
@@ -300,26 +296,25 @@ var _ = Describe("ResourceManager", func() {
 			},
 		}
 		cfg = Values{
-			AlwaysUpdate:                                     &alwaysUpdate,
-			ClusterIdentity:                                  &clusterIdentity,
-			ConcurrentSyncs:                                  &concurrentSyncs,
-			HighAvailabilityConfigWebhookEnabled:             true,
-			SystemComponentsConfigWebhookEnabled:             true,
-			DefaultNotReadyToleration:                        defaultNotReadyTolerationSeconds,
-			DefaultUnreachableToleration:                     defaultUnreachableTolerationSeconds,
-			NetworkPolicyAdditionalNamespaceSelectors:        additionalNetworkPolicyNamespaceSelectors,
-			NetworkPolicyControllerIngressControllerSelector: ingressControllerSelector,
-			HealthSyncPeriod:                                 &healthSyncPeriod,
-			KubernetesServiceHost:                            &kubernetesServiceHost,
-			Image:                                            image,
-			MaxConcurrentHealthWorkers:                       &maxConcurrentHealthWorkers,
-			MaxConcurrentTokenRequestorWorkers:               &maxConcurrentTokenRequestorWorkers,
-			MaxConcurrentCSRApproverWorkers:                  &maxConcurrentCSRApproverWorkers,
-			MaxConcurrentNetworkPolicyWorkers:                &maxConcurrentNetworkPolicyWorkers,
-			PriorityClassName:                                priorityClassName,
-			Replicas:                                         &replicas,
-			ResourceClass:                                    &resourceClass,
-			SecretNameServerCA:                               "server-ca",
+			AlwaysUpdate:                              &alwaysUpdate,
+			ClusterIdentity:                           &clusterIdentity,
+			ConcurrentSyncs:                           &concurrentSyncs,
+			HighAvailabilityConfigWebhookEnabled:      true,
+			SystemComponentsConfigWebhookEnabled:      true,
+			DefaultNotReadyToleration:                 defaultNotReadyTolerationSeconds,
+			DefaultUnreachableToleration:              defaultUnreachableTolerationSeconds,
+			NetworkPolicyAdditionalNamespaceSelectors: additionalNetworkPolicyNamespaceSelectors,
+			HealthSyncPeriod:                          &healthSyncPeriod,
+			KubernetesServiceHost:                     &kubernetesServiceHost,
+			Image:                                     image,
+			MaxConcurrentHealthWorkers:                &maxConcurrentHealthWorkers,
+			MaxConcurrentTokenRequestorWorkers:        &maxConcurrentTokenRequestorWorkers,
+			MaxConcurrentCSRApproverWorkers:           &maxConcurrentCSRApproverWorkers,
+			MaxConcurrentNetworkPolicyWorkers:         &maxConcurrentNetworkPolicyWorkers,
+			PriorityClassName:                         priorityClassName,
+			Replicas:                                  &replicas,
+			ResourceClass:                             &resourceClass,
+			SecretNameServerCA:                        "server-ca",
 			SystemComponentTolerations: []corev1.Toleration{
 				{Key: "a"},
 				{Key: "b"},
@@ -497,7 +492,6 @@ var _ = Describe("ResourceManager", func() {
 						{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "garden"}},
 						{MatchLabels: map[string]string{"foo": "bar"}},
 					},
-					IngressControllerSelector: ingressControllerSelector,
 				}
 				config.Controllers.IstioClusterConfiguration = resourcemanagerconfigv1alpha1.IstioClusterConfigurationControllerConfig{
 					Enabled: true,

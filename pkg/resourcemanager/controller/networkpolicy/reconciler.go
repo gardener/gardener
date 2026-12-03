@@ -271,16 +271,6 @@ func (r *Reconciler) reconcileDesiredPolicies(ctx context.Context, log logr.Logg
 		})
 	}
 
-	portsExposedViaIngresses, err := r.portsExposedByIngressResources(ctx, service)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	for _, port := range portsExposedViaIngresses {
-		policyID := policyIDFor(service.Name, port)
-		addTasksForPort(port, policyID, r.Config.IngressControllerSelector.Namespace, r.Config.IngressControllerSelector.PodSelector, ingressPolicyObjectMetaWhenExposedViaIngressFor, egressPolicyObjectMetaWhenExposedViaIngressFor)
-	}
-
 	portsExposedViaVirtualServices, err := r.portsExposedByVirtualServiceResources(ctx, service)
 	if err != nil {
 		return nil, nil, err
@@ -447,35 +437,6 @@ func portAndProtocolOf(ports []networkingv1.NetworkPolicyPort) []string {
 		}
 	}
 	return result
-}
-
-func (r *Reconciler) portsExposedByIngressResources(ctx context.Context, service *corev1.Service) ([]networkingv1.NetworkPolicyPort, error) {
-	if r.Config.IngressControllerSelector == nil {
-		return nil, nil
-	}
-
-	ingressList := &networkingv1.IngressList{}
-	if err := r.TargetClient.List(ctx, ingressList, client.InNamespace(service.Namespace)); err != nil {
-		return nil, err
-	}
-
-	var serviceBackendPorts []networkingv1.ServiceBackendPort
-
-	for _, ingress := range ingressList.Items {
-		for _, rule := range ingress.Spec.Rules {
-			if rule.HTTP == nil {
-				continue
-			}
-
-			for _, path := range rule.HTTP.Paths {
-				if path.Backend.Service != nil && path.Backend.Service.Name == service.Name {
-					serviceBackendPorts = append(serviceBackendPorts, path.Backend.Service.Port)
-				}
-			}
-		}
-	}
-
-	return serviceBackendPortsToNetworkPolicyPorts(service, serviceBackendPorts), nil
 }
 
 func serviceBackendPortsToNetworkPolicyPorts(service *corev1.Service, serviceBackendPorts []networkingv1.ServiceBackendPort) (networkPolicyPorts []networkingv1.NetworkPolicyPort) {
@@ -693,20 +654,6 @@ func egressPolicyObjectMetaFor(policyID, serviceNamespace, namespaceName string)
 	}
 
 	return metav1.ObjectMeta{Name: name, Namespace: namespaceName}
-}
-
-func ingressPolicyObjectMetaWhenExposedViaIngressFor(policyID, serviceNamespace, _ string) metav1.ObjectMeta {
-	name := "ingress-to-" + policyID + "-from-ingress-controller"
-	return metav1.ObjectMeta{Name: name, Namespace: serviceNamespace}
-}
-
-func egressPolicyObjectMetaWhenExposedViaIngressFor(policyID, serviceNamespace, ingressControllerNamespace string) metav1.ObjectMeta {
-	name := "egress-to-" + policyID
-	if serviceNamespace != ingressControllerNamespace {
-		name = "egress-to-" + serviceNamespace + "-" + policyID
-	}
-
-	return metav1.ObjectMeta{Name: name + "-from-ingress-controller", Namespace: ingressControllerNamespace}
 }
 
 func ingressPolicyObjectMetaWhenExposedViaVirtualServiceFor(policyID, serviceNamespace, backendServiceNamespace string) metav1.ObjectMeta {
