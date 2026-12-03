@@ -18,22 +18,8 @@ import (
 	"github.com/gardener/gardener/pkg/api/core/v1beta1/helper"
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
-	kubernetesutils "github.com/gardener/gardener/pkg/utils/kubernetes"
 	"github.com/gardener/gardener/pkg/utils/retry"
 )
-
-// WaitUntilNginxIngressServiceIsReady waits until the external load balancer of the nginx ingress controller has been created.
-func (b *Botanist) WaitUntilNginxIngressServiceIsReady(ctx context.Context) error {
-	const timeout = 10 * time.Minute
-
-	loadBalancerIngress, err := kubernetesutils.WaitUntilLoadBalancerIsReady(ctx, b.Logger, b.ShootClientSet.Client(), metav1.NamespaceSystem, "addons-nginx-ingress-controller", timeout)
-	if err != nil {
-		return err
-	}
-
-	b.SetNginxIngressAddress(loadBalancerIngress)
-	return nil
-}
 
 // WaitUntilTunnelConnectionExists waits until a port forward connection to the tunnel pod (vpn-shoot) in the kube-system
 // namespace of the Shoot cluster can be established.

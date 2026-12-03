@@ -542,7 +542,6 @@ func (s *Shoot) GetExtensionComponentsForParallelMigration() []component.DeployM
 // should be migrated by the shoot controller.
 func (s *Shoot) GetDNSRecordComponentsForMigration() []component.DeployMigrateWaiter {
 	return []component.DeployMigrateWaiter{
-		s.Components.Extensions.IngressDNSRecord,
 		s.Components.Extensions.ExternalDNSRecord,
 		s.Components.Extensions.PriorExternalDNSRecord,
 		s.Components.Extensions.InternalDNSRecord,
