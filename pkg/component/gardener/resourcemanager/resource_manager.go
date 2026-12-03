@@ -254,9 +254,6 @@ type Values struct {
 	// NetworkPolicyAdditionalNamespaceSelectors is the list of additional namespace selectors to consider for the
 	// NetworkPolicy controller.
 	NetworkPolicyAdditionalNamespaceSelectors []metav1.LabelSelector
-	// NetworkPolicyControllerIngressControllerSelector is the peer information of the ingress controller for the
-	// network policy controller.
-	NetworkPolicyControllerIngressControllerSelector *resourcemanagerconfigv1alpha1.IngressControllerSelector
 	// Image is the container image.
 	Image string
 	// LogLevel is the level/severity for the logs. Must be one of [info,debug,error].
@@ -633,7 +630,6 @@ func (r *resourceManager) ensureConfigMap(ctx context.Context, config *resourcem
 				{MatchExpressions: []metav1.LabelSelectorRequirement{{Key: v1beta1constants.LabelExposureClassHandlerName, Operator: metav1.LabelSelectorOpExists}}},
 				{MatchLabels: map[string]string{corev1.LabelMetadataName: v1beta1constants.GardenNamespace}},
 			}, r.values.NetworkPolicyAdditionalNamespaceSelectors...),
-			IngressControllerSelector: r.values.NetworkPolicyControllerIngressControllerSelector,
 		}
 	}
 
