@@ -41,7 +41,7 @@ func (b *GardenadmBotanist) WriteBootstrapToken(ctx context.Context) error {
 	bootstrapTokenSecret, err := bootstraptoken.ComputeBootstrapToken(
 		ctx,
 		b.SeedClientSet.Client(),
-		bootstraptoken.TokenID(metav1.ObjectMeta{Name: b.Shoot.GetInfo().Name, Namespace: b.Shoot.GetInfo().Namespace}),
+		b.bootstrapTokenID(),
 		b.HostName,
 		10*time.Minute,
 	)
@@ -52,6 +52,12 @@ func (b *GardenadmBotanist) WriteBootstrapToken(ctx context.Context) error {
 	bootstrapToken := string(bootstrapTokenSecret.Data[bootstraptokenapi.BootstrapTokenIDKey]) +
 		"." + string(bootstrapTokenSecret.Data[bootstraptokenapi.BootstrapTokenSecretKey])
 	return b.FS.WriteFile(nodeagentconfigv1alpha1.BootstrapTokenFilePath, []byte(bootstrapToken), kubeletTokenFilePermission)
+}
+
+// bootstrapTokenID returns the id of the bootstrap token written by WriteBootstrapToken. It is derived from the shoot
+// identity, hence it is the same for all control plane machines of the shoot.
+func (b *GardenadmBotanist) bootstrapTokenID() string {
+	return bootstraptoken.TokenID(metav1.ObjectMeta{Name: b.Shoot.GetInfo().Name, Namespace: b.Shoot.GetInfo().Namespace})
 }
 
 // EmptyTemporaryClusterAdminBinding returns the temporary cluster-admin ClusterRoleBinding created during

@@ -21,6 +21,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	bootstraptokenutil "k8s.io/cluster-bootstrap/token/util"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -256,6 +257,21 @@ func (b *GardenadmBotanist) DeleteNodeAgentRestrictionWebhook(ctx context.Contex
 	}
 
 	return nil
+}
+
+// DeleteStaleBootstrapTokenSecret deletes the bootstrap token Secret for gardener-node-agent and kubelet restored from
+// the ETCD snapshot. Its id is derived from the shoot identity, but its description is the hostname of the machine that
+// created it. When restoring onto a machine with a different hostname, WriteBootstrapToken would refuse to reuse the
+// restored Secret since it belongs to a different identity. As any restored token predates the restore, it is deleted
+// so that ActivateGardenerNodeAgent creates a fresh one.
+func (b *GardenadmBotanist) DeleteStaleBootstrapTokenSecret(ctx context.Context, realClient client.Client) error {
+	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
+		Name:      bootstraptokenutil.BootstrapTokenSecretName(b.bootstrapTokenID()),
+		Namespace: metav1.NamespaceSystem,
+	}}
+	b.Logger.Info("Deleting stale bootstrap token Secret", "secret", client.ObjectKeyFromObject(secret))
+
+	return kubernetesutils.DeleteObject(ctx, realClient, secret)
 }
 
 // DeleteNodeAgentCertificateSigningRequests deletes the gardener-node-agent client CSRs restored from the etcd

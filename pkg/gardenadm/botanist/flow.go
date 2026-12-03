@@ -87,6 +87,12 @@ func (b *GardenadmBotanist) CleanUpStaleRestoredResourcesTaskGroup(clientSet *ku
 		},
 	})
 	_ = g.Add(flow.Task{
+		Name: "Deleting stale gardener-node-agent bootstrap token Secret",
+		Fn: func(ctx context.Context) error {
+			return b.DeleteStaleBootstrapTokenSecret(ctx, (*clientSet).Client())
+		},
+	})
+	_ = g.Add(flow.Task{
 		Name: "Deleting stale gardener-node-agent CertificateSigningRequests",
 		Fn: func(ctx context.Context) error {
 			return b.DeleteNodeAgentCertificateSigningRequests(ctx, (*clientSet).Client())
