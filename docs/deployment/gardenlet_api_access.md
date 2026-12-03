@@ -167,7 +167,7 @@ Gardenlets/extensions are restricted to only create new resources which are some
 The `SeedAuthorizer` grants a `gardenlet` access to every resource that is reachable from its `Seed` via the resource dependency graph — including all `Secret`s, `ConfigMap`s, and `WorkloadIdentities` referenced in the `Seed`'s spec.
 Because the `Seed` spec is operator-controlled, a `gardenlet` with write access to its own `Seed` object could in principle extend the set of resources it may access.
 
-The `AllowlistSeedReferences` feature gate (alpha, disabled by default) mitigates this by requiring every referenced resource to carry an explicit allowlist annotation before the `Seed` referencing it is accepted.
+The `AllowlistSeedReferences` feature gate (beta, enabled by default) mitigates this by requiring every referenced resource to carry an explicit allowlist annotation before the `Seed` referencing it is accepted.
 
 ### How It Works
 
