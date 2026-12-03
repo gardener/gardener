@@ -46,6 +46,7 @@ var _ = Describe("VPN LiveMigration", func() {
 			controlPlaneNS        = "shoot--foo--bar"
 			istioNS               = "istio-ingress"
 			internalDomainS       = "foo.bar.internal.example.com"
+			externalDomainS       = "bar.foo.example.com"
 			shootNameS            = "bar"
 			ttlS            int64 = 300
 		)
@@ -134,14 +135,30 @@ var _ = Describe("VPN LiveMigration", func() {
 				}))
 			})
 
-			It("should build a component with no DNS provider when garden has no internal domain", func() {
+			It("should fall back to the external domain when internal DNS is unavailable", func() {
 				b.Garden.InternalDomain = nil
+				b.Shoot.ExternalClusterDomain = new(externalDomainS)
+				b.Shoot.ExternalDomain = &gardenerutils.Domain{
+					Provider: "external-provider",
+					Zone:     "external-zone",
+					Credentials: &corev1.Secret{
+						Data: map[string][]byte{"key": []byte("val")},
+					},
+				}
+				shoot := b.Shoot.GetInfo().DeepCopy()
+				shoot.Spec.DNS = &gardencorev1beta1.DNS{Domain: new("example.com")}
+				b.Shoot.SetInfo(shoot)
 
-				r := b.DefaultLiveMigrationVPNDNSRecord()
+				vals := b.DefaultLiveMigrationVPNDNSRecord().GetValues()
+				Expect(vals.Type).To(Equal("external-provider"))
+				Expect(vals.Zone).To(Equal(new("external-zone")))
+				Expect(vals.DNSName).To(Equal("vpn-temp." + externalDomainS))
+			})
 
-				vals := r.GetValues()
-				Expect(vals.Type).To(BeEmpty())
-				Expect(vals.DNSName).To(BeEmpty())
+			It("should return nil when shoot is workerless", func() {
+				b.Shoot.IsWorkerless = true
+
+				Expect(b.DefaultLiveMigrationVPNDNSRecord()).To(BeNil())
 			})
 		})
 
@@ -206,6 +223,27 @@ var _ = Describe("VPN LiveMigration", func() {
 				component, err := b.DefaultTemporaryVPNShoot()
 				Expect(err).NotTo(HaveOccurred())
 				Expect(component).NotTo(BeNil())
+			})
+
+			It("should fall back to the external domain endpoint when internal DNS is unavailable", func() {
+				b.Garden.InternalDomain = nil
+				b.Shoot.ExternalClusterDomain = new(externalDomainS)
+				b.Shoot.ExternalDomain = &gardenerutils.Domain{Provider: "external-provider"}
+				shoot := b.Shoot.GetInfo().DeepCopy()
+				shoot.Spec.DNS = &gardencorev1beta1.DNS{Domain: new("example.com")}
+				b.Shoot.SetInfo(shoot)
+
+				component, err := b.DefaultTemporaryVPNShoot()
+				Expect(err).NotTo(HaveOccurred())
+				Expect(component).NotTo(BeNil())
+			})
+
+			It("should return nil when shoot is workerless", func() {
+				b.Shoot.IsWorkerless = true
+
+				component, err := b.DefaultTemporaryVPNShoot()
+				Expect(err).NotTo(HaveOccurred())
+				Expect(component).To(BeNil())
 			})
 		})
 
