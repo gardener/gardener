@@ -89,8 +89,6 @@ spec:
             type: local
             domain: external.local.gardener.cloud
         ingress:
-          controller:
-            kind: nginx
           domain: ingress.local.seed.local.gardener.cloud
         networks:
           nodes: 172.18.0.0/24

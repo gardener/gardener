@@ -262,7 +262,6 @@ The following restrictions apply:
 - The domain cannot be removed.
 - The domain cannot be changed while a CA rotation is already in progress.
 - The domain of self-hosted `Shoot`s cannot be changed yet.
-- The domain cannot be changed while the deprecated nginx-ingress addon is enabled.
 
 ### Observability Password(s) For Plutono and Prometheus
 

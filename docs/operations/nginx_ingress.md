@@ -1,108 +1,25 @@
 ---
-title: Nginx Ingress Retirement and Migration Guide
-description: Guide for landscape operators and shoot cluster owners on how to deal with the nginx-ingress retirement
+title: Nginx Ingress Migration Guide
+description: Guide for shoot cluster owners on how to migrate workloads away from the retired nginx-ingress addon
 ---
 
-# Nginx Ingress Retirement and Migration Guide
+# Nginx Ingress Migration Guide
 
-Gardener has used nginx-ingress as the ingress controller for a long time successfully.
-However, after [its retirement](https://kubernetes.io/blog/2025/11/11/ingress-nginx-retirement/), it is a good idea to switch to an alternative solution.
-The Kubernetes project announced that best-effort maintenance continues until March 2026, after which no further releases, bugfixes, or security vulnerability updates will be provided.
+Gardener used nginx-ingress as the ingress controller for a long time.
+After [its retirement](https://kubernetes.io/blog/2025/11/11/ingress-nginx-retirement/), Gardener migrated to [Istio](https://istio.io) for seed/garden ingress (see [#13448](https://github.com/gardener/gardener/issues/13448) for details).
 
-Gardener itself moved to [Istio](https://istio.io) for this purpose (see [#13448](https://github.com/gardener/gardener/issues/13448) for details).
-As nginx-ingress was available for a long period of time, other components deployed in Gardener clusters, such as extensions, might rely on an ingress controller.
-This is why Gardener still deploys nginx-ingress by default, but it can be disabled if not needed.
+Starting with `v1.157`, **nginx-ingress has been fully removed** from Gardener.
+The `DisableNginxIngress*` feature gates (which were graduated to GA in `v1.155`) have been removed along with all nginx-ingress components.
+The `spec.ingress.controller` field in the `Seed` API and `spec.runtimeCluster.ingress.controller` in the `Garden` API are deprecated and have no effect.
 
-This document describes the different options to disable nginx-ingress and how to migrate workloads.
-
-## Landscape Operator Guide
-
-This section is intended for landscape operators who manage Gardener installations and want to disable nginx-ingress across their infrastructure for security or compliance reasons.
-
-### Feature Gates
-
-The three feature gates to control the nginx-ingress deployment across the different cluster types have been graduated to GA and are enabled per default starting with `v1.155.0`. There is no action required for landscape operators to disable nginx-ingress because it is always disabled starting with `v1.155.0`.
-
-### How to Check if Nginx Ingress Can Be Disabled
-
-Before disabling nginx-ingress, verify that no components in your landscape depend on it.
-The following checklist helps identify remaining dependencies.
-
-#### Garden Runtime Cluster
-
-1. **List all `Ingress` resources** in the Garden runtime cluster and check if any still rely on nginx-ingress, e.g. by checking the `ingressClassName`:
-
-   ```bash
-   kubectl get ingress --all-namespaces -o wide
-   kubectl get ingress --all-namespaces -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}: {.spec.ingressClassName}{"\n"}{end}'
-   ```
-
-   Ingresses using `nginx-ingress-gardener` (the Garden/Seed ingress class) depend on nginx-ingress.
-
-2. **Check installed extensions** in the Garden cluster for any that create `Ingress` resources. Known extensions that may use `Ingress` resources include:
-   - [gardener-extension-shoot-falco](https://github.com/gardener/gardener-extension-shoot-falco)
-   - [oidc-apps-controller](https://github.com/gardener/oidc-apps-controller)
-
-   Contact the extension owners or check their documentation if they have migrated away from nginx-ingress.
-
-3. **Check for annotations** referencing the nginx ingress class:
-
-   ```bash
-   kubectl get ingress --all-namespaces -o json | jq '.items[] | select(.metadata.annotations["kubernetes.io/ingress.class"] == "nginx-ingress-gardener") | "\(.metadata.namespace)/\(.metadata.name)"'
-   ```
-
-4. After confirming no active Ingresses use `nginx-ingress-gardener`, enable `DisableNginxIngressInGarden` for the gardener-operator with `v1.154` and earlier or just update to `v1.155.0` or newer.
-
-#### Seed Clusters
-
-The same checks apply to each Seed cluster. The nginx ingress class for Seeds is `nginx-ingress-gardener`.
-
-1. **List all `Ingress` resources** across relevant namespaces in the Seed:
-
-   ```bash
-   kubectl get ingress --all-namespaces -o wide
-   kubectl get ingress --all-namespaces -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}: {.spec.ingressClassName}{"\n"}{end}'
-   ```
-
-2. After confirming no active Ingresses use `nginx-ingress-gardener`, enable `DisableNginxIngressInSeed` for the gardenlet on that Seed with `v1.154` and earlier or just update to `v1.155.0` or newer.
-
-#### Shoot Clusters (Addon)
-
-1. **List all Shoot clusters** with the nginx-ingress addon still enabled:
-
-   ```bash
-   kubectl get shoots --all-namespaces -o json | \
-     jq -r '.items[] | select(.spec.addons.nginxIngress.enabled == true) | "\(.metadata.namespace)/\(.metadata.name)"'
-   ```
-
-2. **Communicate with shoot owners** that they need to migrate their ingress workloads before you enforce the disablement. See the [Shoot Cluster Owner Guide](#shoot-cluster-owner-guide) for migration instructions.
-
-3. **Set the feature gate in `gardener-apiserver`** first. This prevents new shoots from re-enabling the addon and blocks enabling it on existing shoots.
-
-4. **Set the feature gate in `gardener-controller-manager`** at a potentially later point in time for triggering the removal of nginx-ingress from all shoot clusters. This will disable the addon during the next maintenance window for all shoots that still have it enabled. The change appears in `.status.lastMaintenance` of each affected shoot.
-
-### Recommended Migration Order
-
-To minimize risk, follow this order when disabling nginx-ingress across a landscape:
-
-1. **Identify dependencies**: Run the checks above for all cluster types.
-2. **Migrate extensions**: Ensure all extensions that create `Ingress` resources have been updated to use an alternative (e.g., Istio `VirtualService`, Traefik `IngressRoute`, or Gateway API resources).
-3. **Communicate with shoot owners**: Give shoot owners time to migrate their workloads (see [Shoot Cluster Owner Guide](#shoot-cluster-owner-guide)).
-4. **Disable in Garden runtime**: Enable `DisableNginxIngressInGarden` for `gardener-operator` after verifying no Garden-level `Ingress` resources remain.
-5. **Disable in Seeds**: Enable `DisableNginxIngressInSeed` for the gardenlet after verifying no Seed-level `Ingress` resources remain.
-6. **Disable in Shoots for new cluster**: Enable `DisableNginxIngressInShoot` for `gardener-apiserver`. 
-7. **Disable in Shoots for all clusters**: Enable `DisableNginxIngressInShoot` for `gardener-controller-manager`.
-   - Wait for all shoots to go through maintenance.
-   - Verify no shoots have the addon enabled anymore.
-
----
+This document is preserved as a migration reference for shoot cluster owners who previously used the nginx-ingress Shoot addon and need to migrate their workloads to an alternative ingress controller.
 
 ## Shoot Cluster Owner Guide
 
-This section is intended for users who own Shoot clusters with the nginx-ingress addon enabled and need to migrate their workloads.
+This section is intended for users who owned Shoot clusters with the nginx-ingress addon enabled and need to migrate their workloads.
 
 > [!NOTE]
-> The nginx-ingress addon can only be enabled on Shoot clusters with `spec.purpose: evaluation`. It is deprecated and will be forbidden starting with Kubernetes version 1.35.
+> The nginx-ingress Shoot addon has been fully retired. It can no longer be enabled. If your shoot previously had the addon enabled, Gardener has already removed it during maintenance. Your `Ingress` resources remain in the cluster but are no longer served.
 
 ### Understanding Your Current Setup
 
@@ -357,17 +274,15 @@ For complex nginx configurations without direct Traefik equivalents, consider mi
 
 **Q: What happens to my `Ingress` resources if the landscape operator forcibly disables the addon?**
 
-When `DisableNginxIngressInShoot` is set for `gardener-controller-manager`, the addon is disabled during your next maintenance window. The nginx-ingress controller is then removed by the gardenlet. Your `Ingress` resources remain in the cluster, but they will no longer be served. Applications using those `Ingress` resources will become unreachable.
-
-Make sure to migrate before your landscape operator enforces the disable, or contact your landscape operator to request more time.
+The nginx-ingress addon has been fully removed in `v1.157`. All shoots have had the addon removed during maintenance. Your `Ingress` resources remain in the cluster, but they are no longer served. Migrate to the `shoot-traefik` extension or another ingress controller.
 
 **Q: Can I use the nginx-ingress addon on production or development purpose shoots?**
 
-No. The nginx-ingress addon (and all Shoot addons) can only be enabled on shoots with `spec.purpose: evaluation`. For production workloads, i.e, clusters with `spec.purpose: production`, use the `shoot-traefik` extension or deploy your own ingress controller.
+No. The nginx-ingress addon has been fully retired and can no longer be enabled on any Shoot regardless of purpose. Use the `shoot-traefik` extension or deploy your own ingress controller.
 
 **Q: My Kubernetes version is 1.35 or newer. Can I still use nginx-ingress?**
 
-No. The Shoot addons field (which includes nginx-ingress) is forbidden for Kubernetes >= 1.35. You must use the `shoot-traefik` extension or another ingress solution.
+No. The nginx-ingress Shoot addon has been fully removed in `v1.157` and cannot be used on any Kubernetes version.
 
 **Q: What if the shoot-traefik extension is not available on my landscape?**
 

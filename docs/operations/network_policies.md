@@ -177,7 +177,6 @@ gardener.cloud--allow-from-seed                         networking.gardener.clou
 gardener.cloud--allow-from-control-plane-components     networking.gardener.cloud/from-control-plane=allowed
 gardener.cloud--allow-to-dns                            networking.gardener.cloud/to-dns=allowed
 gardener.cloud--allow-to-apiserver                      networking.gardener.cloud/to-apiserver=allowed
-gardener.cloud--allow-to-from-nginx                     app=nginx-ingress
 gardener.cloud--allow-to-kubelet                        networking.gardener.cloud/to-kubelet=allowed
 gardener.cloud--allow-to-public-networks                networking.gardener.cloud/to-public-networks=allowed
 gardener.cloud--allow-vpn                               app=vpn-shoot
