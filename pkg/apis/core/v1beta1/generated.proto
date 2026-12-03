@@ -3779,6 +3779,10 @@ message ShootAdvertisedAddress {
   // Application is the name of the application this address belongs to. Used by UI clients.
   // +optional
   optional string application = 3;
+
+  // Priority is used to order addresses within an application group. Higher values take precedence.
+  // +optional
+  optional int32 priority = 4;
 }
 
 // ShootCredentials contains information about the shoot credentials.

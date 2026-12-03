@@ -12888,6 +12888,18 @@ string
 <p>Application is the name of the application this address belongs to. Used by UI clients.</p>
 </td>
 </tr>
+<tr>
+<td>
+<code>priority</code></br>
+<em>
+integer
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>Priority is used to order addresses within an application group. Higher values take precedence.</p>
+</td>
+</tr>
 
 </tbody>
 </table>
