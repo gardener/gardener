@@ -127,8 +127,11 @@ type Ingress struct {
 	// +optional
 	Domains []DNSDomain `json:"domains,omitempty"`
 	// Controller configures a Gardener managed Ingress Controller listening on the ingressDomain.
-	// +required
-	Controller gardencorev1beta1.IngressController `json:"controller"`
+	//
+	// Deprecated: This field has no effect as the nginx ingress controller has been retired.
+	// TODO(scheererj): Remove in v1.160.
+	// +optional
+	Controller gardencorev1beta1.IngressController `json:"controller,omitempty"`
 }
 
 // DNSDomain defines a DNS domain with optional provider.

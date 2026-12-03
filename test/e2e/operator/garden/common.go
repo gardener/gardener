@@ -67,9 +67,6 @@ func defaultGarden(specifyBackupBucket bool) *operatorv1alpha1.Garden {
 						Name:     "ingress.runtime-garden.local.gardener.cloud",
 						Provider: new("primary"),
 					}},
-					Controller: gardencorev1beta1.IngressController{
-						Kind: "nginx",
-					},
 				},
 				Provider: operatorv1alpha1.Provider{
 					Region: new("local"),

@@ -234,17 +234,21 @@ type Ingress struct {
 	// +kubebuilder:validation:Pattern="^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
 	// +required
 	Domain string `json:"domain" protobuf:"bytes,1,name=domain"`
-	// Controller configures a Gardener managed Ingress Controller listening on the ingressDomain
-	// +required
-	Controller IngressController `json:"controller" protobuf:"bytes,2,name=controller"`
+	// Controller configures a Gardener managed Ingress Controller listening on the ingressDomain.
+	//
+	// Deprecated: This field has no effect as the nginx ingress controller has been retired.
+	// TODO(scheererj): Remove in v1.160.
+	// +optional
+	Controller IngressController `json:"controller,omitempty" protobuf:"bytes,2,name=controller"`
 }
 
-// IngressController enables a Gardener managed Ingress Controller listening on the ingressDomain
+// IngressController enables a Gardener managed Ingress Controller listening on the ingressDomain.
+//
+// Deprecated: IngressController is no longer used. It will be removed in v1.160.
 type IngressController struct {
-	// Kind defines which kind of IngressController to use. At the moment only `nginx` is supported
-	// +kubebuilder:validation:Enum="nginx"
-	// +required
-	Kind string `json:"kind" protobuf:"bytes,1,opt,name=kind"`
+	// Kind defines which kind of IngressController to use, for example `nginx`
+	// +optional
+	Kind string `json:"kind,omitempty" protobuf:"bytes,1,opt,name=kind"`
 	// ProviderConfig specifies infrastructure specific configuration for the ingressController
 	// +optional
 	ProviderConfig *runtime.RawExtension `json:"providerConfig,omitempty" protobuf:"bytes,2,opt,name=providerConfig"`

@@ -64,9 +64,6 @@ var _ = Describe("Gardenlet Validation Tests", func() {
 				},
 				Ingress: &core.Ingress{
 					Domain: "ingress.test.example.com",
-					Controller: core.IngressController{
-						Kind: "nginx",
-					},
 				},
 				Networks: core.SeedNetworks{
 					Nodes:    new("10.250.0.0/16"),

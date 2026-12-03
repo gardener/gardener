@@ -185,11 +185,7 @@ func buildManagedSeed(shoot *gardencorev1beta1.Shoot) *seedmanagementv1alpha1.Ma
 							Visible: false,
 						},
 					},
-					Ingress: &gardencorev1beta1.Ingress{
-						Controller: gardencorev1beta1.IngressController{
-							Kind: "nginx",
-						},
-					},
+					Ingress: &gardencorev1beta1.Ingress{},
 					DNS: gardencorev1beta1.SeedDNS{
 						Internal: &gardencorev1beta1.SeedDNSProviderConfig{
 							Type:   "local",
