@@ -1083,9 +1083,6 @@ var _ = Describe("ControllerInstallation controller tests", func() {
 							},
 							Ingress: operatorv1alpha1.Ingress{
 								Domains: []operatorv1alpha1.DNSDomain{{Name: "ingress.dev.seed.example.com"}},
-								Controller: gardencorev1beta1.IngressController{
-									Kind: "nginx",
-								},
 							},
 						},
 						VirtualCluster: operatorv1alpha1.VirtualCluster{

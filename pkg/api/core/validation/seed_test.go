@@ -68,9 +68,6 @@ var _ = Describe("Seed Validation Tests", func() {
 				},
 				Ingress: &core.Ingress{
 					Domain: "some-domain.example.com",
-					Controller: core.IngressController{
-						Kind: "nginx",
-					},
 				},
 				Taints: []core.SeedTaint{
 					{Key: "foo"},
@@ -1736,9 +1733,6 @@ var _ = Describe("Seed Validation Tests", func() {
 			BeforeEach(func() {
 				seed.Spec.Ingress = &core.Ingress{
 					Domain: "foo.bar.com",
-					Controller: core.IngressController{
-						Kind: "nginx",
-					},
 				}
 				seed.Spec.DNS.Provider = &core.SeedDNSProvider{
 					Type: "some-type",
@@ -1782,15 +1776,6 @@ var _ = Describe("Seed Validation Tests", func() {
 				Expect(ValidateSeed(seed)).To(ConsistOfFields(Fields{
 					"Type":  Equal(field.ErrorTypeRequired),
 					"Field": Equal("spec.dns.provider"),
-				}))
-			})
-
-			It("should fail if kind is different to nginx", func() {
-				seed.Spec.Ingress.Controller.Kind = "new-kind"
-
-				Expect(ValidateSeed(seed)).To(ConsistOfFields(Fields{
-					"Type":  Equal(field.ErrorTypeNotSupported),
-					"Field": Equal("spec.ingress.controller.kind"),
 				}))
 			})
 

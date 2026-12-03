@@ -230,9 +230,6 @@ var _ = Describe("Seed controller tests", func() {
 				},
 				Ingress: &gardencorev1beta1.Ingress{
 					Domain: "someingress.example.com",
-					Controller: gardencorev1beta1.IngressController{
-						Kind: "nginx",
-					},
 				},
 				DNS: gardencorev1beta1.SeedDNS{
 					Provider: &gardencorev1beta1.SeedDNSProvider{
@@ -885,9 +882,6 @@ var _ = Describe("Seed controller tests", func() {
 								},
 								Ingress: operatorv1alpha1.Ingress{
 									Domains: []operatorv1alpha1.DNSDomain{{Name: "ingress.dev.seed.example.com"}},
-									Controller: gardencorev1beta1.IngressController{
-										Kind: "nginx",
-									},
 								},
 							},
 							VirtualCluster: operatorv1alpha1.VirtualCluster{

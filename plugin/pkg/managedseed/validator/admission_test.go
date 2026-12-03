@@ -194,9 +194,6 @@ var _ = Describe("ManagedSeed", func() {
 					},
 					Ingress: &core.Ingress{
 						Domain: "ingress." + domain,
-						Controller: core.IngressController{
-							Kind: "nginx",
-						},
 					},
 				},
 			}
@@ -819,9 +816,6 @@ var _ = Describe("ManagedSeed", func() {
 				seedSpec := gardencorev1beta1.SeedSpec{
 					Ingress: &gardencorev1beta1.Ingress{
 						Domain: "bar.example.com",
-						Controller: gardencorev1beta1.IngressController{
-							Kind: "nginx",
-						},
 					},
 					Networks: gardencorev1beta1.SeedNetworks{
 						Nodes:    new("10.251.0.0/16"),
