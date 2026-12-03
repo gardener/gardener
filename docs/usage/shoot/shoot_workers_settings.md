@@ -13,6 +13,9 @@ Users can configure settings affecting all worker nodes via `.spec.provider.work
 
 `sshAccess.enabled` is defaulted by the [`ShootMutator`](../../concepts/apiserver-admission-plugins.md#shootmutator) admission plugin when it is not set, depending on the Kubernetes version of the `Shoot`: for Kubernetes version `< 1.38` it defaults to `true`, while for Kubernetes version `>= 1.38` it defaults to `false` (SSH access to the worker nodes is disabled by default). Self-hosted `Shoot`s with managed infrastructure are an exception: `sshAccess.enabled` always defaults to `true` for them because `gardenadm bootstrap` requires SSH access to the control plane machines. Existing `Shoot`s keep their current value when they are upgraded to Kubernetes `1.38`. However, if `sshAccess` is omitted in a full update of the `Shoot` (e.g., `kubectl replace`), it is defaulted again based on the current Kubernetes version. Regardless of the Kubernetes version, you can always opt in or out explicitly by setting `sshAccess.enabled`.
 
+> [!TIP]
+> If you do not need SSH access to the worker nodes, it is recommended to explicitly set `sshAccess.enabled` to `false`, regardless of the Kubernetes version of the `Shoot`, as this is the more secure option.
+
 ### Example Usage in a `Shoot`
 
 ```yaml
