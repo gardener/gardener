@@ -760,11 +760,6 @@ func (in NetworkingStatus) OpenAPIModelName() string {
 }
 
 // OpenAPIModelName returns the OpenAPI model name for this type.
-func (in NginxIngress) OpenAPIModelName() string {
-	return "com.github.gardener.gardener.pkg.apis.core.v1beta1.NginxIngress"
-}
-
-// OpenAPIModelName returns the OpenAPI model name for this type.
 func (in NodeLocalDNS) OpenAPIModelName() string {
 	return "com.github.gardener.gardener.pkg.apis.core.v1beta1.NodeLocalDNS"
 }

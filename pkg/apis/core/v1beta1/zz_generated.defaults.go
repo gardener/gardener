@@ -145,11 +145,6 @@ func SetObjectDefaults_SeedList(in *SeedList) {
 
 func SetObjectDefaults_Shoot(in *Shoot) {
 	SetDefaults_Shoot(in)
-	if in.Spec.Addons != nil {
-		if in.Spec.Addons.NginxIngress != nil {
-			SetDefaults_NginxIngress(in.Spec.Addons.NginxIngress)
-		}
-	}
 	if in.Spec.Kubernetes.ClusterAutoscaler != nil {
 		SetDefaults_ClusterAutoscaler(in.Spec.Kubernetes.ClusterAutoscaler)
 	}

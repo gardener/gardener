@@ -193,7 +193,6 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		v1beta1.NamespacedCloudProfileStatus{}.OpenAPIModelName():                 schema_pkg_apis_core_v1beta1_NamespacedCloudProfileStatus(ref),
 		v1beta1.Networking{}.OpenAPIModelName():                                   schema_pkg_apis_core_v1beta1_Networking(ref),
 		v1beta1.NetworkingStatus{}.OpenAPIModelName():                             schema_pkg_apis_core_v1beta1_NetworkingStatus(ref),
-		v1beta1.NginxIngress{}.OpenAPIModelName():                                 schema_pkg_apis_core_v1beta1_NginxIngress(ref),
 		v1beta1.NodeLocalDNS{}.OpenAPIModelName():                                 schema_pkg_apis_core_v1beta1_NodeLocalDNS(ref),
 		v1beta1.OCIRepository{}.OpenAPIModelName():                                schema_pkg_apis_core_v1beta1_OCIRepository(ref),
 		v1beta1.ObservabilityRotation{}.OpenAPIModelName():                        schema_pkg_apis_core_v1beta1_ObservabilityRotation(ref),
@@ -1302,17 +1301,11 @@ func schema_pkg_apis_core_v1beta1_Addons(ref common.ReferenceCallback) common.Op
 							Ref:         ref(v1beta1.KubernetesDashboard{}.OpenAPIModelName()),
 						},
 					},
-					"nginxIngress": {
-						SchemaProps: spec.SchemaProps{
-							Description: "NginxIngress holds configuration settings for the nginx-ingress addon.",
-							Ref:         ref(v1beta1.NginxIngress{}.OpenAPIModelName()),
-						},
-					},
 				},
 			},
 		},
 		Dependencies: []string{
-			v1beta1.KubernetesDashboard{}.OpenAPIModelName(), v1beta1.NginxIngress{}.OpenAPIModelName()},
+			v1beta1.KubernetesDashboard{}.OpenAPIModelName()},
 	}
 }
 
@@ -5333,13 +5326,13 @@ func schema_pkg_apis_core_v1beta1_Ingress(ref common.ReferenceCallback) common.O
 					},
 					"controller": {
 						SchemaProps: spec.SchemaProps{
-							Description: "Controller configures a Gardener managed Ingress Controller listening on the ingressDomain",
+							Description: "Controller configures a Gardener managed Ingress Controller listening on the ingressDomain.\n\nDeprecated: This field has no effect as the nginx ingress controller has been retired.",
 							Default:     map[string]interface{}{},
 							Ref:         ref(v1beta1.IngressController{}.OpenAPIModelName()),
 						},
 					},
 				},
-				Required: []string{"domain", "controller"},
+				Required: []string{"domain"},
 			},
 		},
 		Dependencies: []string{
@@ -5351,13 +5344,12 @@ func schema_pkg_apis_core_v1beta1_IngressController(ref common.ReferenceCallback
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
 			SchemaProps: spec.SchemaProps{
-				Description: "IngressController enables a Gardener managed Ingress Controller listening on the ingressDomain",
+				Description: "IngressController enables a Gardener managed Ingress Controller listening on the ingressDomain.\n\nDeprecated: IngressController is no longer used. It will be removed in v1.160.",
 				Type:        []string{"object"},
 				Properties: map[string]spec.Schema{
 					"kind": {
 						SchemaProps: spec.SchemaProps{
-							Description: "Kind defines which kind of IngressController to use. At the moment only `nginx` is supported",
-							Default:     "",
+							Description: "Kind defines which kind of IngressController to use, for example `nginx`",
 							Type:        []string{"string"},
 							Format:      "",
 						},
@@ -5369,7 +5361,6 @@ func schema_pkg_apis_core_v1beta1_IngressController(ref common.ReferenceCallback
 						},
 					},
 				},
-				Required: []string{"kind"},
 			},
 		},
 		Dependencies: []string{
@@ -7757,65 +7748,6 @@ func schema_pkg_apis_core_v1beta1_NetworkingStatus(ref common.ReferenceCallback)
 						},
 					},
 				},
-			},
-		},
-	}
-}
-
-func schema_pkg_apis_core_v1beta1_NginxIngress(ref common.ReferenceCallback) common.OpenAPIDefinition {
-	return common.OpenAPIDefinition{
-		Schema: spec.Schema{
-			SchemaProps: spec.SchemaProps{
-				Description: "NginxIngress describes configuration values for the nginx-ingress addon.",
-				Type:        []string{"object"},
-				Properties: map[string]spec.Schema{
-					"enabled": {
-						SchemaProps: spec.SchemaProps{
-							Description: "Enabled indicates whether the addon is enabled or not.",
-							Default:     false,
-							Type:        []string{"boolean"},
-							Format:      "",
-						},
-					},
-					"loadBalancerSourceRanges": {
-						SchemaProps: spec.SchemaProps{
-							Description: "LoadBalancerSourceRanges is list of allowed IP sources for NginxIngress",
-							Type:        []string{"array"},
-							Items: &spec.SchemaOrArray{
-								Schema: &spec.Schema{
-									SchemaProps: spec.SchemaProps{
-										Type:   []string{"string"},
-										Format: "",
-									},
-								},
-							},
-						},
-					},
-					"config": {
-						SchemaProps: spec.SchemaProps{
-							Description: "Config contains custom configuration for the nginx-ingress-controller configuration. See https://github.com/kubernetes/ingress-nginx/blob/master/docs/user-guide/nginx-configuration/configmap.md#configuration-options",
-							Type:        []string{"object"},
-							AdditionalProperties: &spec.SchemaOrBool{
-								Allows: true,
-								Schema: &spec.Schema{
-									SchemaProps: spec.SchemaProps{
-										Type:   []string{"string"},
-										Format: "",
-									},
-								},
-							},
-						},
-					},
-					"externalTrafficPolicy": {
-						SchemaProps: spec.SchemaProps{
-							Description: "ExternalTrafficPolicy controls the `.spec.externalTrafficPolicy` value of the load balancer `Service` exposing the nginx-ingress. Defaults to `Cluster`.\n\nPossible enum values:\n - `\"Cluster\"` routes traffic to all endpoints.\n - `\"Local\"` preserves the source IP of the traffic by routing only to endpoints on the same node as the traffic was received on (dropping the traffic if there are no local endpoints).",
-							Type:        []string{"string"},
-							Format:      "",
-							Enum:        []interface{}{"Cluster", "Local"},
-						},
-					},
-				},
-				Required: []string{"enabled"},
 			},
 		},
 	}
