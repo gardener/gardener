@@ -245,8 +245,9 @@ var _ = Describe("validator", func() {
 
 					workloadIdentity := &securityv1alpha1.WorkloadIdentity{
 						ObjectMeta: metav1.ObjectMeta{
-							Name:      workloadIdentityName,
-							Namespace: namespaceName,
+							Name:        workloadIdentityName,
+							Namespace:   namespaceName,
+							Annotations: map[string]string{v1beta1constants.AnnotationSeedNames: seedName},
 						},
 						Spec: securityv1alpha1.WorkloadIdentitySpec{
 							TargetSystem: securityv1alpha1.TargetSystem{
@@ -721,8 +722,9 @@ var _ = Describe("validator", func() {
 
 				workloadIdentity := &securityv1alpha1.WorkloadIdentity{
 					ObjectMeta: metav1.ObjectMeta{
-						Name:      workloadIdentityName,
-						Namespace: namespaceName,
+						Name:        workloadIdentityName,
+						Namespace:   namespaceName,
+						Annotations: map[string]string{v1beta1constants.AnnotationSeedNames: seedName},
 					},
 					Spec: securityv1alpha1.WorkloadIdentitySpec{
 						TargetSystem: securityv1alpha1.TargetSystem{
