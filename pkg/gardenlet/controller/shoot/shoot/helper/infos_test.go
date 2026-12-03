@@ -71,9 +71,10 @@ var _ = Describe("CalculateControllerInfos", func() {
 
 		// default shoot controller settings
 		cfg = gardenletconfigv1alpha1.ShootControllerConfiguration{
-			SyncPeriod:                 &metav1.Duration{Duration: time.Hour},
-			RespectSyncPeriodOverwrite: new(false),
-			ReconcileInMaintenanceOnly: new(false),
+			SyncPeriod:                        &metav1.Duration{Duration: time.Hour},
+			RespectSyncPeriodOverwrite:        new(false),
+			ReconcileInMaintenanceOnly:        new(false),
+			FailedShootReconciliationInterval: &metav1.Duration{Duration: 48 * time.Hour},
 		}
 	})
 
@@ -146,12 +147,12 @@ var _ = Describe("CalculateControllerInfos", func() {
 			})
 
 			It("should requeue the shoot for the next periodic retry", func() {
-				Expect(infos.RequeueAfter.RequeueAfter).To(Equal(24 * time.Hour))
+				Expect(infos.RequeueAfter.RequeueAfter).To(Equal(48 * time.Hour))
 			})
 
 			Context("periodic retry interval has elapsed", func() {
 				BeforeEach(func() {
-					shoot.Status.LastOperation.LastUpdateTime = metav1.NewTime(cl.Now().Add(-24 * time.Hour))
+					shoot.Status.LastOperation.LastUpdateTime = metav1.NewTime(cl.Now().Add(-48 * time.Hour))
 				})
 
 				It("should reconcile the shoot", func() {
@@ -417,12 +418,12 @@ var _ = Describe("CalculateControllerInfos", func() {
 			})
 
 			It("should requeue the shoot for the next periodic retry", func() {
-				Expect(infos.RequeueAfter.RequeueAfter).To(Equal(24 * time.Hour))
+				Expect(infos.RequeueAfter.RequeueAfter).To(Equal(48 * time.Hour))
 			})
 
 			Context("periodic retry interval has elapsed", func() {
 				BeforeEach(func() {
-					shoot.Status.LastOperation.LastUpdateTime = metav1.NewTime(cl.Now().Add(-24 * time.Hour))
+					shoot.Status.LastOperation.LastUpdateTime = metav1.NewTime(cl.Now().Add(-48 * time.Hour))
 				})
 
 				It("should reconcile the shoot", func() {
@@ -441,13 +442,13 @@ var _ = Describe("CalculateControllerInfos", func() {
 				})
 
 				It("should requeue the shoot for the remaining time", func() {
-					Expect(infos.RequeueAfter.RequeueAfter).To(Equal(12 * time.Hour))
+					Expect(infos.RequeueAfter.RequeueAfter).To(Equal(36 * time.Hour))
 				})
 			})
 
 			Context("periodic retry interval has elapsed but emergency stop is active", func() {
 				BeforeEach(func() {
-					shoot.Status.LastOperation.LastUpdateTime = metav1.NewTime(cl.Now().Add(-24 * time.Hour))
+					shoot.Status.LastOperation.LastUpdateTime = metav1.NewTime(cl.Now().Add(-48 * time.Hour))
 					seed = &gardencorev1beta1.Seed{
 						ObjectMeta: metav1.ObjectMeta{
 							Name: "seed",
@@ -466,7 +467,7 @@ var _ = Describe("CalculateControllerInfos", func() {
 
 			Context("periodic retry interval has elapsed but shoot is ignored", func() {
 				BeforeEach(func() {
-					shoot.Status.LastOperation.LastUpdateTime = metav1.NewTime(cl.Now().Add(-24 * time.Hour))
+					shoot.Status.LastOperation.LastUpdateTime = metav1.NewTime(cl.Now().Add(-48 * time.Hour))
 					cfg.RespectSyncPeriodOverwrite = new(true)
 					metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, v1beta1constants.ShootIgnore, "true")
 				})
@@ -602,12 +603,12 @@ var _ = Describe("CalculateControllerInfos", func() {
 			})
 
 			It("should requeue the shoot for the next periodic retry", func() {
-				Expect(infos.RequeueAfter.RequeueAfter).To(Equal(24 * time.Hour))
+				Expect(infos.RequeueAfter.RequeueAfter).To(Equal(48 * time.Hour))
 			})
 
 			Context("periodic retry interval has elapsed", func() {
 				BeforeEach(func() {
-					shoot.Status.LastOperation.LastUpdateTime = metav1.NewTime(cl.Now().Add(-24 * time.Hour))
+					shoot.Status.LastOperation.LastUpdateTime = metav1.NewTime(cl.Now().Add(-48 * time.Hour))
 				})
 
 				It("should reconcile the shoot", func() {
@@ -707,12 +708,12 @@ var _ = Describe("CalculateControllerInfos", func() {
 			})
 
 			It("should requeue the shoot for the next periodic retry", func() {
-				Expect(infos.RequeueAfter.RequeueAfter).To(Equal(24 * time.Hour))
+				Expect(infos.RequeueAfter.RequeueAfter).To(Equal(48 * time.Hour))
 			})
 
 			Context("periodic retry interval has elapsed", func() {
 				BeforeEach(func() {
-					shoot.Status.LastOperation.LastUpdateTime = metav1.NewTime(cl.Now().Add(-24 * time.Hour))
+					shoot.Status.LastOperation.LastUpdateTime = metav1.NewTime(cl.Now().Add(-48 * time.Hour))
 				})
 
 				It("should reconcile the shoot", func() {
@@ -810,12 +811,12 @@ var _ = Describe("CalculateControllerInfos", func() {
 			})
 
 			It("should requeue the shoot for the next periodic retry", func() {
-				Expect(infos.RequeueAfter.RequeueAfter).To(Equal(24 * time.Hour))
+				Expect(infos.RequeueAfter.RequeueAfter).To(Equal(48 * time.Hour))
 			})
 
 			Context("periodic retry interval has elapsed", func() {
 				BeforeEach(func() {
-					shoot.Status.LastOperation.LastUpdateTime = metav1.NewTime(cl.Now().Add(-24 * time.Hour))
+					shoot.Status.LastOperation.LastUpdateTime = metav1.NewTime(cl.Now().Add(-48 * time.Hour))
 				})
 
 				It("should reconcile the shoot", func() {

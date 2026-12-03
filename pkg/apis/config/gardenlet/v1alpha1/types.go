@@ -341,6 +341,10 @@ type ShootControllerConfiguration struct {
 	// in case of errors.
 	// +optional
 	RetryDuration *metav1.Duration `json:"retryDuration,omitempty"`
+	// FailedShootReconciliationInterval is the interval after which failed shoots are
+	// periodically reconciled. Defaults to 48h.
+	// +optional
+	FailedShootReconciliationInterval *metav1.Duration `json:"failedShootReconciliationInterval,omitempty"`
 	// SyncPeriod is the duration how often the existing resources are reconciled.
 	// +optional
 	SyncPeriod *metav1.Duration `json:"syncPeriod,omitempty"`

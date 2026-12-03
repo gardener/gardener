@@ -290,6 +290,11 @@ func SetDefaults_ShootControllerConfiguration(obj *ShootControllerConfiguration)
 		obj.RetryDuration = &v
 	}
 
+	if obj.FailedShootReconciliationInterval == nil {
+		v := metav1.Duration{Duration: 48 * time.Hour}
+		obj.FailedShootReconciliationInterval = &v
+	}
+
 	if obj.DNSEntryTTLSeconds == nil {
 		obj.DNSEntryTTLSeconds = new(int64(120))
 	}

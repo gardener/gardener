@@ -117,7 +117,7 @@ func CalculateControllerInfos(seed *gardencorev1beta1.Seed, shoot *gardencorev1b
 	}
 
 	if i.isFailed {
-		i.nextPeriodicRetry = shoot.Status.LastOperation.LastUpdateTime.Add(24 * time.Hour)
+		i.nextPeriodicRetry = shoot.Status.LastOperation.LastUpdateTime.Add(cfg.FailedShootReconciliationInterval.Duration)
 	}
 
 	i.ShouldReconcileNow = i.shouldReconcileNow()
