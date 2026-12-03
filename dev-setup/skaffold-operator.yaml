@@ -122,6 +122,7 @@ build:
             - pkg/component/networking/nodelocaldns/constants
             - pkg/component/networking/vpn/envoy
             - pkg/component/networking/vpn/seedserver
+            - pkg/component/networking/vpn/shoot
             - pkg/component/observability/logging
             - pkg/component/observability/logging/fluentbit
             - pkg/component/observability/logging/fluentcustomresources

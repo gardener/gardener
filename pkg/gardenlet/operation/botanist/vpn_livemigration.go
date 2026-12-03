@@ -7,15 +7,13 @@ package botanist
 import (
 	"context"
 
-	"github.com/gardener/gardener/imagevector"
 	v1beta1helper "github.com/gardener/gardener/pkg/api/core/v1beta1/helper"
 	extensionsv1alpha1helper "github.com/gardener/gardener/pkg/api/extensions/v1alpha1/helper"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	extensionsdnsrecord "github.com/gardener/gardener/pkg/component/extensions/dnsrecord"
-	vpnseedserver "github.com/gardener/gardener/pkg/component/networking/vpn/seedserver"
 	vpnshoot "github.com/gardener/gardener/pkg/component/networking/vpn/shoot"
+	"github.com/gardener/gardener/pkg/component/shared"
 	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
-	imagevectorutils "github.com/gardener/gardener/pkg/utils/imagevector"
 )
 
 const dnsRecordLiveMigrationVPNName = "live-migration-vpn"
@@ -103,36 +101,29 @@ func (b *Botanist) DefaultTemporaryVPNShoot() (vpnshoot.Interface, error) {
 	_, clusterDomain := b.temporaryVPNDomain()
 	endpoint := LiveMigrationTemporaryVPNDNSName(clusterDomain)
 
-	image, err := imagevector.Containers().FindImage(imagevector.ContainerImageNameVpnClient, imagevectorutils.RuntimeVersion(b.ShootVersion()), imagevectorutils.TargetVersion(b.ShootVersion()))
-	if err != nil {
-		return nil, err
-	}
-
-	return vpnshoot.New(
+	return shared.NewVPNShoot(
 		b.SeedClientSet.Client(),
 		b.Shoot.ControlPlaneNamespace,
 		b.SecretsManager,
+		b.ShootVersion(),
+		b.Shoot.GetInfo().Spec.Networking.IPFamilies,
+		b.Shoot.VPNHighAvailabilityEnabled,
+		b.Shoot.VPNHighAvailabilityNumberOfSeedServers,
+		b.Shoot.VPNHighAvailabilityNumberOfShootClients,
+		b.Seed.GetInfo().Spec.Networks.Pods,
 		vpnshoot.Values{
-			Image: image.String(),
 			ReversedVPN: vpnshoot.ReversedVPNValues{
-				Header:     "outbound|1194||" + vpnseedserver.ServiceName + "." + b.Shoot.ControlPlaneNamespace + ".svc.cluster.local",
-				Endpoint:   endpoint + ".",
-				IPFamilies: b.Shoot.GetInfo().Spec.Networking.IPFamilies,
+				Endpoint: endpoint + ".",
 			},
-			HighAvailabilityEnabled:              b.Shoot.VPNHighAvailabilityEnabled,
-			HighAvailabilityNumberOfSeedServers:  b.Shoot.VPNHighAvailabilityNumberOfSeedServers,
-			HighAvailabilityNumberOfShootClients: b.Shoot.VPNHighAvailabilityNumberOfShootClients,
 			// Offset the temporary clients' bonding indices to N..2N-1 so they don't collide with the permanent
-			// vpn-shoot's 0..N-1 on the shared destination vpn-seed-server. Certificate identity stays on the raw
-			// ordinal (reusing vpn-shoot-client-0..N-1), which is legal under the server's duplicate-cn.
+			// vpn-shoot's 0..N-1 on the shared destination vpn-seed-server.
 			ClientIndexOffset: b.Shoot.VPNHighAvailabilityNumberOfShootClients,
-			SeedPodNetwork:    b.Seed.GetInfo().Spec.Networks.Pods,
 			NameSuffix:        "temp",
 		},
-	), nil
+	)
 }
 
-// DeployTemporaryVPNShoot sets network CIDRs and deploys the vpn-shoot-temp ManagedResource.
+// DeployTemporaryVPNShoot deploys the temporary vpn-shoot.
 func (b *Botanist) DeployTemporaryVPNShoot(ctx context.Context) error {
 	b.Shoot.Components.SystemComponents.TemporaryVPNShoot.SetPodNetworkCIDRs(b.Shoot.Networks.Pods)
 	b.Shoot.Components.SystemComponents.TemporaryVPNShoot.SetServiceNetworkCIDRs(b.Shoot.Networks.Services)
@@ -140,7 +131,7 @@ func (b *Botanist) DeployTemporaryVPNShoot(ctx context.Context) error {
 	return b.Shoot.Components.SystemComponents.TemporaryVPNShoot.Deploy(ctx)
 }
 
-// DestroyTemporaryVPNShoot deletes the vpn-shoot-temp ManagedResource.
+// DestroyTemporaryVPNShoot deletes the temporary vpn-shoot.
 func (b *Botanist) DestroyTemporaryVPNShoot(ctx context.Context) error {
 	return b.Shoot.Components.SystemComponents.TemporaryVPNShoot.Destroy(ctx)
 }
