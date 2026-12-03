@@ -8,12 +8,11 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/gardener/gardener/imagevector"
 	v1beta1helper "github.com/gardener/gardener/pkg/api/core/v1beta1/helper"
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	vpnseedserver "github.com/gardener/gardener/pkg/component/networking/vpn/seedserver"
 	vpnshoot "github.com/gardener/gardener/pkg/component/networking/vpn/shoot"
-	imagevectorutils "github.com/gardener/gardener/pkg/utils/imagevector"
+	"github.com/gardener/gardener/pkg/component/shared"
 )
 
 // DefaultVPNShoot returns a deployer for the VPNShoot
@@ -22,31 +21,25 @@ func (b *Botanist) DefaultVPNShoot() (vpnshoot.Interface, error) {
 		return nil, nil
 	}
 
-	image, err := imagevector.Containers().FindImage(imagevector.ContainerImageNameVpnClient, imagevectorutils.RuntimeVersion(b.ShootVersion()), imagevectorutils.TargetVersion(b.ShootVersion()))
-	if err != nil {
-		return nil, err
-	}
-
-	return vpnshoot.New(
+	return shared.NewVPNShoot(
 		b.SeedClientSet.Client(),
 		b.Shoot.ControlPlaneNamespace,
 		b.SecretsManager,
+		b.ShootVersion(),
+		b.Shoot.GetInfo().Spec.Networking.IPFamilies,
+		b.Shoot.VPNHighAvailabilityEnabled,
+		b.Shoot.VPNHighAvailabilityNumberOfSeedServers,
+		b.Shoot.VPNHighAvailabilityNumberOfShootClients,
+		b.Seed.GetInfo().Spec.Networks.Pods,
 		vpnshoot.Values{
-			Image:             image.String(),
 			VPAEnabled:        b.Shoot.WantsVerticalPodAutoscaler,
 			VPAUpdateDisabled: b.Shoot.VPNVPAUpdateDisabled,
 			ReversedVPN: vpnshoot.ReversedVPNValues{
-				Header:     "outbound|1194||" + vpnseedserver.ServiceName + "." + b.Shoot.ControlPlaneNamespace + ".svc.cluster.local",
-				Endpoint:   b.outOfClusterAPIServerFQDN(),
-				IPFamilies: b.Shoot.GetInfo().Spec.Networking.IPFamilies,
+				Endpoint: b.outOfClusterAPIServerFQDN(),
 			},
-			HighAvailabilityEnabled:              b.Shoot.VPNHighAvailabilityEnabled,
-			HighAvailabilityNumberOfSeedServers:  b.Shoot.VPNHighAvailabilityNumberOfSeedServers,
-			HighAvailabilityNumberOfShootClients: b.Shoot.VPNHighAvailabilityNumberOfShootClients,
-			SeedPodNetwork:                       b.Seed.GetInfo().Spec.Networks.Pods,
-			AutoMTU:                              b.Shoot.VPNAutoMTU,
+			AutoMTU: b.Shoot.VPNAutoMTU,
 		},
-	), nil
+	)
 }
 
 // DeployVPNShoot deploys the vpn-shoot.
