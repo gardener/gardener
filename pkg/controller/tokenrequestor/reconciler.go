@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strconv"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 	clientcmdv1 "k8s.io/client-go/tools/clientcmd/api/v1"
 	"k8s.io/utils/clock"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -47,6 +49,11 @@ type Reconciler struct {
 	Classes         []string
 	APIAudiences    []string
 	CAData          []byte
+	CAFile          string
+
+	// WatchRegisterers adds deployment-specific watches to the controller.
+	WatchRegisterers []func(controller.Controller) error
+
 	// TargetDefaultNamespace is the namespace that requested ServiceAccounts should be created in
 	// if the serviceaccount.resources.gardener.cloud/namespace annotation is not set.
 
@@ -72,7 +79,16 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 		return reconcile.Result{}, nil
 	}
 
-	requeueAfter, err := r.computeRequeueAfterDuration(ctx, log, secret)
+	caData := r.CAData
+	if shouldInjectCA, _ := strconv.ParseBool(secret.Annotations[resourcesv1alpha1.ServiceAccountInjectCABundle]); shouldInjectCA && len(caData) == 0 && r.CAFile != "" {
+		var err error
+		caData, err = os.ReadFile(r.CAFile)
+		if err != nil {
+			return reconcile.Result{}, fmt.Errorf("could not read CA bundle from file %q: %w", r.CAFile, err)
+		}
+	}
+
+	requeueAfter, err := r.computeRequeueAfterDuration(ctx, log, secret, caData)
 	if err != nil {
 		return reconcile.Result{}, err
 	}
@@ -100,7 +116,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 
 	renewDuration := r.renewDuration(tokenRequest.Status.ExpirationTimestamp.Time)
 
-	if err := r.reconcileSecret(ctx, log, secret, tokenRequest.Status.Token, renewDuration); err != nil {
+	if err := r.reconcileSecret(ctx, log, secret, tokenRequest.Status.Token, renewDuration, caData); err != nil {
 		return reconcile.Result{}, fmt.Errorf("could not update Secret with token: %w", err)
 	}
 
@@ -133,7 +149,7 @@ func (r *Reconciler) reconcileServiceAccount(ctx context.Context, secret *corev1
 	return serviceAccount, nil
 }
 
-func (r *Reconciler) reconcileSecret(ctx context.Context, log logr.Logger, sourceSecret *corev1.Secret, token string, renewDuration time.Duration) error {
+func (r *Reconciler) reconcileSecret(ctx context.Context, log logr.Logger, sourceSecret *corev1.Secret, token string, renewDuration time.Duration, caData []byte) error {
 	// The "requesting component" (e.g. gardenlet) might concurrently update the kubeconfig field in order to update the
 	// included CA bundle. Hence, we need to use optimistic locking to ensure we don't accidentally overwrite concurrent
 	// updates.
@@ -143,12 +159,14 @@ func (r *Reconciler) reconcileSecret(ctx context.Context, log logr.Logger, sourc
 	shouldInjectCA, _ := strconv.ParseBool(sourceSecret.Annotations[resourcesv1alpha1.ServiceAccountInjectCABundle])
 	if shouldInjectCA {
 		log.Info("Injecting CA bundle into secret")
+	} else {
+		caData = nil
 	}
 
 	if targetSecret := getTargetSecretFromAnnotations(sourceSecret.Annotations); targetSecret != nil {
 		log.Info("Populating the token to the target secret", "targetSecret", client.ObjectKeyFromObject(targetSecret))
 
-		if _, err := controllerutil.CreateOrUpdate(ctx, r.TargetClient, targetSecret, r.populateSecretData(log, targetSecret, token, shouldInjectCA)); err != nil {
+		if _, err := controllerutil.CreateOrUpdate(ctx, r.TargetClient, targetSecret, r.populateSecretData(log, targetSecret, token, caData)); err != nil {
 			return err
 		}
 
@@ -160,7 +178,7 @@ func (r *Reconciler) reconcileSecret(ctx context.Context, log logr.Logger, sourc
 	} else {
 		log.Info("Populating the token to the source secret")
 
-		if err := r.populateSecretData(log, sourceSecret, token, shouldInjectCA)(); err != nil {
+		if err := r.populateSecretData(log, sourceSecret, token, caData)(); err != nil {
 			return err
 		}
 	}
@@ -168,16 +186,12 @@ func (r *Reconciler) reconcileSecret(ctx context.Context, log logr.Logger, sourc
 	return r.SourceClient.Patch(ctx, sourceSecret, patch)
 }
 
-func (r *Reconciler) populateSecretData(log logr.Logger, secret *corev1.Secret, token string, shouldInjectCA bool) func() error {
+func (r *Reconciler) populateSecretData(log logr.Logger, secret *corev1.Secret, token string, caData []byte) func() error {
 	return func() error {
 		if secret.Data == nil {
 			secret.Data = make(map[string][]byte, 1)
 		}
-		var ca []byte
-		if shouldInjectCA {
-			ca = r.CAData
-		}
-		return updateSecretData(log, secret.Data, token, ca)
+		return updateSecretData(log, secret.Data, token, caData)
 	}
 }
 
@@ -205,7 +219,7 @@ func (r *Reconciler) createServiceAccountToken(ctx context.Context, sa *corev1.S
 	return tokenRequest, nil
 }
 
-func (r *Reconciler) computeRequeueAfterDuration(ctx context.Context, log logr.Logger, secret *corev1.Secret) (time.Duration, error) {
+func (r *Reconciler) computeRequeueAfterDuration(ctx context.Context, log logr.Logger, secret *corev1.Secret, caData []byte) (time.Duration, error) {
 	var (
 		secretContainingToken = secret // token is expected in source secret by default
 		renewTimestamp        = secret.Annotations[resourcesv1alpha1.ServiceAccountTokenRenewTimestamp]
@@ -236,7 +250,7 @@ func (r *Reconciler) computeRequeueAfterDuration(ctx context.Context, log logr.L
 		return 0, nil
 	}
 	if checkBundle {
-		isBundleOk, err := r.isCABundleUpdated(secretContainingToken.Data)
+		isBundleOk, err := r.isCABundleUpdated(secretContainingToken.Data, caData)
 		if err != nil {
 			return 0, fmt.Errorf("could not check whether the caBundle is up to date: %w", err)
 		}
@@ -312,9 +326,9 @@ func (r *Reconciler) getServiceAccountFromAnnotations(ctx context.Context, annot
 	}, nil
 }
 
-func (r *Reconciler) isCABundleUpdated(data map[string][]byte) (bool, error) {
+func (r *Reconciler) isCABundleUpdated(data map[string][]byte, caData []byte) (bool, error) {
 	if _, ok := data[resourcesv1alpha1.DataKeyKubeconfig]; !ok {
-		return bytes.Equal(data[resourcesv1alpha1.DataKeyCABundle], r.CAData), nil
+		return bytes.Equal(data[resourcesv1alpha1.DataKeyCABundle], caData), nil
 	}
 
 	kubeconfig, err := decodeKubeconfig(data[resourcesv1alpha1.DataKeyKubeconfig])
@@ -327,7 +341,7 @@ func (r *Reconciler) isCABundleUpdated(data map[string][]byte) (bool, error) {
 		return false, err
 	}
 
-	return bytes.Equal(cluster.CertificateAuthorityData, r.CAData), nil
+	return bytes.Equal(cluster.CertificateAuthorityData, caData), nil
 }
 
 func getTargetSecretFromAnnotations(annotations map[string]string) *corev1.Secret {
