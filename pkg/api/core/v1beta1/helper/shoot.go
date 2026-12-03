@@ -485,11 +485,6 @@ func KubernetesDashboardEnabled(addons *gardencorev1beta1.Addons) bool {
 	return addons != nil && addons.KubernetesDashboard != nil && addons.KubernetesDashboard.Enabled
 }
 
-// NginxIngressEnabled returns true if the nginx-ingress addon is enabled in the Shoot manifest.
-func NginxIngressEnabled(addons *gardencorev1beta1.Addons) bool {
-	return addons != nil && addons.NginxIngress != nil && addons.NginxIngress.Enabled
-}
-
 // KubeProxyEnabled returns true if the kube-proxy is enabled in the Shoot manifest.
 func KubeProxyEnabled(config *gardencorev1beta1.KubeProxyConfig) bool {
 	return config != nil && config.Enabled != nil && *config.Enabled

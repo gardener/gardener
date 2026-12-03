@@ -484,9 +484,6 @@ func (q *QuotaValidator) getShootResources(shoot core.Shoot) (corev1.ResourceLis
 		}
 	}
 
-	if helper.NginxIngressEnabled(shoot.Spec.Addons) {
-		countLB++
-	}
 	resources[core.QuotaMetricLoadbalancer] = *resource.NewQuantity(countLB, resource.DecimalSI)
 
 	return resources, nil
@@ -525,10 +522,6 @@ func lifetimeVerificationNeeded(newShoot, oldShoot core.Shoot) bool {
 }
 
 func quotaVerificationNeeded(newShoot, oldShoot core.Shoot) bool {
-	if !helper.NginxIngressEnabled(oldShoot.Spec.Addons) && helper.NginxIngressEnabled(newShoot.Spec.Addons) {
-		return true
-	}
-
 	// Check for diffs on workers
 	for _, worker := range newShoot.Spec.Provider.Workers {
 		oldHasWorker := false

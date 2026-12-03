@@ -450,17 +450,6 @@ var _ = Describe("Helper", func() {
 		Entry("kubernetesDashboard enabled", &core.Addons{KubernetesDashboard: &core.KubernetesDashboard{Addon: core.Addon{Enabled: true}}}, BeTrue()),
 	)
 
-	DescribeTable("#NginxIngressEnabled",
-		func(addons *core.Addons, matcher gomegatypes.GomegaMatcher) {
-			Expect(NginxIngressEnabled(addons)).To(matcher)
-		},
-
-		Entry("addons nil", nil, BeFalse()),
-		Entry("nginxIngress nil", &core.Addons{}, BeFalse()),
-		Entry("nginxIngress disabled", &core.Addons{NginxIngress: &core.NginxIngress{Addon: core.Addon{Enabled: false}}}, BeFalse()),
-		Entry("nginxIngress enabled", &core.Addons{NginxIngress: &core.NginxIngress{Addon: core.Addon{Enabled: true}}}, BeTrue()),
-	)
-
 	DescribeTable("#FindPrimaryDNSProvider",
 		func(providers []core.DNSProvider, matcher gomegatypes.GomegaMatcher) {
 			Expect(FindPrimaryDNSProvider(providers)).To(matcher)
