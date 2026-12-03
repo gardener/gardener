@@ -582,12 +582,6 @@ func (r *Reconciler) runDeleteShootFlow(ctx context.Context, o *operation.Operat
 			Dependencies: flow.NewTaskIDs(waitUntilKubeAPIServerDeleted),
 		})
 
-		destroyIngressDomainDNSRecord = g.Add(flow.Task{
-			Name:         "Destroying nginx ingress DNS record",
-			Fn:           botanist.DestroyIngressDNSRecord,
-			SkipIf:       botanist.Shoot.IsWorkerless || !nonTerminatingNamespace,
-			Dependencies: flow.NewTaskIDs(syncPointCleaned),
-		})
 		deleteInfrastructure = g.Add(flow.Task{
 			Name: "Destroying shoot infrastructure",
 			Fn: flow.TaskFn(func(ctx context.Context) error {
@@ -622,7 +616,6 @@ func (r *Reconciler) runDeleteShootFlow(ctx context.Context, o *operation.Operat
 			waitUntilControlPlaneDeleted,
 			waitUntilExtensionResourcesAfterKubeAPIServerDeleted,
 			waitUntilExtensionResourcesDeleted,
-			destroyIngressDomainDNSRecord,
 			destroyExternalDomainDNSRecord,
 			destroyPriorExternalDomainDNSRecord,
 			waitUntilInfrastructureDeleted,

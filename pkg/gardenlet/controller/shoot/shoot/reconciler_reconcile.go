@@ -565,23 +565,6 @@ func (r *Reconciler) setupShootReconciliationFlow(ctx context.Context, b *botani
 			SkipIf:       b.Shoot.IsSelfHosted(),
 			Dependencies: flow.NewTaskIDs(deploySeedLogging),
 		})
-		nginxLBReady = g.Add(flow.Task{
-			Name:         "Waiting until nginx ingress LoadBalancer is ready",
-			Fn:           b.WaitUntilNginxIngressServiceIsReady,
-			SkipIf:       b.Shoot.IsWorkerless || b.Shoot.HibernationEnabled || !v1beta1helper.NginxIngressEnabled(b.Shoot.GetInfo().Spec.Addons) || b.Shoot.IsSelfHosted(),
-			Dependencies: flow.NewTaskIDs(initializeShootClients, waitUntilWorkerReady, ensureShootClusterIdentity),
-		})
-		_ = g.Add(flow.Task{
-			Name: "Deploying nginx ingress DNS record",
-			Fn: func(ctx context.Context) error {
-				if err := b.DeployOrDestroyIngressDNSRecord(ctx); err != nil {
-					return err
-				}
-				return b.RemoveTaskAnnotation(ctx, v1beta1constants.ShootTaskDeployDNSRecordIngress)
-			},
-			SkipIf:       b.Shoot.IsWorkerless || b.Shoot.HibernationEnabled || b.Shoot.IsSelfHosted(),
-			Dependencies: flow.NewTaskIDs(nginxLBReady),
-		})
 		waitUntilTunnelConnectionExists = g.Add(flow.Task{
 			Name:         "Waiting until the Kubernetes API server can connect to the Shoot workers",
 			Fn:           b.WaitUntilTunnelConnectionExists,

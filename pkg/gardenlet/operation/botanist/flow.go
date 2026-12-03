@@ -1080,11 +1080,6 @@ func (b *Botanist) ReconcileSystemComponentsTaskGroup(kubeProxyEnabled, skipRead
 			Fn:     flow.TaskFn(b.DeployKubernetesDashboard).RetryUntilTimeout(defaultInterval, defaultTimeout),
 			SkipIf: b.Shoot.IsWorkerless || b.Shoot.HibernationEnabled || b.Shoot.IsSelfHosted(),
 		})
-		_ = g.Add(flow.Task{
-			Name:   "Deploying addon Nginx Ingress Controller",
-			Fn:     flow.TaskFn(b.DeployNginxIngressAddon).RetryUntilTimeout(defaultInterval, defaultTimeout),
-			SkipIf: b.Shoot.IsWorkerless || b.Shoot.HibernationEnabled || b.Shoot.IsSelfHosted(),
-		})
 	)
 
 	return g
@@ -1322,11 +1317,6 @@ func (b *Botanist) HibernateControlPlaneTaskGroup(skipReadiness bool) flow.TaskG
 			Dependencies: flow.NewTaskIDs(hibernateExtensionResourcesAfterKAPIHibernation),
 		})
 		_ = g.Add(flow.Task{
-			Name:         "Destroying ingress domain DNS record if hibernated",
-			Fn:           b.DestroyIngressDNSRecord,
-			Dependencies: flow.NewTaskIDs(hibernateControlPlane),
-		})
-		_ = g.Add(flow.Task{
 			Name:         "Destroying external domain DNS record if hibernated",
 			Fn:           b.DestroyExternalDNSRecord,
 			Dependencies: flow.NewTaskIDs(hibernateControlPlane),
@@ -1508,10 +1498,6 @@ const TaskGroupMigrateDNSRecords flow.TaskID = "TaskGroupMigrateDNSRecords"
 func (b *Botanist) MigrateDNSRecordsTaskGroup() flow.TaskGroup {
 	g := flow.NewTaskGroup(TaskGroupMigrateDNSRecords)
 
-	g.Add(flow.Task{
-		Name: "Migrating nginx ingress DNS record",
-		Fn:   b.MigrateIngressDNSRecord,
-	})
 	g.Add(flow.Task{
 		Name: "Migrating external domain DNS record",
 		Fn:   b.MigrateExternalDNSRecord,
