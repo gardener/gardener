@@ -165,7 +165,7 @@ The dashboards should be structured in the following way. The assignment of the 
   * All metrics which are related to the behaviour/control of the Kubernetes nodes and kubelets
   * Machine-Controller-Manager + Cluster Autoscaler
 * Networking components (Tag: `network`)
-  * CoreDNS, KubeProxy, Calico, VPN, Nginx Ingress
+  * CoreDNS, KubeProxy, Calico, VPN
 * Addon components (Tag: `addon`)
   * Cert Broker
 * Monitoring components (Tag: `monitoring`)
