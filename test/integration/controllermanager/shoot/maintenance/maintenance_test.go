@@ -450,7 +450,6 @@ var _ = DescribeTableSubtree("Shoot Maintenance controller tests", func(isCapabi
 			ContainElement("deployInfrastructure"),
 			ContainElement("deployDNSRecordInternal"),
 			ContainElement("deployDNSRecordExternal"),
-			ContainElement("deployDNSRecordIngress"),
 		))
 	})
 

@@ -781,44 +781,6 @@ var _ = Describe("Shoot Validation Tests", func() {
 					"Field": Equal("spec.addons.kubernetesDashboard.authenticationMode"),
 				}))))
 			})
-
-			It("should forbid nginx ingress addon", func() {
-				shoot.Spec.Addons = &core.Addons{NginxIngress: &core.NginxIngress{Addon: core.Addon{Enabled: true}}}
-
-				errorList := ValidateShoot(shoot)
-
-				Expect(errorList).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
-					"Type":   Equal(field.ErrorTypeForbidden),
-					"Field":  Equal("spec.addons.nginxIngress.enabled"),
-					"Detail": ContainSubstring("nginx ingress addon disallowed by landscape operator"),
-				}))))
-			})
-
-			It("should forbid enabling nginx ingress addon", func() {
-				shoot.Spec.Addons = nil
-
-				newShoot := prepareShootForUpdate(shoot)
-				newShoot.Spec.Addons = &core.Addons{NginxIngress: &core.NginxIngress{Addon: core.Addon{Enabled: true}}}
-
-				errorList := ValidateShootUpdate(newShoot, shoot)
-
-				Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
-					"Type":   Equal(field.ErrorTypeForbidden),
-					"Field":  Equal("spec.addons.nginxIngress.enabled"),
-					"Detail": ContainSubstring("nginx ingress addon disallowed by landscape operator"),
-				}))))
-			})
-
-			It("should allow disabling nginx ingress addon", func() {
-				shoot.Spec.Addons = &core.Addons{NginxIngress: &core.NginxIngress{Addon: core.Addon{Enabled: true}}}
-
-				newShoot := prepareShootForUpdate(shoot)
-				newShoot.Spec.Addons = nil
-
-				errorList := ValidateShootUpdate(newShoot, shoot)
-
-				Expect(errorList).To(BeEmpty())
-			})
 		})
 
 		It("should forbid unsupported specification (provider independent)", func() {
@@ -2634,20 +2596,6 @@ var _ = Describe("Shoot Validation Tests", func() {
 						"Type":   Equal(field.ErrorTypeForbidden),
 						"Field":  Equal("spec.dns.domain"),
 						"Detail": Equal("changing the domain is not supported for self-hosted shoots"),
-					}))))
-				})
-
-				It("should forbid updating the dns domain while the nginx-ingress addon is enabled", func() {
-					metav1.SetMetaDataAnnotation(&newShoot.ObjectMeta, "gardener.cloud/operation", "rotate-ca-start")
-					shoot.Spec.Addons = &core.Addons{NginxIngress: &core.NginxIngress{Addon: core.Addon{Enabled: true}}}
-					newShoot.Spec.Addons = shoot.Spec.Addons.DeepCopy()
-
-					errorList := ValidateShootUpdate(newShoot, shoot)
-
-					Expect(errorList).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
-						"Type":   Equal(field.ErrorTypeForbidden),
-						"Field":  Equal("spec.dns.domain"),
-						"Detail": Equal("changing the domain is not supported while the nginx-ingress addon is enabled"),
 					}))))
 				})
 

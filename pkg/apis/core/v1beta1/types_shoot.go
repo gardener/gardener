@@ -530,9 +530,6 @@ type Addons struct {
 	// KubernetesDashboard holds configuration settings for the kubernetes dashboard addon.
 	// +optional
 	KubernetesDashboard *KubernetesDashboard `json:"kubernetesDashboard,omitempty" protobuf:"bytes,1,opt,name=kubernetesDashboard"`
-	// NginxIngress holds configuration settings for the nginx-ingress addon.
-	// +optional
-	NginxIngress *NginxIngress `json:"nginxIngress,omitempty" protobuf:"bytes,2,opt,name=nginxIngress"`
 }
 
 // Addon allows enabling or disabling a specific addon and is used to derive from.
@@ -555,23 +552,6 @@ const (
 	// KubernetesDashboardAuthModeToken uses token-based mode for auth.
 	KubernetesDashboardAuthModeToken = "token"
 )
-
-// NginxIngress describes configuration values for the nginx-ingress addon.
-type NginxIngress struct {
-	Addon `json:",inline" protobuf:"bytes,1,opt,name=addon"`
-
-	// LoadBalancerSourceRanges is list of allowed IP sources for NginxIngress
-	// +optional
-	LoadBalancerSourceRanges []string `json:"loadBalancerSourceRanges,omitempty" protobuf:"bytes,2,rep,name=loadBalancerSourceRanges"`
-	// Config contains custom configuration for the nginx-ingress-controller configuration.
-	// See https://github.com/kubernetes/ingress-nginx/blob/master/docs/user-guide/nginx-configuration/configmap.md#configuration-options
-	// +optional
-	Config map[string]string `json:"config,omitempty" protobuf:"bytes,3,rep,name=config"`
-	// ExternalTrafficPolicy controls the `.spec.externalTrafficPolicy` value of the load balancer `Service`
-	// exposing the nginx-ingress. Defaults to `Cluster`.
-	// +optional
-	ExternalTrafficPolicy *corev1.ServiceExternalTrafficPolicy `json:"externalTrafficPolicy,omitempty" protobuf:"bytes,4,opt,name=externalTrafficPolicy,casttype=k8s.io/api/core/v1.ServiceExternalTrafficPolicy"`
-}
 
 // ControlPlane holds information about the general settings for the control plane of a shoot.
 type ControlPlane struct {
