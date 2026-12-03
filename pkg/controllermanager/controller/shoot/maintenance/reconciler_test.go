@@ -1581,6 +1581,45 @@ var _ = Describe("Shoot Maintenance", func() {
 			Entry("completed", gardencorev1beta1.RotationCompleted, "rotate-ssh-keypair-start"),
 		)
 
+		DescribeTable("should not start automatic SSH rotation when maintenance completes credentials rotation",
+			func(rotation *gardencorev1beta1.ShootSSHKeypairRotation, expectedOperation string) {
+				shoot.Annotations = map[string]string{
+					"maintenance.gardener.cloud/operation": "reconcile;rotate-credentials-complete",
+				}
+				shoot.Status.Credentials = &gardencorev1beta1.ShootCredentials{Rotation: &gardencorev1beta1.ShootCredentialsRotation{SSHKeypair: rotation}}
+				shoot.Spec.Maintenance.AutoRotation.Credentials.Observability.RotationPeriod.Duration = 0
+				shoot.Spec.Maintenance.AutoRotation.Credentials.ETCDEncryptionKey.RotationPeriod.Duration = 0
+
+				results := computeCredentialsToRotationResults(log, shoot, metav1.Time{Time: now})
+				Expect(results).NotTo(HaveKey("rotate-ssh-keypair-start"))
+				expectedOperations := []string{"reconcile", "rotate-credentials-complete"}
+				if expectedOperation == "" {
+					Expect(results).To(BeEmpty())
+				} else {
+					Expect(results).To(HaveLen(1))
+					Expect(results).To(HaveKey(expectedOperation))
+					expectedOperations = append(expectedOperations, expectedOperation)
+				}
+				Expect(utils.SplitAndTrimString(getOperation(shoot, results), ";")).To(ConsistOf(expectedOperations))
+			},
+			Entry("missing SSH rotation", (*gardencorev1beta1.ShootSSHKeypairRotation)(nil), ""),
+			Entry("nil SSH phase", &gardencorev1beta1.ShootSSHKeypairRotation{}, ""),
+			Entry("empty SSH phase", &gardencorev1beta1.ShootSSHKeypairRotation{Phase: new(gardencorev1beta1.CredentialsRotationPhase(""))}, ""),
+			Entry("completed SSH phase", &gardencorev1beta1.ShootSSHKeypairRotation{Phase: new(gardencorev1beta1.RotationCompleted)}, ""),
+			Entry("prepared SSH phase still completes", &gardencorev1beta1.ShootSSHKeypairRotation{Phase: new(gardencorev1beta1.RotationPrepared)}, "rotate-ssh-keypair-complete"),
+		)
+
+		It("should still compute other automatic rotations when SSH start conflicts with credentials completion", func() {
+			shoot.Annotations = map[string]string{
+				"maintenance.gardener.cloud/operation": "rotate-credentials-complete",
+			}
+
+			results := computeCredentialsToRotationResults(log, shoot, metav1.Time{Time: now})
+			Expect(results).To(HaveLen(2))
+			Expect(results).To(HaveKey("rotate-observability-credentials"))
+			Expect(results).To(HaveKey("rotate-etcd-encryption-key"))
+		})
+
 		It("should return empty results if no credentials rotation is required", func() {
 			shoot.Spec.Maintenance.AutoRotation.Credentials.SSHKeypair.RotationPeriod.Duration = 0
 			shoot.Spec.Maintenance.AutoRotation.Credentials.Observability.RotationPeriod.Duration = 0
@@ -1782,6 +1821,8 @@ var _ = Describe("Shoot Maintenance", func() {
 				map[string]updateResult{"rotate-ssh-keypair-start": {isSuccessful: true}}, []string{"reconcile", "rotate-ssh-keypair-start"}),
 			Entry("should append explicit SSH rotation completion", nil,
 				map[string]updateResult{"rotate-ssh-keypair-complete": {isSuccessful: true}}, []string{"reconcile", "rotate-ssh-keypair-complete"}),
+			Entry("should still append automatic SSH completion when maintenance completes credentials rotation", new("rotate-credentials-complete"),
+				map[string]updateResult{"rotate-ssh-keypair-complete": {isSuccessful: true}}, []string{"reconcile", "rotate-credentials-complete", "rotate-ssh-keypair-complete"}),
 			Entry("should leave duplicate explicit SSH rotation starts for API server cleanup", new("rotate-ssh-keypair-start"),
 				map[string]updateResult{"rotate-ssh-keypair-start": {isSuccessful: true}}, []string{"reconcile", "rotate-ssh-keypair-start", "rotate-ssh-keypair-start"}),
 			Entry("should leave duplicate explicit SSH rotation completions for API server cleanup", new("rotate-ssh-keypair-complete"),

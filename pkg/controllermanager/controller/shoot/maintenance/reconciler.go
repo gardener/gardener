@@ -666,16 +666,20 @@ func maintainKubernetesVersion(log logr.Logger, kubernetesVersion string, autoUp
 // computeCredentialsToRotationResults starts the credentials rotation if necessary and returns the reason why an update was done
 func computeCredentialsToRotationResults(log logr.Logger, shoot *gardencorev1beta1.Shoot, now metav1.Time) map[string]updateResult {
 	var (
-		maintenanceResults                    = make(map[string]updateResult)
-		sshKeypairRotationEnabled             = v1beta1helper.IsSSHKeypairAutoRotationEnabled(shoot)
-		sshKeypairRotationPhase               = v1beta1helper.GetShootSSHKeypairRotationPhase(shoot.Status.Credentials)
-		observabilityPasswordsRotationEnabled = v1beta1helper.IsObservabilityAutoRotationEnabled(shoot)
-		etcdEncryptionKeyRotationEnabled      = v1beta1helper.IsETCDEncryptionKeyAutoRotationEnabled(shoot)
-		etcdEncryptionKeyRotationPhase        = v1beta1helper.GetShootETCDEncryptionKeyRotationPhase(shoot.Status.Credentials)
+		maintenanceResults                                = make(map[string]updateResult)
+		sshKeypairRotationEnabled                         = v1beta1helper.IsSSHKeypairAutoRotationEnabled(shoot)
+		sshKeypairRotationPhase                           = v1beta1helper.GetShootSSHKeypairRotationPhase(shoot.Status.Credentials)
+		maintenanceCredentialsRotationCompletionRequested = slices.Contains(v1beta1helper.GetShootMaintenanceOperations(shoot.Annotations), v1beta1constants.OperationRotateCredentialsComplete)
+		observabilityPasswordsRotationEnabled             = v1beta1helper.IsObservabilityAutoRotationEnabled(shoot)
+		etcdEncryptionKeyRotationEnabled                  = v1beta1helper.IsETCDEncryptionKeyAutoRotationEnabled(shoot)
+		etcdEncryptionKeyRotationPhase                    = v1beta1helper.GetShootETCDEncryptionKeyRotationPhase(shoot.Status.Credentials)
 	)
 
+	// Credentials completion may accept an empty SSH phase, but must not start a new SSH rotation.
+	// TODO(david-hass): Remove the credentials-completion guard after Gardener v1.159 has been released.
 	if sshKeypairRotationEnabled && v1beta1helper.ShootEnablesSSHAccess(shoot) &&
 		(sshKeypairRotationPhase == "" || sshKeypairRotationPhase == gardencorev1beta1.RotationCompleted || sshKeypairRotationPhase == gardencorev1beta1.RotationPrepared) &&
+		(sshKeypairRotationPhase == gardencorev1beta1.RotationPrepared || !maintenanceCredentialsRotationCompletionRequested) &&
 		v1beta1helper.SSHKeypairRotationPassedRotationPeriod(shoot, now.Time, *shoot.Spec.Maintenance.AutoRotation.Credentials.SSHKeypair.RotationPeriod) {
 		reason := "Automatic rotation of SSH keypair configured"
 		description := "SSH keypair rotation started"
