@@ -75,10 +75,6 @@ message Addons {
   // KubernetesDashboard holds configuration settings for the kubernetes dashboard addon.
   // +optional
   optional KubernetesDashboard kubernetesDashboard = 1;
-
-  // NginxIngress holds configuration settings for the nginx-ingress addon.
-  // +optional
-  optional NginxIngress nginxIngress = 2;
 }
 
 // AdmissionPlugin contains information about a specific admission plugin and its corresponding configuration.
@@ -1686,16 +1682,20 @@ message Ingress {
   // +required
   optional string domain = 1;
 
-  // Controller configures a Gardener managed Ingress Controller listening on the ingressDomain
-  // +required
+  // Controller configures a Gardener managed Ingress Controller listening on the ingressDomain.
+  //
+  // Deprecated: This field has no effect as the nginx ingress controller has been retired.
+  // TODO(scheererj): Remove in v1.160.
+  // +optional
   optional IngressController controller = 2;
 }
 
-// IngressController enables a Gardener managed Ingress Controller listening on the ingressDomain
+// IngressController enables a Gardener managed Ingress Controller listening on the ingressDomain.
+//
+// Deprecated: IngressController is no longer used. It will be removed in v1.160.
 message IngressController {
-  // Kind defines which kind of IngressController to use. At the moment only `nginx` is supported
-  // +kubebuilder:validation:Enum="nginx"
-  // +required
+  // Kind defines which kind of IngressController to use, for example `nginx`
+  // +optional
   optional string kind = 1;
 
   // ProviderConfig specifies infrastructure specific configuration for the ingressController
@@ -2777,25 +2777,6 @@ message NetworkingStatus {
   // extension controller may opt to not populate this field.
   // +optional
   repeated string egressCIDRs = 4;
-}
-
-// NginxIngress describes configuration values for the nginx-ingress addon.
-message NginxIngress {
-  optional Addon addon = 1;
-
-  // LoadBalancerSourceRanges is list of allowed IP sources for NginxIngress
-  // +optional
-  repeated string loadBalancerSourceRanges = 2;
-
-  // Config contains custom configuration for the nginx-ingress-controller configuration.
-  // See https://github.com/kubernetes/ingress-nginx/blob/master/docs/user-guide/nginx-configuration/configmap.md#configuration-options
-  // +optional
-  map<string, string> config = 3;
-
-  // ExternalTrafficPolicy controls the `.spec.externalTrafficPolicy` value of the load balancer `Service`
-  // exposing the nginx-ingress. Defaults to `Cluster`.
-  // +optional
-  optional string externalTrafficPolicy = 4;
 }
 
 // NodeLocalDNS contains the settings of the node local DNS components running in the data plane of the Shoot cluster.
