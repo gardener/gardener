@@ -709,6 +709,8 @@ func (c *mutationContext) defaultSSHAccess() {
 		return
 	}
 
+	// TODO(ialidzhikov): Drop the Kubernetes version check and move this defaulting back to SetDefaults_Shoot after
+	// support for Kubernetes v1.37 is dropped.
 	enabled := versionutils.ConstraintK8sLess138.CheckVersion(c.shoot.Spec.Kubernetes.Version) ||
 		(helper.IsShootSelfHosted(c.shoot.Spec.Provider.Workers) && helper.HasManagedInfrastructure(c.shoot))
 	c.shoot.Spec.Provider.WorkersSettings.SSHAccess = &core.SSHAccess{Enabled: enabled}
