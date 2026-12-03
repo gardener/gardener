@@ -1138,10 +1138,10 @@ honnef.co/go/tools v0.0.0-20190106161140-3f1c8253044a/go.mod h1:rf3lG4BRIbNafJWh
 honnef.co/go/tools v0.0.0-20190418001031-e561f6794a2a/go.mod h1:rf3lG4BRIbNafJWhAfAdb/ePZxsR/4RtNHQocxwk9r4=
 honnef.co/go/tools v0.0.0-20190523083050-ea95bdfd59fc/go.mod h1:rf3lG4BRIbNafJWhAfAdb/ePZxsR/4RtNHQocxwk9r4=
 honnef.co/go/tools v0.0.1-2019.2.3/go.mod h1:a3bituU0lyd329TUQxRnasdCoJDkEUEAqEt0JzvZhAg=
-istio.io/api v1.32.0 h1:37mJvg9I0biYZAEQF+MATs4FNeCpXEIVO3LFpVb6iNM=
-istio.io/api v1.32.0/go.mod h1:+brQWcBHoROuyA6fv8rbgg8Kfn0RCGuqoY0duCMuSLA=
-istio.io/client-go v1.32.0 h1:RCjzmu/DGyejVBEsjyS1f9BYf4sQLb6majnUHaGTsGU=
-istio.io/client-go v1.32.0/go.mod h1:+djqboGUc3kpfKJGaUE9N076VgmVRCz+Aikw9BPNsaY=
+istio.io/api v1.32.1 h1:smoH1LsLI03zNgZletPJD2WJCqYsAmxYs/a5RT/WXC4=
+istio.io/api v1.32.1/go.mod h1:+brQWcBHoROuyA6fv8rbgg8Kfn0RCGuqoY0duCMuSLA=
+istio.io/client-go v1.32.1 h1:v8g2wnOjvdshs9La20pAs8dkS7TXydhXqNuDTARk46E=
+istio.io/client-go v1.32.1/go.mod h1:+djqboGUc3kpfKJGaUE9N076VgmVRCz+Aikw9BPNsaY=
 k8s.io/api v0.19.0/go.mod h1:I1K45XlvTrDjmj5LoM5LuP/KYrhWbjUKT/SoPG0qTjw=
 k8s.io/api v0.37.3 h1:FJiwAdL36Qacogp5Q78ANthlzjGHHOo3cNYsI3p4F7I=
 k8s.io/api v0.37.3/go.mod h1:o60SYkL1mnbKTXxr01zf7OaRG6aAErSzdOXEmcjVsNw=
