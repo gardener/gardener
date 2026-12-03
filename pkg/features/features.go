@@ -148,6 +148,7 @@ const (
 	// its Seed's credential references at arbitrary resources to gain access.
 	// owner: @rfranzke
 	// alpha: v1.155.0
+	// beta: v1.157.0
 	AllowlistSeedReferences featuregate.Feature = "AllowlistSeedReferences"
 	// MutableShootDomains allows changing a Shoot's external domain (`spec.dns.domain`) and makes the Seed's internal
 	// domain mutable and optional (`spec.dns.internalDomains`, `spec.dns.internalDomainEnabled`), as described in
@@ -202,7 +203,7 @@ var AllFeatureGates = map[featuregate.Feature]featuregate.FeatureSpec{
 	LiveControlPlaneMigration:      {Default: false, PreRelease: featuregate.Alpha},
 	RemoveHTTPProxyLegacyPort:      {Default: true, PreRelease: featuregate.Beta},
 	StrictAuditPolicyValidation:    {Default: false, PreRelease: featuregate.Alpha},
-	AllowlistSeedReferences:        {Default: false, PreRelease: featuregate.Alpha},
+	AllowlistSeedReferences:        {Default: true, PreRelease: featuregate.Beta},
 	MutableShootDomains:            {Default: false, PreRelease: featuregate.Alpha},
 }
 
