@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	istionetworkingv1beta1 "istio.io/client-go/pkg/apis/networking/v1beta1"
@@ -138,6 +139,13 @@ func (b *Botanist) GetIngressAdvertisedEndpoints(ctx context.Context) ([]gardenc
 		if v, ok := ingress.Labels[v1beta1constants.LabelShootEndpointApplication]; ok && v != "" {
 			application = &v
 		}
+		var priority *int32
+		if v, ok := ingress.Labels[v1beta1constants.LabelShootEndpointPriority]; ok && v != "" {
+			if p, err := strconv.ParseInt(v, 10, 32); err == nil {
+				p32 := int32(p)
+				priority = &p32
+			}
+		}
 		for tlsIdx, tlsItem := range ingress.Spec.TLS {
 			for hostIdx, hostItem := range tlsItem.Hosts {
 				if strings.Contains(hostItem, "*") {
@@ -147,6 +155,7 @@ func (b *Botanist) GetIngressAdvertisedEndpoints(ctx context.Context) ([]gardenc
 					Name:        fmt.Sprintf("ingress/%s/%d/%d", ingress.Name, tlsIdx, hostIdx),
 					URL:         fmt.Sprintf("https://%s", hostItem),
 					Application: application,
+					Priority:    priority,
 				})
 			}
 		}
@@ -181,13 +190,26 @@ func (b *Botanist) GetVirtualServiceAdvertisedEndpoints(ctx context.Context) ([]
 	}
 
 	for _, virtualService := range virtualServiceList.Items {
+		var application *string
+		if v, ok := virtualService.Labels[v1beta1constants.LabelShootEndpointApplication]; ok && v != "" {
+			application = &v
+		}
+		var priority *int32
+		if v, ok := virtualService.Labels[v1beta1constants.LabelShootEndpointPriority]; ok && v != "" {
+			if p, err := strconv.ParseInt(v, 10, 32); err == nil {
+				p32 := int32(p)
+				priority = &p32
+			}
+		}
 		for hostIdx, hostItem := range virtualService.Spec.Hosts {
 			if strings.Contains(hostItem, "*") {
 				continue
 			}
 			result = append(result, gardencorev1beta1.ShootAdvertisedAddress{
-				Name: fmt.Sprintf("virtualservice/%s/%d", virtualService.Name, hostIdx),
-				URL:  fmt.Sprintf("https://%s", hostItem),
+				Name:        fmt.Sprintf("virtualservice/%s/%d", virtualService.Name, hostIdx),
+				URL:         fmt.Sprintf("https://%s", hostItem),
+				Application: application,
+				Priority:    priority,
 			})
 		}
 	}

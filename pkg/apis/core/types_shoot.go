@@ -399,6 +399,8 @@ type ShootAdvertisedAddress struct {
 	URL string
 	// Application is the name of the application this address belongs to. Used by UI clients.
 	Application *string
+	// Priority is used to order addresses within an application group. Higher values take precedence.
+	Priority *int32
 }
 
 // Addons is a collection of configuration for specific addons which are managed by the Gardener.
