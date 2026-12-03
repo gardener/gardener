@@ -42,7 +42,7 @@ require (
 	github.com/gardener/machine-controller-manager v0.63.1
 	github.com/gardener/pvc-autoscaler v0.3.3
 	github.com/gardener/terminal-controller-manager v0.40.0
-	github.com/go-jose/go-jose/v4 v4.1.7
+	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/go-logr/logr v1.4.4
 	github.com/go-test/deep v1.1.1
 	github.com/google/cel-go v0.31.0
