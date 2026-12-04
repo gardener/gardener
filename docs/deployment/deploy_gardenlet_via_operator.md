@@ -158,8 +158,8 @@ gardener.cloud/operation=force-redeploy
 
 > [!TIP]
 > In case of a remote cluster, do not forget:
-> - to create the kubeconfig `Secret`
-> - to re-add the `gardener.cloud/operation=force-redeploy` annotation and the `.spec.kubeconfigSecretRef` to the `Gardenlet` simultaneously. Otherwise, latter will be deleted immediately by the `gardener-operator` due to an existing `Seed` resource
+> - If a previous bootstrap reference is still being cleaned up, wait until `.spec.kubeconfigSecretRef` is `nil` before creating the replacement Secret. Otherwise, cleanup may delete the new Secret.
+> - Set the new `.spec.kubeconfigSecretRef` and `gardener.cloud/operation=force-redeploy` together. With an existing `Seed`, the operator otherwise clears the reference without deploying.
 
 `gardener-operator` will remove the operation annotation after it's done.
 Just like after the initial deployment, it'll also delete the kubeconfig `Secret` and set `.spec.kubeconfigSecretRef` to `nil`, see above.
