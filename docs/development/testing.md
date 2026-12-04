@@ -515,6 +515,18 @@ gsutil cp -r gs://gardener-prow/pr-logs/pull/gardener_gardener/6136/pull-gardene
   - Generally, try to use the default settings for `Eventually` specified via the environment variables.
   - Only set higher timeouts if waiting for long-running reconciliations to be finished.
 
+## Same-Seed Disaster Recovery Tests (Using provider-local)
+
+Run `make ci-e2e-kind-force-restore` to test Seed etcd loss. **This deletes and recreates `local2`**, retaining its host-mounted backup bucket; do not use a setup you want to preserve.
+
+The CI script enables periodic ShootState backups on the unmanaged Seed and runs two E2E phases:
+
+1. `make test-e2e-local-pre-force-restore` creates a Shoot, waits for its persisted secrets to appear in ShootState, and sets the Seed emergency stop before the disaster.
+2. The script recreates the Seed and re-bootstraps gardenlet. Cluster lifecycle commands stay outside Go specs.
+3. `make test-e2e-local-post-force-restore` requests restoration, lifts the emergency stop, verifies Shoot health and unchanged secret data, and deletes the Shoot.
+
+The script creates and removes `FORCE_RESTORE_TEST_STATE` to pass the Shoot UID and expected secrets between phases. This private file contains credentials; never export it as an artifact.
+
 ## Gardener Upgrade Tests (Using provider-local)
 
 Gardener upgrade tests setup a kind cluster and deploy Gardener version `vX.X.X` before upgrading it to a given version `vY.Y.Y`.
