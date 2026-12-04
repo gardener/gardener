@@ -169,7 +169,7 @@ jobs:
     steps:
       - name: Get Federated GitHub Access token
         id: fed-token
-        uses: gardener/cc-utils/.github/actions/github-auth@00522ef3e8504bc7be46394a239a390f112336f6 # 1.2883.0
+        uses: gardener/cc-utils/.github/actions/github-auth@0a7191e4f312b52d67d998ef94a445887aeac0da # 1.2886.0
         with:
           token-server: ${{ vars.FEDERATED_GITHUB_ACCESS_TOKEN_SERVER }}
           repositories: ${{ github.event.repository.name }}
@@ -223,7 +223,7 @@ jobs:
 
           echo "message=${message}" >> "${GITHUB_OUTPUT}"
       - name: Create signed commit and push
-        uses: gardener/cc-utils/.github/actions/signed-commit@00522ef3e8504bc7be46394a239a390f112336f6 # 1.2883.0
+        uses: gardener/cc-utils/.github/actions/signed-commit@0a7191e4f312b52d67d998ef94a445887aeac0da # 1.2886.0
         with:
           token: ${{ steps.fed-token.outputs.token }}
           branch: ${{ github.event.pull_request.head.ref }}
