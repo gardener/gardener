@@ -55,16 +55,17 @@ Recover the hosting Kubernetes cluster separately; `force-restore` only restores
 2. Obtain an administrative kubeconfig and update deployment tooling with the replacement API endpoint and CA.
 3. [Reinstall gardenlet](../deployment/deploy_gardenlet.md) with the same Seed name and backup configuration. Keep the emergency stop set.
 
-For an operator-managed `Gardenlet`, supply a **new** bootstrap Secret and request redeployment in the garden cluster:
+For an operator-managed `Gardenlet`, the replacement cluster's API endpoint and CA require a new kubeconfig. Wait for gardener-operator to clear the old bootstrap reference before creating a new Secret; otherwise an in-flight cleanup may delete the replacement. Then set the new reference and `force-redeploy` together:
 
 ```bash
+kubectl -n <gardenlet-namespace> wait --for=jsonpath='{.spec.kubeconfigSecretRef.name}'= gardenlet/<gardenlet-name> --timeout=5m
 kubectl -n <gardenlet-namespace> create secret generic <new-bootstrap-secret> \
   --from-file=kubeconfig=<replacement-seed-kubeconfig>
 kubectl -n <gardenlet-namespace> patch gardenlet <gardenlet-name> --type=merge \
   -p '{"metadata":{"annotations":{"gardener.cloud/operation":"force-redeploy"}},"spec":{"kubeconfigSecretRef":{"name":"<new-bootstrap-secret>"}}}'
 ```
 
-Gardener-operator deletes bootstrap credentials after deployment. A fresh Secret name avoids races with that cleanup. Set both the new reference and `force-redeploy`; reapplying configuration alone does not redeploy the lost gardenlet.
+Gardener-operator deletes the new bootstrap Secret after deployment. Reapplying configuration alone does not redeploy the lost gardenlet.
 
 Because the emergency stop from Step 1 is already in place, gardenlet will not reconcile any Shoots yet. Wait until the Seed reports ready (`GardenletReady` and `SeedSystemComponentsHealthy` conditions are `True`):
 

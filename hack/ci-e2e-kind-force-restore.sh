@@ -48,8 +48,11 @@ make kind2-down
 make kind2-up
 make seed2-up
 
-# Redeploy gardenlet with the recreated Seed's endpoint and CA. Use a fresh bootstrap Secret name
-# so gardener-operator's cleanup of the initial deployment cannot delete these credentials.
+# Wait for gardener-operator to clean up the bootstrap reference reapplied by seed2-up.
+KUBECONFIG="$KUBECONFIG_VIRTUAL_GARDEN_CLUSTER" kubectl wait -n garden \
+  --for=jsonpath='{.spec.kubeconfigSecretRef.name}'= gardenlet/local2 --timeout=5m
+
+# The recreated Seed has a new endpoint and CA. Use a fresh kubeconfig Secret and request redeployment together.
 KUBECONFIG="$KUBECONFIG_VIRTUAL_GARDEN_CLUSTER" kubectl -n garden create secret generic seed-local2-force-redeploy \
   --from-file=kubeconfig=dev-setup/gardenlet/components/kubeconfigs/seed-local2/kubeconfig-gardener-operator \
   --dry-run=client -o yaml | KUBECONFIG="$KUBECONFIG_VIRTUAL_GARDEN_CLUSTER" kubectl apply -f -
