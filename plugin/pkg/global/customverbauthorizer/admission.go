@@ -22,7 +22,9 @@ import (
 	"k8s.io/apiserver/pkg/authorization/authorizer"
 
 	"github.com/gardener/gardener/pkg/api/core/helper"
+	v1beta1helper "github.com/gardener/gardener/pkg/api/core/v1beta1/helper"
 	"github.com/gardener/gardener/pkg/apis/core"
+	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	admissioninitializer "github.com/gardener/gardener/pkg/apiserver/admission/initializer"
 	gardencoreinformers "github.com/gardener/gardener/pkg/client/core/informers/externalversions"
 	plugin "github.com/gardener/gardener/plugin/pkg"
@@ -239,7 +241,36 @@ func (c *CustomVerbAuthorizer) admitShoots(ctx context.Context, a admission.Attr
 	}
 
 	if mustCheckIfShootIsSelfHosted(oldObj, obj) {
-		return c.authorize(ctx, a, CustomVerbShootMarkSelfHosted, "modify .spec.provider.workers[].controlPlane")
+		if err := c.authorize(ctx, a, CustomVerbShootMarkSelfHosted, "modify .spec.provider.workers[].controlPlane"); err != nil {
+			return err
+		}
+	}
+
+	// Require binding permission to initiate restore, but let gardenlet resume an accepted restore
+	// without binding privileges. Retaining the annotation before Restore starts still requires permission.
+	restoreInProgress := oldObj.Annotations[v1beta1constants.GardenerOperation] == v1beta1constants.GardenerOperationForceRestore &&
+		obj.Annotations[v1beta1constants.GardenerOperation] == v1beta1constants.GardenerOperationForceRestore &&
+		apiequality.Semantic.DeepEqual(oldObj.Spec, obj.Spec) &&
+		oldObj.Status.LastOperation != nil && oldObj.Status.LastOperation.Type == core.LastOperationTypeRestore &&
+		oldObj.Status.LastOperation.State != core.LastOperationStateSucceeded
+	if a.GetSubresource() == "" && !restoreInProgress && sets.New(v1beta1helper.GetShootGardenerOperations(obj.Annotations)...).Has(v1beta1constants.GardenerOperationForceRestore) {
+		decision, _, err := c.authorizer.Authorize(ctx, authorizer.AttributesRecord{
+			User:            a.GetUserInfo(),
+			APIGroup:        core.GroupName,
+			APIVersion:      a.GetResource().Version,
+			Resource:        "shoots",
+			Subresource:     "binding",
+			Namespace:       a.GetNamespace(),
+			Name:            a.GetName(),
+			Verb:            "update",
+			ResourceRequest: true,
+		})
+		if err != nil {
+			return err
+		}
+		if decision != authorizer.DecisionAllow {
+			return admission.NewForbidden(a, fmt.Errorf("user %q is not allowed to request force-restore: update permission on shoots/binding is required", a.GetUserInfo().GetName()))
+		}
 	}
 
 	return nil

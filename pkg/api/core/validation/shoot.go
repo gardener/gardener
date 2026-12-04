@@ -3459,6 +3459,12 @@ func validateShootOperations(operations, maintenanceOperations []string, shoot *
 	if operationsSet.HasAny(maintenanceOperations...) {
 		allErrs = append(allErrs, field.Forbidden(fldPath, fmt.Sprintf("annotations %s and %s must not have any equal operations", fldPathOp, fldPathMaintOp)))
 	}
+	if maintenanceOperationsSet.Has(v1beta1constants.GardenerOperationForceRestore) {
+		allErrs = append(allErrs, field.Forbidden(fldPathMaintOp, "force-restore must be requested explicitly via gardener.cloud/operation"))
+	}
+	if operationsSet.Has(v1beta1constants.GardenerOperationForceRestore) && len(maintenanceOperations) > 0 {
+		allErrs = append(allErrs, field.Forbidden(fldPathOp, "force-restore cannot be combined with maintenance operations"))
+	}
 
 	for _, op := range operations {
 		if forbiddenETCDEncryptionKeyShootOperationsWithK8s134.Has(op) && !k8sLess134 {

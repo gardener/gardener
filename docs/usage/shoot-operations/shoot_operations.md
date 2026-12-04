@@ -41,6 +41,8 @@ kubectl -n garden-<project-name> annotate shoot <shoot-name> gardener.cloud/oper
 
 Operators can use `gardener.cloud/operation=force-restore` to recover a Shoot control plane after an unmanaged Seed loses its ETCD data. The operation reuses the existing backup bucket without copying backups and is not supported for self-hosted Shoots.
 
+This requires `update` permission on `shoots/binding`, a pre-disaster ShootState backup, and an absent control plane namespace. Do not combine it with other immediate or maintenance operations.
+
 Follow the [Seed disaster recovery procedure](../../operations/disaster_recovery_seed.md), including stopping Shoot reconciliations before bringing the recovered gardenlet online. Do not use this operation for routine reconciliation or migration to another Seed.
 
 ## Force-update a worker pool with InPlace update strategy
