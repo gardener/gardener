@@ -745,6 +745,7 @@ var _ = Describe("Seed controller tests", func() {
 				expectedManagedResources := []string{
 					"dependency-watchdog-weeder",
 					"dependency-watchdog-prober",
+					"fluent-operator-custom-resources",
 					"istio-basic-auth-server",
 					"system",
 					"prometheus-cache",
@@ -763,7 +764,6 @@ var _ = Describe("Seed controller tests", func() {
 						"vali",
 						"fluent-bit",
 						"fluent-operator",
-						"fluent-operator-custom-resources",
 						"prometheus-operator",
 						"perses-operator",
 						"victoria-operator",
