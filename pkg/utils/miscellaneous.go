@@ -246,8 +246,8 @@ var (
 	ResolveBindAddress = utilnet.ResolveBindAddress
 )
 
-// ChooseHostIP resolves the host's IP address for the preferred IP family using the default route.
-func ChooseHostIP(preferIPv6 bool) (net.IP, error) {
+// chooseHostIP resolves the host's IP address for the preferred IP family using the default route.
+func chooseHostIP(preferIPv6 bool) (net.IP, error) {
 	bindAddress := net.IPv4zero
 	if preferIPv6 {
 		bindAddress = net.IPv6unspecified
@@ -256,7 +256,8 @@ func ChooseHostIP(preferIPv6 bool) (net.IP, error) {
 }
 
 // MachineIP returns the IP address based on the given hostname. It prefers IPv6 addresses if indicated, yet falling
-// back to any available address.
+// back to any available address. If hostname lookup fails or yields no address, it falls back to resolving the host's
+// IP address via the default route.
 // Similar to https://github.com/kubernetes/kubernetes/blob/ec9f0d55360f74337f9ef40879434a063821ff5b/pkg/kubelet/nodestatus/setters.go#L162-L178
 func MachineIP(hostName string, preferIPv6 bool) (net.IP, error) {
 	if addrs, err := LookupIP(hostName); err == nil {
@@ -265,7 +266,7 @@ func MachineIP(hostName string, preferIPv6 bool) (net.IP, error) {
 		}
 	}
 
-	ip, err := ChooseHostIP(preferIPv6)
+	ip, err := chooseHostIP(preferIPv6)
 	if err != nil {
 		return nil, fmt.Errorf("failed to determine IP address for machine %s from default route: %w", hostName, err)
 	}

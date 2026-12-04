@@ -412,7 +412,7 @@ baz`, spaces)).To(Equal(`foo
 			net.ParseIP("2001:db8::1"),
 			"",
 		),
-		Entry("should fall back to ChooseHostIP (IPv4) when LookupIP fails",
+		Entry("should fall back to chooseHostIP (IPv4) when LookupIP fails",
 			false,
 			func(string) ([]net.IP, error) {
 				return nil, fmt.Errorf("fake")
@@ -424,7 +424,7 @@ baz`, spaces)).To(Equal(`foo
 			net.ParseIP("10.0.0.2"),
 			"",
 		),
-		Entry("should fall back to ChooseHostIP (IPv6) when LookupIP fails and preferIPv6 is true",
+		Entry("should fall back to chooseHostIP (IPv6) when LookupIP fails and preferIPv6 is true",
 			true,
 			func(string) ([]net.IP, error) {
 				return nil, fmt.Errorf("fake")
@@ -436,7 +436,7 @@ baz`, spaces)).To(Equal(`foo
 			net.ParseIP("2001:db8::2"),
 			"",
 		),
-		Entry("should fall back to ChooseHostIP when LookupIP returns no addresses",
+		Entry("should fall back to chooseHostIP when LookupIP returns no addresses",
 			false,
 			func(string) ([]net.IP, error) {
 				return nil, nil
@@ -448,7 +448,7 @@ baz`, spaces)).To(Equal(`foo
 			net.ParseIP("10.0.0.3"),
 			"",
 		),
-		Entry("should return an error when both LookupIP and ChooseHostIP fail",
+		Entry("should return an error when both LookupIP and chooseHostIP fail",
 			false,
 			func(string) ([]net.IP, error) {
 				return nil, fmt.Errorf("fake")
