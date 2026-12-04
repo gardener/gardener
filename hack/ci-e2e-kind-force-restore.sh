@@ -19,9 +19,14 @@ export GARDENLET_PROFILE_SUFFIX=force-restore
 make kind-up
 make kind2-up
 
+# This file contains secret data. Keep it private, outside the exported artifacts, and remove it on exit.
+FORCE_RESTORE_TEST_STATE="$(mktemp "${TMPDIR:-/tmp}/gardener-force-restore.XXXXXX")"
+export FORCE_RESTORE_TEST_STATE
+
 # export all container logs and events after test execution
 trap "
   set +e
+  ( rm -f '$FORCE_RESTORE_TEST_STATE' )
   ( export_artifacts_host_services; export_artifacts_infra; export_artifacts_load_balancers )
   ( export KUBECONFIG=$KUBECONFIG_RUNTIME_CLUSTER; export_artifacts 'gardener-local'; export_resource_yamls_for garden )
   ( export KUBECONFIG=$KUBECONFIG_VIRTUAL_GARDEN_CLUSTER; export cluster_name='virtual-garden'; export_resource_yamls_for seeds shoots bastions.operations.gardener.cloud etcds leases; export_events_for_shoots )
@@ -35,4 +40,20 @@ trap "
 make operator-up garden-up
 make seed2-up
 
-make test-e2e-local-force-restore
+make test-e2e-local-pre-force-restore
+
+# The pre-restore phase has saved comparison data and stopped Shoot reconciliations.
+# Recreate only the Seed's Kind cluster; its host-mounted backup bucket survives.
+make kind2-down
+make kind2-up
+make seed2-up
+
+# Redeploy gardenlet with the recreated Seed's endpoint and CA. Use a fresh bootstrap Secret name
+# so gardener-operator's cleanup of the initial deployment cannot delete these credentials.
+KUBECONFIG="$KUBECONFIG_VIRTUAL_GARDEN_CLUSTER" kubectl -n garden create secret generic seed-local2-force-redeploy \
+  --from-file=kubeconfig=dev-setup/gardenlet/components/kubeconfigs/seed-local2/kubeconfig-gardener-operator \
+  --dry-run=client -o yaml | KUBECONFIG="$KUBECONFIG_VIRTUAL_GARDEN_CLUSTER" kubectl apply -f -
+KUBECONFIG="$KUBECONFIG_VIRTUAL_GARDEN_CLUSTER" kubectl -n garden patch gardenlet local2 --type=merge \
+  -p '{"metadata":{"annotations":{"gardener.cloud/operation":"force-redeploy"}},"spec":{"kubeconfigSecretRef":{"name":"seed-local2-force-redeploy"}}}'
+
+make test-e2e-local-post-force-restore
