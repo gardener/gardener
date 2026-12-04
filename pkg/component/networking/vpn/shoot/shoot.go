@@ -64,6 +64,21 @@ const (
 	volumeMountPathDevNetTun = "/dev/net/tun"
 )
 
+// ClientCommonName is the common name of the (non-HA) vpn-shoot client certificate and the base name for the
+// per-index HA client certificate common names.
+const ClientCommonName = "vpn-shoot-client"
+
+// ClientCommonNameForIndex returns the common name of the HA vpn-shoot client certificate for the given client index.
+// suffix is empty for the permanent clients; it is set (e.g. "temp") for the temporary clients used during live
+// control plane migration, yielding names such as "vpn-shoot-client-temp-0".
+func ClientCommonNameForIndex(suffix string, index int) string {
+	name := ClientCommonName
+	if suffix != "" {
+		name += "-" + suffix
+	}
+	return fmt.Sprintf("%s-%d", name, index)
+}
+
 // ReversedVPNValues contains the configuration values for the ReversedVPN.
 type ReversedVPNValues struct {
 	// Header is the header value for the ReversedVPN.
@@ -272,8 +287,8 @@ func (v *vpnShoot) Deploy(ctx context.Context) error {
 
 	var (
 		config = &secretsutils.CertificateSecretConfig{
-			Name:                        "vpn-shoot-client",
-			CommonName:                  "vpn-shoot-client",
+			Name:                        ClientCommonName,
+			CommonName:                  ClientCommonName,
 			CertType:                    secretsutils.ClientCert,
 			SkipPublishingCACertificate: true,
 		}
@@ -300,7 +315,7 @@ func (v *vpnShoot) Deploy(ctx context.Context) error {
 		})
 	} else {
 		for i := 0; i < v.values.HighAvailabilityNumberOfShootClients; i++ {
-			config.Name = fmt.Sprintf("vpn-shoot-client-%d", i)
+			config.Name = ClientCommonNameForIndex("", i)
 			config.CommonName = config.Name
 			secret, err := v.secretsManager.Generate(ctx, config, secretsmanager.SignedByCA(signingCA), secretsmanager.Rotate(secretsmanager.InPlace))
 			if err != nil {
