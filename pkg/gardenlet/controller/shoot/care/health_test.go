@@ -1416,12 +1416,12 @@ var _ = Describe("health check", func() {
 	})
 
 	Describe("#CheckSystemdUnitsReady", func() {
-		It("should return nil when no nodes have the condition", func() {
+		It("should return error when a node does not report the condition", func() {
 			nodes := []*corev1.Node{
 				{ObjectMeta: metav1.ObjectMeta{Name: "node1"}},
 			}
 
-			Expect(CheckSystemdUnitsReady(nodes)).To(Succeed())
+			Expect(CheckSystemdUnitsReady(nodes)).To(MatchError(ContainSubstring(`node "node1": SystemdUnitsReady condition not reported`)))
 		})
 
 		It("should return nil when all nodes report healthy systemd units", func() {
@@ -1914,6 +1914,10 @@ func newNode(labels labels.Set, annotations map[string]string, kubeletVersion st
 			Conditions: []corev1.NodeCondition{
 				{
 					Type:   corev1.NodeReady,
+					Status: corev1.ConditionTrue,
+				},
+				{
+					Type:   "SystemdUnitsReady",
 					Status: corev1.ConditionTrue,
 				},
 			},

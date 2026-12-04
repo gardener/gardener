@@ -866,16 +866,23 @@ func CheckNodeAgentLeases(nodeList []*corev1.Node, leaseList *coordinationv1.Lea
 }
 
 // CheckSystemdUnitsReady checks if all nodes report healthy systemd units.
-// TODO(rfranzke): Make the condition mandatory after Gardener v1.143 has been released.
-// Nodes without the SystemdUnitsReady condition are skipped for backward compatibility.
 func CheckSystemdUnitsReady(nodes []*corev1.Node) error {
 	var unhealthyNodes []string
 
 	for _, node := range nodes {
+		var conditionFound bool
+
 		for _, condition := range node.Status.Conditions {
-			if condition.Type == nodeagentconfigv1alpha1.ConditionTypeSystemdUnitsReady && condition.Status != corev1.ConditionTrue {
-				unhealthyNodes = append(unhealthyNodes, fmt.Sprintf("node %q: %s", node.Name, condition.Message))
+			if condition.Type == nodeagentconfigv1alpha1.ConditionTypeSystemdUnitsReady {
+				conditionFound = true
+				if condition.Status != corev1.ConditionTrue {
+					unhealthyNodes = append(unhealthyNodes, fmt.Sprintf("node %q: %s", node.Name, condition.Message))
+				}
 			}
+		}
+
+		if !conditionFound {
+			unhealthyNodes = append(unhealthyNodes, fmt.Sprintf("node %q: %s condition not reported", node.Name, nodeagentconfigv1alpha1.ConditionTypeSystemdUnitsReady))
 		}
 	}
 
