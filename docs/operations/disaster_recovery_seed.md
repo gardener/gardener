@@ -11,6 +11,8 @@ This document describes how to recover Shoot control planes after an etcd disast
 
 This applies to unmanaged Seeds (i.e., Seeds that are not backed by a `ManagedSeed` resource).
 
+Ordinary Shoots are supported when their hosting Seed has pre-disaster ShootState backups. Gardener disables periodic ShootState backups on ManagedSeeds regardless of `concurrentSyncs`, to limit landscape-wide costs. Shoots hosted there, or without pre-disaster backups, are outside this procedure's scope.
+
 ## Background
 
 The standard Gardener [control plane migration](./control_plane_migration.md) flow copies ETCD backups from the source Seed's backup bucket to the destination Seed's backup bucket. When recovering on the **same** Seed, this copy step is unnecessary. The `force-restore` operation annotation skips the backup copy and restores the control plane from the existing backups.
@@ -22,6 +24,8 @@ The standard Gardener [control plane migration](./control_plane_migration.md) fl
 - The Seed cluster can be recovered in place (same backup bucket), and its gardenlet can be brought back up.
 - Each Shoot's etcd data was backed up by `etcd-backup-restore` to the backup bucket before the disaster, and the backup bucket is still intact and reachable.
 - A current `ShootState` exists in the garden cluster for each affected Shoot. Enable the gardenlet's periodic ShootState backups (`controllers.shootState.concurrentSyncs > 0`) before the disaster. The restore uses the saved credentials and extension state, including infrastructure and machines.
+- The operator requesting `force-restore` has permission to update both the Shoot and its `shoots/binding` subresource, as required for control plane migration.
+- The affected Shoot's control plane namespace is absent from the recovered Seed. Gardenlet verifies this before starting a new restore; incomplete restores can resume after recreating it.
 
 > [!IMPORTANT]
 > Set the emergency stop (Step 1) **before** the recovered gardenlet comes back up. A Shoot's
@@ -45,7 +49,31 @@ This blocks gardenlet from picking up any Shoot reconciliation until you lift th
 
 ### 2. Recover the Seed Cluster
 
-Recover the Seed cluster in place (reusing the same backup bucket) and bring its gardenlet back up. Because the emergency stop from Step 1 is already in place, gardenlet will not reconcile any Shoots yet. Wait until the Seed reports ready (`GardenletReady` and `SeedSystemComponentsHealthy` conditions are `True`).
+Recover the hosting Kubernetes cluster separately; `force-restore` only restores Shoot control planes. Provisioning commands depend on your distribution and infrastructure provider:
+
+1. Fence or shut down the old Seed cluster. Provision a replacement matching the Seed's networking, storage, and capacity requirements. Preserve the garden-cluster Seed, BackupBucket, BackupEntries, and bucket credentials. The bucket holds Shoot backups, not the Seed's etcd data.
+2. Obtain an administrative kubeconfig and update deployment tooling with the replacement API endpoint and CA.
+3. [Reinstall gardenlet](../deployment/deploy_gardenlet.md) with the same Seed name and backup configuration. Keep the emergency stop set.
+
+For an operator-managed `Gardenlet`, supply a **new** bootstrap Secret and request redeployment in the garden cluster:
+
+```bash
+kubectl -n <gardenlet-namespace> create secret generic <new-bootstrap-secret> \
+  --from-file=kubeconfig=<replacement-seed-kubeconfig>
+kubectl -n <gardenlet-namespace> patch gardenlet <gardenlet-name> --type=merge \
+  -p '{"metadata":{"annotations":{"gardener.cloud/operation":"force-redeploy"}},"spec":{"kubeconfigSecretRef":{"name":"<new-bootstrap-secret>"}}}'
+```
+
+Gardener-operator deletes bootstrap credentials after deployment. A fresh Secret name avoids races with that cleanup. Set both the new reference and `force-redeploy`; reapplying configuration alone does not redeploy the lost gardenlet.
+
+Because the emergency stop from Step 1 is already in place, gardenlet will not reconcile any Shoots yet. Wait until the Seed reports ready (`GardenletReady` and `SeedSystemComponentsHealthy` conditions are `True`):
+
+```bash
+kubectl wait seed <seed-name> --for=condition=GardenletReady --timeout=20m
+kubectl wait seed <seed-name> --for=condition=SeedSystemComponentsHealthy --timeout=20m
+```
+
+For a local example, see the [Kind disaster recovery test](../development/testing.md#same-seed-disaster-recovery-tests-using-provider-local).
 
 ### 3. Annotate Each Affected Shoot with `force-restore`
 
@@ -64,7 +92,7 @@ kubectl get shoots --all-namespaces -o json | \
   jq -r --arg seed '<seed-name>' '.items[] | select(.spec.seedName == $seed) | [.metadata.namespace, .metadata.name] | @tsv'
 ```
 
-Do not apply `force-restore` to Shoots on healthy Seeds or combine it with other operation annotations.
+`force-restore` must be requested explicitly, without other immediate or maintenance operations. Gardenlet checks namespace absence, not Seed health: the recovered Seed must already be ready.
 
 ### 4. Lift the Emergency Stop
 
@@ -95,6 +123,7 @@ A Shoot in restore phase will have `status.lastOperation.type: Restore`.
 
 ## Notes
 
+- **Authorization during restore**: status updates, annotation removal, and retaining the annotation during an incomplete Restore need no additional binding permission.
 - **Generation bump on annotation**: the Gardener API server bumps the Shoot generation when `force-restore` is set, including when the previous operation is `Failed`. This triggers reconciliation without a spec change. The Shoot must already have a `status.lastOperation`.
 - **Annotation removal**: gardenlet removes the `force-restore` annotation automatically once etcd is ready. No manual cleanup is needed.
 - **Self-hosted Shoots**: the Gardener API server rejects `force-restore` for self-hosted Shoots. These follow a different recovery path.
