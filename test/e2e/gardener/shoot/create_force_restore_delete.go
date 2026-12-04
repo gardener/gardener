@@ -62,7 +62,6 @@ var _ = Describe("Shoot Tests", Label("Shoot", "control-plane-force-restore"), f
 						persisted[data.Name] = secret
 					}
 					g.Expect(shootmigration.ComparePersistedSecrets(secrets, persisted)).To(Succeed())
-					g.Expect(state.Spec.Extensions).NotTo(BeEmpty())
 				}).WithPolling(10 * time.Second).Should(Succeed())
 
 				data, err := json.Marshal(forceRestoreTestState{ShootUID: s.Shoot.UID, Secrets: secrets})

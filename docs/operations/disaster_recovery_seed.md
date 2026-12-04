@@ -55,10 +55,9 @@ Recover the hosting Kubernetes cluster separately; `force-restore` only restores
 2. Obtain an administrative kubeconfig and update deployment tooling with the replacement API endpoint and CA.
 3. [Reinstall gardenlet](../deployment/deploy_gardenlet.md) with the same Seed name and backup configuration. Keep the emergency stop set.
 
-For an operator-managed `Gardenlet`, the replacement cluster's API endpoint and CA require a new kubeconfig. Wait for gardener-operator to clear the old bootstrap reference before creating a new Secret; otherwise an in-flight cleanup may delete the replacement. Then set the new reference and `force-redeploy` together:
+For an operator-managed `Gardenlet`, the replacement cluster's API endpoint and CA require a new kubeconfig. Wait until gardener-operator clears the old `.spec.kubeconfigSecretRef` before creating a new Secret; otherwise cleanup may delete the replacement. Then set the new reference and `force-redeploy` together:
 
 ```bash
-kubectl -n <gardenlet-namespace> wait --for=jsonpath='{.spec.kubeconfigSecretRef.name}'= gardenlet/<gardenlet-name> --timeout=5m
 kubectl -n <gardenlet-namespace> create secret generic <new-bootstrap-secret> \
   --from-file=kubeconfig=<replacement-seed-kubeconfig>
 kubectl -n <gardenlet-namespace> patch gardenlet <gardenlet-name> --type=merge \
