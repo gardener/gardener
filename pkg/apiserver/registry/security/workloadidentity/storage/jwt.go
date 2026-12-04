@@ -18,6 +18,7 @@ import (
 	"k8s.io/klog/v2"
 	"k8s.io/utils/ptr"
 
+	"github.com/gardener/gardener/pkg/admissioncontroller/gardenletidentity"
 	seedidentity "github.com/gardener/gardener/pkg/admissioncontroller/gardenletidentity/seed"
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
@@ -141,20 +142,17 @@ func (r *TokenRequestREST) resolveContextObject(user user.Info, ctxObj *security
 		return nil, nil
 	}
 
-	if !slices.Contains(user.GetGroups(), v1beta1constants.SeedsGroup) {
+	// Context claims are only issued for gardenlets, other requesters get tokens without them.
+	requesterSeedName, isSeed, userType := seedidentity.FromUserInfoInterface(user)
+	if !isSeed || userType != gardenletidentity.UserTypeGardenlet {
 		return nil, nil
-	}
-
-	requesterSeedName, isSeed, _ := seedidentity.FromUserInfoInterface(user)
-	if !isSeed {
-		return nil, apierrors.NewForbidden(securityapi.Resource("workloadidentities"), "", errors.New("cannot determine the seed of the requester"))
 	}
 
 	// The context claims are only trustworthy if they are bound to the requester, hence context objects not related to
 	// the requesting seed are rejected. Non-existing objects, objects of other seeds, and UID mismatches result in the
 	// same error, so that requesters can neither learn about the existence nor the UIDs of objects of other seeds.
 	contextObjectNotAvailable := func(reason string) error {
-		klog.InfoS("Rejecting workload identity token request because the context object is not available to the requester",
+		klog.InfoS("Rejecting workload identity token request because the context object is not bound to the requester",
 			"workloadIdentity", workloadIdentity.Namespace+"/"+workloadIdentity.Name, "contextObject", ctxObjectKey(ctxObj), "seed", requesterSeedName, "reason", reason)
 		return apierrors.NewForbidden(securityapi.Resource("workloadidentities"), workloadIdentity.Name, fmt.Errorf("context object %s does not exist or is not related to seed %q", ctxObjectKey(ctxObj), requesterSeedName))
 	}
