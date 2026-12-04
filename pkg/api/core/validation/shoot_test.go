@@ -6205,6 +6205,23 @@ var _ = Describe("Shoot Validation Tests", func() {
 				Entry("gardener.cloud/operation=force-restore", "gardener.cloud/operation", "force-restore"),
 			)
 
+			DescribeTable("force-restore must be explicit and exclusive", func(operation, maintenanceOperation, detail string) {
+				shoot.Spec.SeedName = new("seed")
+				shoot.Status.SeedName = new("seed")
+				shoot.Annotations = map[string]string{
+					v1beta1constants.GardenerOperation:            operation,
+					v1beta1constants.GardenerMaintenanceOperation: maintenanceOperation,
+				}
+				Expect(ValidateShoot(shoot)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
+					"Type":   Equal(field.ErrorTypeForbidden),
+					"Detail": Equal(detail),
+				}))))
+			},
+				Entry("combined immediate operations", "force-restore;reconcile", "", "operation 'force-restore' is not permitted to be run in parallel with other operations"),
+				Entry("combined maintenance operation", "force-restore", "reconcile", "force-restore cannot be combined with maintenance operations"),
+				Entry("scheduled restore", "", "force-restore", "force-restore must be requested explicitly via gardener.cloud/operation"),
+			)
+
 			DescribeTable("force-restore requires an unchanged Seed assignment",
 				func(specSeedName, statusSeedName *string, deleting, allowed bool) {
 					shoot.Spec.SeedName = specSeedName
