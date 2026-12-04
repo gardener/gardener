@@ -21,6 +21,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apiserver/pkg/authentication/serviceaccount"
 	"k8s.io/apiserver/pkg/authentication/user"
 
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
@@ -32,6 +33,7 @@ import (
 	gardencorev1beta1listers "github.com/gardener/gardener/pkg/client/core/listers/core/v1beta1"
 	securityinformers "github.com/gardener/gardener/pkg/client/security/informers/externalversions"
 	securityv1alpha1informers "github.com/gardener/gardener/pkg/client/security/informers/externalversions/security/v1alpha1"
+	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
 	. "github.com/gardener/gardener/pkg/utils/test/matchers"
 	"github.com/gardener/gardener/pkg/utils/workloadidentity"
 )
@@ -732,19 +734,25 @@ var _ = Describe("#TokenRequest", func() {
 			Expect(ctxObjects).To(BeNil())
 		})
 
-		It("should forbid requesters in the seeds group without a seed identity", func() {
-			contextObject := &securityapi.ContextObject{
-				APIVersion: gardencorev1beta1.SchemeGroupVersion.String(),
-				Kind:       "Seed",
-				Name:       seedName,
-				UID:        seedUID,
-			}
-			invalidSeedUser := &user.DefaultInfo{Name: "foo", Groups: []string{v1beta1constants.SeedsGroup}}
+		DescribeTable("should not resolve the context object for requesters without a gardenlet identity",
+			func(requester user.Info) {
+				contextObject := &securityapi.ContextObject{
+					APIVersion: gardencorev1beta1.SchemeGroupVersion.String(),
+					Kind:       "Seed",
+					Name:       seedName,
+					UID:        seedUID,
+				}
 
-			ctxObjects, err := r.resolveContextObject(invalidSeedUser, contextObject, workloadIdentity)
-			Expect(err).To(BeForbiddenError())
-			Expect(ctxObjects).To(BeNil())
-		})
+				ctxObjects, err := r.resolveContextObject(requester, contextObject, workloadIdentity)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(ctxObjects).To(BeNil())
+			},
+			Entry("user in the seeds group without a seed identity", &user.DefaultInfo{Name: "foo", Groups: []string{v1beta1constants.SeedsGroup}}),
+			Entry("extension service account of the seed", &user.DefaultInfo{
+				Name:   serviceaccount.MakeUsername(gardenerutils.SeedNamespaceNamePrefix+seedName, v1beta1constants.ExtensionGardenServiceAccountPrefix+"provider-local"),
+				Groups: serviceaccount.MakeGroupNames(gardenerutils.SeedNamespaceNamePrefix + seedName),
+			}),
+		)
 
 		Context("context object not related to the requesting seed", func() {
 			const otherSeedName = "other-seed"
