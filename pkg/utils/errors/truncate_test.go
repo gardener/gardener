@@ -25,6 +25,15 @@ var _ = Describe("#TruncateLastErrors", func() {
 			Description: strings.Repeat("a", 4091) + "[...]",
 		}}))
 	})
+	It("should not cut off multi-byte unicode code points in the middle during truncation", func() {
+		result := errorsutils.TruncateLastErrors([]gardencorev1beta1.LastError{{
+			Description: strings.Repeat("🌱", 1025), // Each plant is 4 bytes, so 4100 bytes total
+		}}, logr.Discard())
+
+		Expect(result).To(Equal([]gardencorev1beta1.LastError{{
+			Description: strings.Repeat("🌱", 1022) + "[...]", // If Unicode truncation was broken, this would instead hold 1022 full plants + a 3/4 plant (i.e. 3 garbage bytes) + "[...]"
+		}}))
+	})
 })
 
 var _ = Describe("#TruncateOperationDescription", func() {
