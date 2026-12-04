@@ -247,7 +247,7 @@ func TruncateLastErrors(lastErrors []gardencorev1beta1.LastError, log logr.Logge
 		if len(result[i].Description) <= maxDescriptionLen {
 			continue
 		}
-		log.Error(fmt.Errorf("%s", result[i].Description), "Shoot error exceeds allowed maximum")
+		log.Error(fmt.Errorf("Shoot error exceeds allowed maximum"), "Truncating shoot error description in status", "lastError", result[i])
 		result[i].Description = truncateString(result[i].Description, maxDescriptionLen)
 	}
 	return result
