@@ -361,6 +361,33 @@ kubeConfigFile: /etc/kubernetes/admission-kubeconfigs/validatingadmissionwebhook
 `))
 		})
 
+		It("should enforce the kubeConfigFile for the ImagePolicyWebhook admission plugin regardless of the top-level key's case", func() {
+			admissionPlugins := []AdmissionPluginConfig{
+				{
+					AdmissionPlugin: gardencorev1beta1.AdmissionPlugin{
+						Name: "ImagePolicyWebhook",
+						Config: &runtime.RawExtension{Raw: []byte(`imagePolicy:
+  defaultAllow: true
+imagepolicy:
+  kubeConfigFile: /etc/kubernetes/admission/imagepolicywebhook.yaml
+`)},
+					},
+					Kubeconfig: []byte("foo"),
+				},
+			}
+
+			configMap := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "apiserver-admission-config", Namespace: namespace}}
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(configMap), configMap)).To(BeNotFoundError())
+
+			Expect(ReconcileConfigMapAdmission(ctx, fakeClient, configMap, Values{EnabledAdmissionPlugins: admissionPlugins})).To(Succeed())
+
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(configMap), configMap)).To(Succeed())
+			Expect(configMap.Data).To(HaveKeyWithValue("imagepolicywebhook.yaml", `imagePolicy:
+  defaultAllow: true
+  kubeConfigFile: /etc/kubernetes/admission-kubeconfigs/imagepolicywebhook-kubeconfig.yaml
+`))
+		})
+
 		It("should fail when webhook admission plugin config uses the removed apiserver.config.k8s.io/v1alpha1 version", func() {
 			admissionPlugins := []AdmissionPluginConfig{
 				{

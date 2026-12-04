@@ -158,6 +158,15 @@ kind: WebhookAdmissionConfiguration`, webhookadmissionv1.SchemeGroupVersion.Stri
 		if err := yaml.Unmarshal(plugin.Config.Raw, &config); err != nil {
 			return nil, fmt.Errorf("failed to unmarshal plugin configuration for %s: %w", plugin.Name, err)
 		}
+
+		// The kube-apiserver matches the configuration keys case-insensitively, so drop any case variant of the keys
+		// before setting the canonical ones. Otherwise, a variant like `imagepolicy` or `kubeconfigfile` would survive
+		// and override our value.
+		for key := range config {
+			if strings.EqualFold(key, "imagePolicy") && key != "imagePolicy" {
+				delete(config, key)
+			}
+		}
 		if config["imagePolicy"] == nil {
 			return nil, fmt.Errorf(`expected "imagePolicy" key in configuration but it does not exist`)
 		}
@@ -167,9 +176,6 @@ kind: WebhookAdmissionConfiguration`, webhookadmissionv1.SchemeGroupVersion.Stri
 			return nil, fmt.Errorf(`expected "imagePolicy" key in configuration to be a map but it is not`)
 		}
 
-		// The kube-apiserver matches the configuration keys case-insensitively, so drop any case variant of the key
-		// before setting the canonical one. Otherwise, a variant like `kubeconfigfile` would survive and override our
-		// value.
 		for key := range imagePolicy {
 			if strings.EqualFold(key, "kubeConfigFile") {
 				delete(imagePolicy, key)
