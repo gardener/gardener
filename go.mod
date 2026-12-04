@@ -110,7 +110,7 @@ require (
 	k8s.io/kubelet v0.37.3
 	k8s.io/metrics v0.37.3
 	k8s.io/pod-security-admission v0.37.3
-	k8s.io/utils v0.0.0-20261023123148-ca04ba58ecab
+	k8s.io/utils v0.0.0-20261203222508-229abab9d2c4
 	sigs.k8s.io/controller-runtime v0.25.3
 	sigs.k8s.io/yaml v1.6.0
 )
