@@ -530,6 +530,8 @@ type Addons struct {
 	// KubernetesDashboard holds configuration settings for the kubernetes dashboard addon.
 	// +optional
 	KubernetesDashboard *KubernetesDashboard `json:"kubernetesDashboard,omitempty" protobuf:"bytes,1,opt,name=kubernetesDashboard"`
+	// NginxIngress  is tombstoned to show why 2 is reserved protobuf tag.
+	// NginxIngress *NginxIngress `json:"nginxIngress,omitempty" protobuf:"bytes,2,opt,name=nginxIngress"`
 }
 
 // Addon allows enabling or disabling a specific addon and is used to derive from.

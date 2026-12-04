@@ -5781,16 +5781,18 @@ func (m *Ingress) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 	_ = i
 	var l int
 	_ = l
-	{
-		size, err := m.Controller.MarshalToSizedBuffer(dAtA[:i])
-		if err != nil {
-			return 0, err
+	if m.Controller != nil {
+		{
+			size, err := m.Controller.MarshalToSizedBuffer(dAtA[:i])
+			if err != nil {
+				return 0, err
+			}
+			i -= size
+			i = encodeVarintGenerated(dAtA, i, uint64(size))
 		}
-		i -= size
-		i = encodeVarintGenerated(dAtA, i, uint64(size))
+		i--
+		dAtA[i] = 0x12
 	}
-	i--
-	dAtA[i] = 0x12
 	i -= len(m.Domain)
 	copy(dAtA[i:], m.Domain)
 	i = encodeVarintGenerated(dAtA, i, uint64(len(m.Domain)))
@@ -5831,11 +5833,13 @@ func (m *IngressController) MarshalToSizedBuffer(dAtA []byte) (int, error) {
 		i--
 		dAtA[i] = 0x12
 	}
-	i -= len(m.Kind)
-	copy(dAtA[i:], m.Kind)
-	i = encodeVarintGenerated(dAtA, i, uint64(len(m.Kind)))
-	i--
-	dAtA[i] = 0xa
+	if m.Kind != nil {
+		i -= len(*m.Kind)
+		copy(dAtA[i:], *m.Kind)
+		i = encodeVarintGenerated(dAtA, i, uint64(len(*m.Kind)))
+		i--
+		dAtA[i] = 0xa
+	}
 	return len(dAtA) - i, nil
 }
 
@@ -16332,8 +16336,10 @@ func (m *Ingress) Size() (n int) {
 	_ = l
 	l = len(m.Domain)
 	n += 1 + l + sovGenerated(uint64(l))
-	l = m.Controller.Size()
-	n += 1 + l + sovGenerated(uint64(l))
+	if m.Controller != nil {
+		l = m.Controller.Size()
+		n += 1 + l + sovGenerated(uint64(l))
+	}
 	return n
 }
 
@@ -16343,8 +16349,10 @@ func (m *IngressController) Size() (n int) {
 	}
 	var l int
 	_ = l
-	l = len(m.Kind)
-	n += 1 + l + sovGenerated(uint64(l))
+	if m.Kind != nil {
+		l = len(*m.Kind)
+		n += 1 + l + sovGenerated(uint64(l))
+	}
 	if m.ProviderConfig != nil {
 		l = m.ProviderConfig.Size()
 		n += 1 + l + sovGenerated(uint64(l))
@@ -20918,7 +20926,7 @@ func (this *Ingress) String() string {
 	}
 	s := strings.Join([]string{`&Ingress{`,
 		`Domain:` + fmt.Sprintf("%v", this.Domain) + `,`,
-		`Controller:` + strings.Replace(strings.Replace(this.Controller.String(), "IngressController", "IngressController", 1), `&`, ``, 1) + `,`,
+		`Controller:` + strings.Replace(this.Controller.String(), "IngressController", "IngressController", 1) + `,`,
 		`}`,
 	}, "")
 	return s
@@ -20928,7 +20936,7 @@ func (this *IngressController) String() string {
 		return "nil"
 	}
 	s := strings.Join([]string{`&IngressController{`,
-		`Kind:` + fmt.Sprintf("%v", this.Kind) + `,`,
+		`Kind:` + valueToStringGenerated(this.Kind) + `,`,
 		`ProviderConfig:` + strings.Replace(fmt.Sprintf("%v", this.ProviderConfig), "RawExtension", "runtime.RawExtension", 1) + `,`,
 		`}`,
 	}, "")
@@ -38284,6 +38292,9 @@ func (m *Ingress) Unmarshal(dAtA []byte) error {
 			if postIndex > l {
 				return io.ErrUnexpectedEOF
 			}
+			if m.Controller == nil {
+				m.Controller = &IngressController{}
+			}
 			if err := m.Controller.Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
 				return err
 			}
@@ -38368,7 +38379,8 @@ func (m *IngressController) Unmarshal(dAtA []byte) error {
 			if postIndex > l {
 				return io.ErrUnexpectedEOF
 			}
-			m.Kind = string(dAtA[iNdEx:postIndex])
+			s := string(dAtA[iNdEx:postIndex])
+			m.Kind = &s
 			iNdEx = postIndex
 		case 2:
 			if wireType != 2 {

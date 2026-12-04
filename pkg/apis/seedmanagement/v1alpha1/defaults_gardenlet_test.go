@@ -115,8 +115,8 @@ var _ = Describe("Defaults", func() {
 									},
 								},
 								Ingress: &gardencorev1beta1.Ingress{
-									Controller: gardencorev1beta1.IngressController{
-										Kind: "foobar",
+									Controller: &gardencorev1beta1.IngressController{
+										Kind: new("foobar"),
 									},
 								},
 							},
@@ -151,8 +151,8 @@ var _ = Describe("Defaults", func() {
 										},
 									},
 									Ingress: &gardencorev1beta1.Ingress{
-										Controller: gardencorev1beta1.IngressController{
-											Kind: "foobar",
+										Controller: &gardencorev1beta1.IngressController{
+											Kind: new("foobar"),
 										},
 									},
 								},

@@ -148,7 +148,6 @@ var _ = Describe("Extension Required Runtime controller tests", Ordered, func() 
 						Nodes:    []string{"10.1.0.0/16"},
 						Services: []string{"10.2.0.0/16"},
 					},
-					Ingress: operatorv1alpha1.Ingress{},
 				},
 			},
 		}
