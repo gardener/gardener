@@ -12181,6 +12181,11 @@ func (m *ShootAdvertisedAddress) MarshalToSizedBuffer(dAtA []byte) (int, error) 
 	_ = i
 	var l int
 	_ = l
+	if m.Priority != nil {
+		i = encodeVarintGenerated(dAtA, i, uint64(*m.Priority))
+		i--
+		dAtA[i] = 0x20
+	}
 	if m.Application != nil {
 		i -= len(*m.Application)
 		copy(dAtA[i:], *m.Application)
@@ -18800,6 +18805,9 @@ func (m *ShootAdvertisedAddress) Size() (n int) {
 		l = len(*m.Application)
 		n += 1 + l + sovGenerated(uint64(l))
 	}
+	if m.Priority != nil {
+		n += 1 + sovGenerated(uint64(*m.Priority))
+	}
 	return n
 }
 
@@ -22711,6 +22719,7 @@ func (this *ShootAdvertisedAddress) String() string {
 		`Name:` + fmt.Sprintf("%v", this.Name) + `,`,
 		`URL:` + fmt.Sprintf("%v", this.URL) + `,`,
 		`Application:` + valueToStringGenerated(this.Application) + `,`,
+		`Priority:` + valueToStringGenerated(this.Priority) + `,`,
 		`}`,
 	}, "")
 	return s
@@ -57389,6 +57398,26 @@ func (m *ShootAdvertisedAddress) Unmarshal(dAtA []byte) error {
 			s := string(dAtA[iNdEx:postIndex])
 			m.Application = &s
 			iNdEx = postIndex
+		case 4:
+			if wireType != 0 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Priority", wireType)
+			}
+			var v int32
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowGenerated
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				v |= int32(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			m.Priority = &v
 		default:
 			iNdEx = preIndex
 			skippy, err := skipGenerated(dAtA[iNdEx:])

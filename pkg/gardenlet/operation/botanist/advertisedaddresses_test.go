@@ -396,6 +396,93 @@ var _ = Describe("AdvertisedAddresses", func() {
 				},
 			}))
 		})
+
+		It("returns priority from ingress label", func() {
+			p := int32(10)
+			ingressA := &networkingv1.Ingress{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "ingress-1",
+					Namespace: shootNamespace.Name,
+					Labels: map[string]string{
+						v1beta1constants.LabelShootEndpointAdvertise:   "true",
+						v1beta1constants.LabelShootEndpointApplication: "Dashboard",
+						v1beta1constants.LabelShootEndpointPriority:    "10",
+					},
+				},
+				Spec: networkingv1.IngressSpec{
+					TLS: []networkingv1.IngressTLS{
+						{
+							Hosts: []string{"foo.example.org"},
+						},
+					},
+				},
+			}
+			ingressB := &networkingv1.Ingress{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "ingress-2",
+					Namespace: shootNamespace.Name,
+					Labels: map[string]string{
+						v1beta1constants.LabelShootEndpointAdvertise:   "true",
+						v1beta1constants.LabelShootEndpointApplication: "Dashboard",
+					},
+				},
+				Spec: networkingv1.IngressSpec{
+					TLS: []networkingv1.IngressTLS{
+						{
+							Hosts: []string{"bar.example.org"},
+						},
+					},
+				},
+			}
+
+			Expect(botanist.SeedClientSet.Client().Create(ctx, ingressA)).To(Succeed())
+			Expect(botanist.SeedClientSet.Client().Create(ctx, ingressB)).To(Succeed())
+			items, err := botanist.GetIngressAdvertisedEndpoints(ctx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(items).To(HaveExactElements([]gardencorev1beta1.ShootAdvertisedAddress{
+				{
+					Name:        "ingress/ingress-1/0/0",
+					URL:         "https://foo.example.org",
+					Application: new("Dashboard"),
+					Priority:    &p,
+				},
+				{
+					Name:        "ingress/ingress-2/0/0",
+					URL:         "https://bar.example.org",
+					Application: new("Dashboard"),
+				},
+			}))
+		})
+
+		It("ignores invalid priority label on ingress", func() {
+			ingressA := &networkingv1.Ingress{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "ingress-1",
+					Namespace: shootNamespace.Name,
+					Labels: map[string]string{
+						v1beta1constants.LabelShootEndpointAdvertise: "true",
+						v1beta1constants.LabelShootEndpointPriority:  "not-a-number",
+					},
+				},
+				Spec: networkingv1.IngressSpec{
+					TLS: []networkingv1.IngressTLS{
+						{
+							Hosts: []string{"foo.example.org"},
+						},
+					},
+				},
+			}
+
+			Expect(botanist.SeedClientSet.Client().Create(ctx, ingressA)).To(Succeed())
+			items, err := botanist.GetIngressAdvertisedEndpoints(ctx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(items).To(HaveExactElements([]gardencorev1beta1.ShootAdvertisedAddress{
+				{
+					Name: "ingress/ingress-1/0/0",
+					URL:  "https://foo.example.org",
+				},
+			}))
+		})
 	})
 
 	Describe("#GetVirtualServiceAdvertisedEndpoints", func() {
@@ -461,6 +548,81 @@ var _ = Describe("AdvertisedAddresses", func() {
 				{
 					Name: "virtualservice/virtual-service-2/0",
 					URL:  "https://bar.example.org",
+				},
+			}))
+		})
+
+		It("returns application and priority from virtual service labels", func() {
+			p := int32(5)
+			virtualServiceA := &istionetworkingv1beta1.VirtualService{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "virtual-service-1",
+					Namespace: shootNamespace.Name,
+					Labels: map[string]string{
+						v1beta1constants.LabelShootEndpointAdvertise:   "true",
+						v1beta1constants.LabelShootEndpointApplication: "Dashboard",
+						v1beta1constants.LabelShootEndpointPriority:    "5",
+					},
+				},
+				Spec: istioapinetworkingv1beta1.VirtualService{
+					Hosts: []string{"foo.example.org"},
+				},
+			}
+			virtualServiceB := &istionetworkingv1beta1.VirtualService{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "virtual-service-2",
+					Namespace: shootNamespace.Name,
+					Labels: map[string]string{
+						v1beta1constants.LabelShootEndpointAdvertise:   "true",
+						v1beta1constants.LabelShootEndpointApplication: "Dashboard",
+					},
+				},
+				Spec: istioapinetworkingv1beta1.VirtualService{
+					Hosts: []string{"bar.example.org"},
+				},
+			}
+
+			Expect(botanist.SeedClientSet.Client().Create(ctx, virtualServiceA)).To(Succeed())
+			Expect(botanist.SeedClientSet.Client().Create(ctx, virtualServiceB)).To(Succeed())
+			items, err := botanist.GetVirtualServiceAdvertisedEndpoints(ctx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(items).To(HaveExactElements([]gardencorev1beta1.ShootAdvertisedAddress{
+				{
+					Name:        "virtualservice/virtual-service-1/0",
+					URL:         "https://foo.example.org",
+					Application: new("Dashboard"),
+					Priority:    &p,
+				},
+				{
+					Name:        "virtualservice/virtual-service-2/0",
+					URL:         "https://bar.example.org",
+					Application: new("Dashboard"),
+				},
+			}))
+		})
+
+		It("ignores invalid priority label on virtual service", func() {
+			virtualService := &istionetworkingv1beta1.VirtualService{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "virtual-service-1",
+					Namespace: shootNamespace.Name,
+					Labels: map[string]string{
+						v1beta1constants.LabelShootEndpointAdvertise: "true",
+						v1beta1constants.LabelShootEndpointPriority:  "not-a-number",
+					},
+				},
+				Spec: istioapinetworkingv1beta1.VirtualService{
+					Hosts: []string{"foo.example.org"},
+				},
+			}
+
+			Expect(botanist.SeedClientSet.Client().Create(ctx, virtualService)).To(Succeed())
+			items, err := botanist.GetVirtualServiceAdvertisedEndpoints(ctx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(items).To(HaveExactElements([]gardencorev1beta1.ShootAdvertisedAddress{
+				{
+					Name: "virtualservice/virtual-service-1/0",
+					URL:  "https://foo.example.org",
 				},
 			}))
 		})

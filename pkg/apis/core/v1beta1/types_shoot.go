@@ -523,6 +523,9 @@ type ShootAdvertisedAddress struct {
 	// Application is the name of the application this address belongs to. Used by UI clients.
 	// +optional
 	Application *string `json:"application,omitempty" protobuf:"bytes,3,opt,name=application"`
+	// Priority is used to order addresses within an application group. Higher values take precedence.
+	// +optional
+	Priority *int32 `json:"priority,omitempty" protobuf:"varint,4,opt,name=priority"`
 }
 
 // Addons is a collection of configuration for specific addons which are managed by the Gardener.

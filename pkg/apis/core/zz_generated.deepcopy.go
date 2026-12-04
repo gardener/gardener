@@ -6227,6 +6227,11 @@ func (in *ShootAdvertisedAddress) DeepCopyInto(out *ShootAdvertisedAddress) {
 		*out = new(string)
 		**out = **in
 	}
+	if in.Priority != nil {
+		in, out := &in.Priority, &out.Priority
+		*out = new(int32)
+		**out = **in
+	}
 	return
 }
 
