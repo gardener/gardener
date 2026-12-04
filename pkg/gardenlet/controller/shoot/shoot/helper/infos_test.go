@@ -71,10 +71,10 @@ var _ = Describe("CalculateControllerInfos", func() {
 
 		// default shoot controller settings
 		cfg = gardenletconfigv1alpha1.ShootControllerConfiguration{
-			SyncPeriod:                        &metav1.Duration{Duration: time.Hour},
-			RespectSyncPeriodOverwrite:        new(false),
-			ReconcileInMaintenanceOnly:        new(false),
-			FailedShootReconciliationInterval: &metav1.Duration{Duration: 48 * time.Hour},
+			SyncPeriod:                 &metav1.Duration{Duration: time.Hour},
+			RespectSyncPeriodOverwrite: new(false),
+			ReconcileInMaintenanceOnly: new(false),
+			FailedShootSyncPeriod:      &metav1.Duration{Duration: 48 * time.Hour},
 		}
 	})
 

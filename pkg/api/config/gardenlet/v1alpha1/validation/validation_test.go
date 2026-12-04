@@ -310,7 +310,7 @@ var _ = Describe("GardenletConfiguration", func() {
 				cfg.Controllers.Shoot.ProgressReportPeriod = &metav1.Duration{Duration: -1}
 				cfg.Controllers.Shoot.SyncPeriod = &metav1.Duration{Duration: -1}
 				cfg.Controllers.Shoot.RetryDuration = &metav1.Duration{Duration: -1}
-				cfg.Controllers.Shoot.FailedShootReconciliationInterval = &metav1.Duration{Duration: -1}
+				cfg.Controllers.Shoot.FailedShootSyncPeriod = &metav1.Duration{Duration: -1}
 
 				errorList := ValidateGardenletConfiguration(cfg, nil)
 
@@ -333,7 +333,7 @@ var _ = Describe("GardenletConfiguration", func() {
 					})),
 					PointTo(MatchFields(IgnoreExtras, Fields{
 						"Type":  Equal(field.ErrorTypeInvalid),
-						"Field": Equal("controllers.shoot.failedShootReconciliationInterval"),
+						"Field": Equal("controllers.shoot.failedShootSyncPeriod"),
 					})),
 				))
 			})

@@ -381,7 +381,7 @@ var _ = Describe("Defaults", func() {
 			Expect(obj.Controllers.Shoot.RespectSyncPeriodOverwrite).To(PointTo(Equal(false)))
 			Expect(obj.Controllers.Shoot.ReconcileInMaintenanceOnly).To(PointTo(Equal(false)))
 			Expect(obj.Controllers.Shoot.RetryDuration).To(PointTo(Equal(metav1.Duration{Duration: 12 * time.Hour})))
-			Expect(obj.Controllers.Shoot.FailedShootReconciliationInterval).To(PointTo(Equal(metav1.Duration{Duration: 48 * time.Hour})))
+			Expect(obj.Controllers.Shoot.FailedShootSyncPeriod).To(PointTo(Equal(metav1.Duration{Duration: 48 * time.Hour})))
 			Expect(obj.Controllers.Shoot.DNSEntryTTLSeconds).To(PointTo(Equal(int64(120))))
 		})
 
@@ -389,13 +389,13 @@ var _ = Describe("Defaults", func() {
 			v := metav1.Duration{Duration: 2 * time.Hour}
 			obj.Controllers = &GardenletControllerConfiguration{
 				Shoot: &ShootControllerConfiguration{
-					ConcurrentSyncs:                   new(int32(10)),
-					SyncPeriod:                        &v,
-					RespectSyncPeriodOverwrite:        new(true),
-					ReconcileInMaintenanceOnly:        new(true),
-					RetryDuration:                     &v,
-					FailedShootReconciliationInterval: &v,
-					DNSEntryTTLSeconds:                new(int64(60)),
+					ConcurrentSyncs:            new(int32(10)),
+					SyncPeriod:                 &v,
+					RespectSyncPeriodOverwrite: new(true),
+					ReconcileInMaintenanceOnly: new(true),
+					RetryDuration:              &v,
+					FailedShootSyncPeriod:      &v,
+					DNSEntryTTLSeconds:         new(int64(60)),
 				},
 			}
 			SetObjectDefaults_GardenletConfiguration(obj)
@@ -405,7 +405,7 @@ var _ = Describe("Defaults", func() {
 			Expect(obj.Controllers.Shoot.RespectSyncPeriodOverwrite).To(PointTo(Equal(true)))
 			Expect(obj.Controllers.Shoot.ReconcileInMaintenanceOnly).To(PointTo(Equal(true)))
 			Expect(obj.Controllers.Shoot.RetryDuration).To(PointTo(Equal(metav1.Duration{Duration: 2 * time.Hour})))
-			Expect(obj.Controllers.Shoot.FailedShootReconciliationInterval).To(PointTo(Equal(metav1.Duration{Duration: 2 * time.Hour})))
+			Expect(obj.Controllers.Shoot.FailedShootSyncPeriod).To(PointTo(Equal(metav1.Duration{Duration: 2 * time.Hour})))
 			Expect(obj.Controllers.Shoot.DNSEntryTTLSeconds).To(PointTo(Equal(int64(60))))
 		})
 	})
