@@ -45,7 +45,11 @@ var IgnoreObjectsManagedByManagedResourceInNamespace = func(ctx context.Context,
 	return ignoreObjectsManagedByManagedResourceInNamespace(ctx, c, namespace)
 }
 
-var MergeFilesIntoOSC = mergeFilesIntoOSC
+var (
+	MergeFilesIntoOSC        = mergeFilesIntoOSC
+	ParseConnectedVPNClients = parseConnectedVPNClients
+	ExpectedVPNClientCNs     = expectedVPNClientCNs
+)
 
 var AppendEtcdCAsToFiles = func(b *Botanist, ctx context.Context, files []extensionsv1alpha1.File) ([]extensionsv1alpha1.File, error) {
 	return b.appendEtcdCAsToFiles(ctx, files)
