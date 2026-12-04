@@ -1114,6 +1114,7 @@ func (e *etcd) computeMinAllowedForETCDContainer() corev1.ResourceList {
 	if e.values.Class == ClassImportant {
 		minAllowed = corev1.ResourceList{
 			corev1.ResourceMemory: resource.MustParse("300M"),
+			corev1.ResourceCPU:    resource.MustParse("150m"),
 		}
 	}
 
