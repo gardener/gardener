@@ -85,6 +85,8 @@ var (
 		v1beta1constants.OperationRotateCAComplete,
 		v1beta1constants.OperationRotateObservabilityCredentials,
 		v1beta1constants.ShootOperationRotateSSHKeypair,
+		v1beta1constants.OperationRotateSSHKeypairStart,
+		v1beta1constants.OperationRotateSSHKeypairComplete,
 		v1beta1constants.OperationRotateRolloutWorkers,
 		v1beta1constants.OperationRolloutWorkers,
 	).Union(forbiddenShootOperationsWhenHibernated)
@@ -131,6 +133,16 @@ var (
 		},
 		v1beta1constants.OperationRotateETCDEncryptionKey: {
 			v1beta1constants.OperationRotateETCDEncryptionKeyStart,
+		},
+		// TODO(david-hass): Remove this check after Gardener v1.159 has been released.
+		v1beta1constants.OperationRotateCredentialsComplete: {
+			v1beta1constants.OperationRotateSSHKeypairStart,
+		},
+		v1beta1constants.OperationRotateSSHKeypairStart: {
+			v1beta1constants.ShootOperationRotateSSHKeypair,
+		},
+		v1beta1constants.OperationRotateSSHKeypairComplete: {
+			v1beta1constants.ShootOperationRotateSSHKeypair,
 		},
 	}
 	availableShootPurposes = sets.New(
@@ -253,7 +265,7 @@ func ValidateShootWithOpts(shoot *core.Shoot, opts shootValidationOptions) field
 
 	allErrs = append(allErrs, apivalidation.ValidateObjectMeta(&shoot.ObjectMeta, true, apivalidation.NameIsDNSLabel, field.NewPath("metadata"))...)
 	allErrs = append(allErrs, validateNameConsecutiveHyphens(shoot.Name, field.NewPath("metadata", "name"))...)
-	allErrs = append(allErrs, validateShootOperation(v1beta1helper.GetShootGardenerOperations(shoot.Annotations), v1beta1helper.GetShootMaintenanceOperations(shoot.Annotations), shoot, field.NewPath("metadata", "annotations"))...)
+	allErrs = append(allErrs, validateShootOperations(v1beta1helper.GetShootGardenerOperations(shoot.Annotations), v1beta1helper.GetShootMaintenanceOperations(shoot.Annotations), shoot, field.NewPath("metadata", "annotations"))...)
 	allErrs = append(allErrs, ValidateShootSpec(shoot, opts, field.NewPath("spec"), false)...)
 	allErrs = append(allErrs, ValidateShootHAConfig(shoot)...)
 
@@ -1058,13 +1070,13 @@ func validateNodeLocalDNSUpdate(newSpec, oldSpec *core.ShootSpec, fldPath *field
 		}
 
 		for i, worker := range oldSpec.Provider.Workers {
-			var idxPath = field.NewPath("spec", "provider", "workers").Index(i)
+			idxPath := field.NewPath("spec", "provider", "workers").Index(i)
 			workerK8sVersion, err := helper.CalculateEffectiveKubernetesVersion(defaultVersion, worker.Kubernetes)
 			if err != nil {
 				return field.ErrorList{field.Invalid(idxPath, "", fmt.Sprintf("failed to calculate effective Kubernetes version for worker %q: %v", worker.Name, err))}
 			}
 
-			if (helper.IsUpdateStrategyInPlace(worker.UpdateStrategy) && (versionutils.ConstraintK8sLess134.Check(workerK8sVersion))) ||
+			if (helper.IsUpdateStrategyInPlace(worker.UpdateStrategy) && versionutils.ConstraintK8sLess134.Check(workerK8sVersion)) ||
 				(helper.IsUpdateStrategyInPlace(worker.UpdateStrategy) && helper.IsKubeProxyIPVSMode(oldSpec.Kubernetes.KubeProxy)) {
 				allErrs = append(allErrs, field.Forbidden(fldPath.Child("systemComponents", "nodeLocalDNS"), "the node-local-dns setting cannot be changed if the shoot has at least one worker pool with an update strategy of either AutoInPlaceUpdate or ManualInPlaceUpdate, and is running a Kubernetes version below 1.34.0 or if kube-proxy runs in IPVS mode."))
 				break
@@ -2414,7 +2426,7 @@ func ValidateWorker(worker core.Worker, kubernetes core.Kubernetes, shootNamespa
 
 	if worker.CABundle != nil {
 		if _, err := utils.DecodeCertificate([]byte(*worker.CABundle)); err != nil {
-			allErrs = append(allErrs, field.Invalid(fldPath.Child("caBundle"), *(worker.CABundle), "caBundle is not a valid PEM-encoded certificate"))
+			allErrs = append(allErrs, field.Invalid(fldPath.Child("caBundle"), *worker.CABundle, "caBundle is not a valid PEM-encoded certificate"))
 		}
 	}
 
@@ -2539,7 +2551,7 @@ func ValidateMachineControllerManagerSettingsOptions(mcmOptions *core.MachineCon
 			allErrs = append(allErrs, field.Invalid(fldPath.Child("autoPreserveFailedMachineMax"), autoPreserveFailedMachineMax, "must not be negative"))
 		} else if systemComponentsAllowed && maximum > 0 && (autoPreserveFailedMachineMax > (maximum - 1)) {
 			allErrs = append(allErrs, field.Invalid(fldPath.Child("autoPreserveFailedMachineMax"), autoPreserveFailedMachineMax, "must not be greater than maximum-1 value when system components are allowed, need at least one machine to run system components"))
-		} else if autoPreserveFailedMachineMax > (maximum) {
+		} else if autoPreserveFailedMachineMax > maximum {
 			allErrs = append(allErrs, field.Invalid(fldPath.Child("autoPreserveFailedMachineMax"), autoPreserveFailedMachineMax, "must not be greater than maximum value"))
 		}
 	}
@@ -3445,7 +3457,7 @@ func ValidateCoreDNSRewritingCommonSuffixes(commonSuffixes []string, fldPath *fi
 	return allErrs
 }
 
-func validateShootOperation(operations, maintenanceOperations []string, shoot *core.Shoot, fldPath *field.Path) field.ErrorList {
+func validateShootOperations(operations, maintenanceOperations []string, shoot *core.Shoot, fldPath *field.Path) field.ErrorList {
 	var (
 		fldPathOp          = fldPath.Key(v1beta1constants.GardenerOperation)
 		fldPathMaintOp     = fldPath.Key(v1beta1constants.GardenerMaintenanceOperation)
@@ -3590,6 +3602,9 @@ func validateShootOperationContext(operation string, shoot *core.Shoot, fldPath 
 		if phase := helper.GetShootETCDEncryptionKeyRotationPhase(shoot.Status.Credentials); len(phase) > 0 && phase != core.RotationCompleted {
 			allErrs = append(allErrs, field.Forbidden(fldPath, "cannot start rotation of all credentials if .status.credentials.rotation.etcdEncryptionKey.phase is not 'Completed'"))
 		}
+		if phase := helper.GetShootSSHKeypairRotationPhase(shoot.Status.Credentials); helper.ShootEnablesSSHAccess(shoot) && len(phase) > 0 && phase != core.RotationCompleted {
+			allErrs = append(allErrs, field.Forbidden(fldPath, "cannot start rotation of all credentials if .status.credentials.rotation.sshKeypair.phase is not 'Completed'"))
+		}
 		allErrs = append(allErrs, validatePendingWorkerUpdates(shoot, fldPath, "rotation of all credentials")...)
 
 	case v1beta1constants.OperationRotateCredentialsComplete:
@@ -3601,6 +3616,27 @@ func validateShootOperationContext(operation string, shoot *core.Shoot, fldPath 
 		}
 		if k8sLess134 && helper.GetShootETCDEncryptionKeyRotationPhase(shoot.Status.Credentials) != core.RotationPrepared {
 			allErrs = append(allErrs, field.Forbidden(fldPath, "cannot complete rotation of all credentials if .status.credentials.rotation.etcdEncryptionKey.phase is not 'Prepared'"))
+		}
+		// TODO(david-hass): Drop allowing an empty phase after Gardener v1.159 has been released.
+		if phase := helper.GetShootSSHKeypairRotationPhase(shoot.Status.Credentials); helper.ShootEnablesSSHAccess(shoot) && len(phase) > 0 && phase != core.RotationPrepared {
+			allErrs = append(allErrs, field.Forbidden(fldPath, "cannot complete rotation of all credentials if .status.credentials.rotation.sshKeypair.phase is not 'Prepared'"))
+		}
+
+	case v1beta1constants.ShootOperationRotateSSHKeypair:
+		effectiveOperation := v1beta1constants.OperationRotateSSHKeypairStart
+		if helper.GetShootSSHKeypairRotationPhase(shoot.Status.Credentials) == core.RotationPrepared {
+			effectiveOperation = v1beta1constants.OperationRotateSSHKeypairComplete
+		}
+		allErrs = append(allErrs, validateShootOperationContext(effectiveOperation, shoot, fldPath)...)
+
+	case v1beta1constants.OperationRotateSSHKeypairStart:
+		if phase := helper.GetShootSSHKeypairRotationPhase(shoot.Status.Credentials); helper.ShootEnablesSSHAccess(shoot) && len(phase) > 0 && phase != core.RotationCompleted {
+			allErrs = append(allErrs, field.Forbidden(fldPath, "cannot start SSH keypair rotation if .status.credentials.rotation.sshKeypair.phase is not 'Completed'"))
+		}
+
+	case v1beta1constants.OperationRotateSSHKeypairComplete:
+		if helper.ShootEnablesSSHAccess(shoot) && helper.GetShootSSHKeypairRotationPhase(shoot.Status.Credentials) != core.RotationPrepared {
+			allErrs = append(allErrs, field.Forbidden(fldPath, "cannot complete SSH keypair rotation if .status.credentials.rotation.sshKeypair.phase is not 'Prepared'"))
 		}
 
 	case v1beta1constants.OperationRotateCAStart, v1beta1constants.OperationRotateCAStartWithoutWorkersRollout:
@@ -3719,7 +3755,7 @@ func validateOperationRolloutWorkers(operation string, shoot *core.Shoot, fldPat
 func validatePendingWorkerUpdates(shoot *core.Shoot, fldPath *field.Path, operation string) field.ErrorList {
 	allErrs := field.ErrorList{}
 
-	var forbiddenPendingWorkerUpdatesMessageTemplate = "cannot start %s if status.inPlaceUpdates.pendingWorkerUpdates.%s is not empty"
+	forbiddenPendingWorkerUpdatesMessageTemplate := "cannot start %s if status.inPlaceUpdates.pendingWorkerUpdates.%s is not empty"
 	if shoot.Status.InPlaceUpdates != nil && shoot.Status.InPlaceUpdates.PendingWorkerUpdates != nil {
 		if len(shoot.Status.InPlaceUpdates.PendingWorkerUpdates.AutoInPlaceUpdate) > 0 {
 			allErrs = append(allErrs, field.Forbidden(fldPath, fmt.Sprintf(forbiddenPendingWorkerUpdatesMessageTemplate, operation, "autoInPlaceUpdate")))

@@ -6635,6 +6635,7 @@ var _ = Describe("Shoot Validation Tests", func() {
 			DescribeTable("completing rotation of all credentials",
 				func(allowed bool, status core.ShootStatus) {
 					metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, "maintenance.gardener.cloud/operation", "rotate-credentials-complete")
+					status.Credentials.Rotation.SSHKeypair = &core.ShootSSHKeypairRotation{Phase: new(core.RotationPrepared)}
 					shoot.Status = status
 
 					matcher := BeEmpty()
@@ -7237,6 +7238,9 @@ var _ = Describe("Shoot Validation Tests", func() {
 							ETCDEncryptionKey: &core.ETCDEncryptionKeyRotation{
 								Phase: core.RotationCompleted,
 							},
+							SSHKeypair: &core.ShootSSHKeypairRotation{
+								Phase: new(core.RotationPrepared),
+							},
 						},
 					},
 				}
@@ -7574,6 +7578,125 @@ var _ = Describe("Shoot Validation Tests", func() {
 					}),
 			)
 
+			DescribeTable("SSH keypair rotation lifecycle",
+				func(operation string, phase core.CredentialsRotationPhase, allowed bool) {
+					metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, "gardener.cloud/operation", operation)
+					shoot.Status.LastOperation = &core.LastOperation{}
+					shoot.Status.Credentials = &core.ShootCredentials{Rotation: &core.ShootCredentialsRotation{SSHKeypair: &core.ShootSSHKeypairRotation{Phase: new(phase)}}}
+					if allowed {
+						Expect(ValidateShoot(shoot)).To(BeEmpty())
+					} else {
+						Expect(ValidateShoot(shoot)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeForbidden), "Field": Equal("metadata.annotations[gardener.cloud/operation]")}))))
+					}
+				},
+				Entry("start initially", "rotate-ssh-keypair-start", core.CredentialsRotationPhase(""), true),
+				Entry("start after completion", "rotate-ssh-keypair-start", core.RotationCompleted, true),
+				Entry("cannot restart prepared rotation", "rotate-ssh-keypair-start", core.RotationPrepared, false),
+				Entry("cannot complete with empty phase", "rotate-ssh-keypair-complete", core.CredentialsRotationPhase(""), false),
+				Entry("cannot complete before preparation", "rotate-ssh-keypair-complete", core.RotationPreparing, false),
+				Entry("complete prepared rotation", "rotate-ssh-keypair-complete", core.RotationPrepared, true),
+				Entry("cannot complete twice", "rotate-ssh-keypair-complete", core.RotationCompleted, false),
+				Entry("legacy starts initially", "rotate-ssh-keypair", core.CredentialsRotationPhase(""), true),
+				Entry("legacy completes prepared rotation", "rotate-ssh-keypair", core.RotationPrepared, true),
+				Entry("legacy cannot interrupt preparing", "rotate-ssh-keypair", core.RotationPreparing, false),
+				Entry("legacy cannot interrupt completing", "rotate-ssh-keypair", core.RotationCompleting, false),
+				Entry("conflicting phases", "rotate-ssh-keypair-start;rotate-ssh-keypair-complete", core.RotationPrepared, false),
+				Entry("conflicting phases with empty phase", "rotate-ssh-keypair-start;rotate-ssh-keypair-complete", core.CredentialsRotationPhase(""), false),
+			)
+
+			DescribeTable("completing credentials rotation accepts prepared or empty SSH phase when SSH is enabled",
+				func(annotation string, sshEnabled bool, rotation *core.ShootSSHKeypairRotation, allowed bool) {
+					metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, annotation, "rotate-credentials-complete")
+					shoot.Spec.Provider.WorkersSettings = &core.WorkersSettings{SSHAccess: &core.SSHAccess{Enabled: sshEnabled}}
+					shoot.Status.Credentials = &core.ShootCredentials{Rotation: &core.ShootCredentialsRotation{
+						CertificateAuthorities: &core.CARotation{Phase: core.RotationPrepared},
+						ServiceAccountKey:      &core.ServiceAccountKeyRotation{Phase: core.RotationPrepared},
+						ETCDEncryptionKey:      &core.ETCDEncryptionKeyRotation{Phase: core.RotationPrepared},
+						SSHKeypair:             rotation,
+					}}
+
+					if allowed {
+						Expect(ValidateShoot(shoot)).To(BeEmpty())
+					} else {
+						Expect(ValidateShoot(shoot)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+							"Type":   Equal(field.ErrorTypeForbidden),
+							"Field":  Equal("metadata.annotations[" + annotation + "]"),
+							"Detail": Equal("cannot complete rotation of all credentials if .status.credentials.rotation.sshKeypair.phase is not 'Prepared'"),
+						}))))
+					}
+				},
+				Entry("missing SSH rotation", "gardener.cloud/operation", true, (*core.ShootSSHKeypairRotation)(nil), true),
+				Entry("empty SSH phase", "gardener.cloud/operation", true, &core.ShootSSHKeypairRotation{}, true),
+				Entry("explicitly empty SSH phase", "gardener.cloud/operation", true, &core.ShootSSHKeypairRotation{Phase: new(core.CredentialsRotationPhase(""))}, true),
+				Entry("preparing SSH phase", "gardener.cloud/operation", true, &core.ShootSSHKeypairRotation{Phase: new(core.RotationPreparing)}, false),
+				Entry("prepared SSH phase", "gardener.cloud/operation", true, &core.ShootSSHKeypairRotation{Phase: new(core.RotationPrepared)}, true),
+				Entry("completed SSH phase", "gardener.cloud/operation", true, &core.ShootSSHKeypairRotation{Phase: new(core.RotationCompleted)}, false),
+				Entry("SSH disabled", "gardener.cloud/operation", false, (*core.ShootSSHKeypairRotation)(nil), true),
+				Entry("maintenance with empty SSH phase", "maintenance.gardener.cloud/operation", true, &core.ShootSSHKeypairRotation{}, true),
+				Entry("maintenance with prepared SSH phase", "maintenance.gardener.cloud/operation", true, &core.ShootSSHKeypairRotation{Phase: new(core.RotationPrepared)}, true),
+			)
+
+			DescribeTable("SSH rotation combinations are validated by phase and ignored when SSH is disabled",
+				func(operations string, sshPhase, credentialsPhase core.CredentialsRotationPhase) {
+					for _, annotation := range []string{"gardener.cloud/operation", "maintenance.gardener.cloud/operation"} {
+						metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, annotation, operations)
+						for _, sshEnabled := range []bool{true, false} {
+							shoot.Spec.Provider.WorkersSettings = &core.WorkersSettings{SSHAccess: &core.SSHAccess{Enabled: sshEnabled}}
+							shoot.Status.LastOperation = &core.LastOperation{Type: core.LastOperationTypeReconcile}
+							shoot.Status.Credentials = &core.ShootCredentials{Rotation: &core.ShootCredentialsRotation{
+								CertificateAuthorities: &core.CARotation{Phase: credentialsPhase},
+								ServiceAccountKey:      &core.ServiceAccountKeyRotation{Phase: credentialsPhase},
+								ETCDEncryptionKey:      &core.ETCDEncryptionKeyRotation{Phase: credentialsPhase},
+								SSHKeypair:             &core.ShootSSHKeypairRotation{Phase: new(sshPhase)},
+							}}
+
+							if sshEnabled {
+								Expect(ValidateShoot(shoot)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+									"Type":   Equal(field.ErrorTypeForbidden),
+									"Field":  Equal("metadata.annotations[" + annotation + "]"),
+									"Detail": ContainSubstring(".status.credentials.rotation.sshKeypair.phase"),
+								}))))
+							} else {
+								Expect(ValidateShoot(shoot)).To(BeEmpty())
+							}
+						}
+						delete(shoot.Annotations, annotation)
+					}
+				},
+				Entry("SSH start and complete", "rotate-ssh-keypair-start;rotate-ssh-keypair-complete", core.RotationPrepared, core.RotationCompleted),
+				Entry("SSH start and complete with empty phase", "rotate-ssh-keypair-start;rotate-ssh-keypair-complete", core.CredentialsRotationPhase(""), core.RotationCompleted),
+				Entry("credentials start and SSH complete", "rotate-credentials-start;rotate-ssh-keypair-complete", core.RotationPrepared, core.RotationCompleted),
+				Entry("credentials start without workers rollout and SSH complete", "rotate-credentials-start-without-workers-rollout;rotate-ssh-keypair-complete", core.RotationPrepared, core.RotationCompleted),
+			)
+
+			DescribeTable("credentials completion cannot be combined with SSH rotation start",
+				func(operations string, rotation *core.ShootSSHKeypairRotation) {
+					for _, annotation := range []string{"gardener.cloud/operation", "maintenance.gardener.cloud/operation"} {
+						metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, annotation, operations)
+						for _, sshEnabled := range []bool{true, false} {
+							shoot.Spec.Provider.WorkersSettings = &core.WorkersSettings{SSHAccess: &core.SSHAccess{Enabled: sshEnabled}}
+							shoot.Status.Credentials = &core.ShootCredentials{Rotation: &core.ShootCredentialsRotation{
+								CertificateAuthorities: &core.CARotation{Phase: core.RotationPrepared},
+								ServiceAccountKey:      &core.ServiceAccountKeyRotation{Phase: core.RotationPrepared},
+								ETCDEncryptionKey:      &core.ETCDEncryptionKeyRotation{Phase: core.RotationPrepared},
+								SSHKeypair:             rotation,
+							}}
+							Expect(ValidateShoot(shoot)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
+								"Type":   Equal(field.ErrorTypeForbidden),
+								"Field":  Equal("metadata.annotations[" + annotation + "]"),
+								"Detail": ContainSubstring("operation 'rotate-credentials-complete' is not permitted to be run together with rotate-ssh-keypair-start"),
+							}))))
+						}
+						delete(shoot.Annotations, annotation)
+					}
+				},
+				Entry("missing SSH rotation", "rotate-credentials-complete;rotate-ssh-keypair-start", (*core.ShootSSHKeypairRotation)(nil)),
+				Entry("nil SSH phase", "rotate-credentials-complete;rotate-ssh-keypair-start", &core.ShootSSHKeypairRotation{}),
+				Entry("empty SSH phase", "rotate-credentials-complete;rotate-ssh-keypair-start", &core.ShootSSHKeypairRotation{Phase: new(core.CredentialsRotationPhase(""))}),
+				Entry("prepared SSH phase", "rotate-credentials-complete;rotate-ssh-keypair-start", &core.ShootSSHKeypairRotation{Phase: new(core.RotationPrepared)}),
+				Entry("reverse order", "rotate-ssh-keypair-start;rotate-credentials-complete", &core.ShootSSHKeypairRotation{}),
+			)
+
 			DescribeTable("completing ETCD encryption key rotation",
 				func(allowed bool, status core.ShootStatus) {
 					metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, "gardener.cloud/operation", "rotate-etcd-encryption-key-complete")
@@ -7746,6 +7869,9 @@ var _ = Describe("Shoot Validation Tests", func() {
 								},
 								ETCDEncryptionKey: &core.ETCDEncryptionKeyRotation{
 									Phase: core.RotationPrepared,
+								},
+								SSHKeypair: &core.ShootSSHKeypairRotation{
+									Phase: new(core.RotationPrepared),
 								},
 							},
 						}
