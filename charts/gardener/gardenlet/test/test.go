@@ -762,6 +762,9 @@ func ComputeExpectedGardenletConfiguration(
 				RetryDuration: &metav1.Duration{
 					Duration: 12 * time.Hour,
 				},
+				FailedShootSyncPeriod: &metav1.Duration{
+					Duration: 48 * time.Hour,
+				},
 				DNSEntryTTLSeconds: new(int64(120)),
 			},
 			ShootCare: &gardenletconfigv1alpha1.ShootCareControllerConfiguration{

@@ -1245,6 +1245,11 @@ func (in *ShootControllerConfiguration) DeepCopyInto(out *ShootControllerConfigu
 		*out = new(v1.Duration)
 		**out = **in
 	}
+	if in.FailedShootSyncPeriod != nil {
+		in, out := &in.FailedShootSyncPeriod, &out.FailedShootSyncPeriod
+		*out = new(v1.Duration)
+		**out = **in
+	}
 	if in.SyncPeriod != nil {
 		in, out := &in.SyncPeriod, &out.SyncPeriod
 		*out = new(v1.Duration)
