@@ -5,137 +5,125 @@
 package shoot
 
 import (
+	"encoding/json"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/gexec"
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
-	seedmanagementv1alpha1 "github.com/gardener/gardener/pkg/apis/seedmanagement/v1alpha1"
+	shootstate "github.com/gardener/gardener/pkg/utils/gardener/shootstate"
 	. "github.com/gardener/gardener/test/e2e"
 	. "github.com/gardener/gardener/test/e2e/gardener"
 	"github.com/gardener/gardener/test/e2e/gardener/seed"
 	shootmigration "github.com/gardener/gardener/test/utils/shoots/migration"
 )
 
-// Recreate local2's Kind node to lose Seed ETCD data while retaining its host-mounted backup bucket.
-// The force-restore overlay enables periodic ShootState backups before the disaster.
+// The CI script recreates local2 between the pre-restore and post-restore phases, retaining its backup bucket.
+// Expected secrets are passed between test processes in a private temporary file, removed by the CI script.
 var _ = Describe("Shoot Tests", Label("Shoot", "control-plane-force-restore"), func() {
 	test := func(s *ShootContext) {
 		s.Shoot.Spec.SeedName = new(getSeedName(true))
 
 		BeforeAll(func() {
 			s.Init()
+			Expect(os.Getenv("FORCE_RESTORE_TEST_STATE")).NotTo(BeEmpty(), "run via make ci-e2e-kind-force-restore")
 		})
 
-		ItShouldCreateShoot(s)
-		ItShouldWaitForShootToBeReconciledAndHealthy(s)
-		ItShouldGetResponsibleSeed(s)
-		seed.ItShouldInitializeSeedClient(s.SeedContext)
+		Describe("Before Seed disaster", Label("pre-restore"), func() {
+			ItShouldCreateShoot(s)
+			ItShouldWaitForShootToBeReconciledAndHealthy(s)
+			ItShouldGetResponsibleSeed(s)
+			seed.ItShouldInitializeSeedClient(s.SeedContext)
 
-		var secretsBeforeRestore map[string]corev1.Secret
+			It("Save comparison elements and wait for ShootState backups before the disaster", func(ctx SpecContext) {
+				var secrets map[string]corev1.Secret
+				Eventually(ctx, func(g Gomega) {
+					var err error
+					secrets, err = shootmigration.GetPersistedSecrets(ctx, s.SeedClientSet.Client(), s.Shoot.Status.TechnicalID)
+					g.Expect(err).To(Succeed())
+					g.Expect(secrets).NotTo(BeEmpty())
+					state := &gardencorev1beta1.ShootState{}
+					g.Expect(s.GardenClient.Get(ctx, client.ObjectKeyFromObject(s.Shoot), state)).To(Succeed())
+					persisted := make(map[string]corev1.Secret)
+					for _, data := range state.Spec.Gardener {
+						if data.Type != v1beta1constants.DataTypeSecret {
+							continue
+						}
+						var secretState shootstate.SecretState
+						g.Expect(json.Unmarshal(data.Data.Raw, &secretState)).To(Succeed())
+						secret := corev1.Secret{Data: secretState.Data, Type: secretState.Type, Immutable: secretState.Immutable}
+						secret.Labels = data.Labels
+						persisted[data.Name] = secret
+					}
+					g.Expect(shootmigration.ComparePersistedSecrets(secrets, persisted)).To(Succeed())
+					g.Expect(state.Spec.Extensions).NotTo(BeEmpty())
+				}).WithPolling(10 * time.Second).Should(Succeed())
 
-		It("Populate comparison elements before restore", func(ctx SpecContext) {
-			Eventually(ctx, func() error {
-				var err error
-				secretsBeforeRestore, err = shootmigration.GetPersistedSecrets(ctx, s.SeedClientSet.Client(), s.Shoot.Status.TechnicalID)
-				return err
-			}).Should(Succeed())
-		}, SpecTimeout(time.Minute))
+				data, err := json.Marshal(forceRestoreTestState{ShootUID: s.Shoot.UID, Secrets: secrets})
+				Expect(err).To(Succeed())
+				Expect(os.WriteFile(os.Getenv("FORCE_RESTORE_TEST_STATE"), data, 0600)).To(Succeed()) // #nosec G703 -- Private temporary file supplied by the CI script.
+			}, SpecTimeout(5*time.Minute))
 
-		// Block ordinary reconciliation against the empty Seed before recovery can regenerate secrets.
-		seed.ItShouldAnnotateSeed(s.SeedContext, map[string]string{
-			v1beta1constants.AnnotationEmergencyStopShootReconciliations: "true",
+			// Block ordinary reconciliation before recovery can regenerate secrets against an empty Seed.
+			seed.ItShouldAnnotateSeed(s.SeedContext, map[string]string{
+				v1beta1constants.AnnotationEmergencyStopShootReconciliations: "true",
+			})
 		})
 
-		It("Simulate a Seed disaster by destroying and recreating the local2 node", func(ctx SpecContext) {
-			By("Destroy the local2 node (wipes the seed etcd)")
-			runMake(ctx, nil, "kind2-down")
+		Describe("After Seed disaster", Label("post-restore"), func() {
+			ItShouldGetResponsibleSeed(s)
+			seed.ItShouldWaitForSeedToBeReady(s.SeedContext)
+			// The new process uses the updated endpoint and CA after Kind recreation.
+			seed.ItShouldInitializeSeedClient(s.SeedContext)
 
-			By("Recreate the local2 node (re-mounts the surviving backup bucket)")
-			runMake(ctx, nil, "kind2-up")
+			ItShouldAnnotateShoot(s, map[string]string{
+				v1beta1constants.GardenerOperation: v1beta1constants.GardenerOperationForceRestore,
+			})
 
-			// Defer Seed readiness until gardenlet is re-bootstrapped below.
-			By("Redeploy the local2 gardenlet (kubeconfig update + Gardenlet CRD)")
-			runMake(ctx, []string{"GARDENLET_PROFILE_SUFFIX=force-restore"}, "seed2-up")
+			It("Remove the emergency-stop annotation from Seed local2", func(ctx SpecContext) {
+				Eventually(ctx, func() error {
+					if err := s.GardenClient.Get(ctx, client.ObjectKeyFromObject(s.SeedContext.Seed), s.SeedContext.Seed); err != nil {
+						return err
+					}
+					patch := client.MergeFrom(s.SeedContext.Seed.DeepCopy())
+					delete(s.SeedContext.Seed.Annotations, v1beta1constants.AnnotationEmergencyStopShootReconciliations)
+					return s.GardenClient.Patch(ctx, s.SeedContext.Seed, patch)
+				}).Should(Succeed())
+			}, SpecTimeout(time.Minute))
 
-			// Use a fresh kubeconfig Secret name to avoid the operator's cleanup of the initial bootstrap Secret.
-			By("Trigger gardenlet re-bootstrap by annotating Gardenlet/local2 with force-redeploy")
-			kubeconfigPath := filepath.Join("..", "..", "..", "dev-setup", "gardenlet", "components", "kubeconfigs", "seed-local2", "kubeconfig-gardener-operator")
-			kubeconfigData, err := os.ReadFile(kubeconfigPath) // #nosec G304 -- Fixed repository-relative path controlled by the test.
-			Expect(err).NotTo(HaveOccurred())
+			ItShouldWaitForShootToBeReconciledAndHealthy(s)
 
-			const forceRedeployKubeconfigSecret = "seed-local2-force-redeploy" // #nosec G101 -- Secret name, not a credential.
-			Eventually(ctx, func() error {
-				secret := &corev1.Secret{
-					ObjectMeta: metav1.ObjectMeta{Name: forceRedeployKubeconfigSecret, Namespace: "garden"},
-				}
-				if err := s.GardenClient.Delete(ctx, secret); client.IgnoreNotFound(err) != nil {
-					return err
-				}
-				secret.Data = map[string][]byte{"kubeconfig": kubeconfigData}
-				if err := s.GardenClient.Create(ctx, secret); err != nil {
-					return err
-				}
+			It("Verify that the force-restore annotation was removed from the Shoot", func(ctx SpecContext) {
+				Eventually(ctx, func(g Gomega) {
+					g.Expect(s.GardenKomega.Get(s.Shoot)()).To(Succeed())
+					g.Expect(s.Shoot.Annotations).NotTo(HaveKey(v1beta1constants.GardenerOperation))
+					g.Expect(s.Shoot.Status.LastOperation.Type).To(Equal(gardencorev1beta1.LastOperationTypeRestore))
+				}).WithPolling(10 * time.Second).Should(Succeed())
+			}, SpecTimeout(time.Minute))
 
-				gardenlet := &seedmanagementv1alpha1.Gardenlet{ObjectMeta: metav1.ObjectMeta{Name: s.SeedContext.Seed.Name, Namespace: "garden"}}
-				if err := s.GardenClient.Get(ctx, client.ObjectKeyFromObject(gardenlet), gardenlet); err != nil {
-					return err
-				}
-				patch := client.MergeFrom(gardenlet.DeepCopy())
-				gardenlet.Spec.KubeconfigSecretRef = &corev1.LocalObjectReference{Name: forceRedeployKubeconfigSecret}
-				metav1.SetMetaDataAnnotation(&gardenlet.ObjectMeta, v1beta1constants.GardenerOperation, v1beta1constants.OperationForceRedeploy)
-				return s.GardenClient.Patch(ctx, gardenlet, patch)
-			}).Should(Succeed())
-		}, SpecTimeout(20*time.Minute))
+			It("Verify that all secrets have been restored without regeneration", func(ctx SpecContext) {
+				data, err := os.ReadFile(os.Getenv("FORCE_RESTORE_TEST_STATE")) // #nosec G703 -- Private temporary file supplied by the CI script.
+				Expect(err).To(Succeed())
+				var before forceRestoreTestState
+				Expect(json.Unmarshal(data, &before)).To(Succeed())
+				Expect(before.ShootUID).To(Equal(s.Shoot.UID))
+				Expect(before.Secrets).NotTo(BeEmpty())
+				Eventually(ctx, func(g Gomega) {
+					secrets, err := shootmigration.GetPersistedSecrets(ctx, s.SeedClientSet.Client(), s.Shoot.Status.TechnicalID)
+					g.Expect(err).To(Succeed())
+					g.Expect(shootmigration.ComparePersistedSecrets(before.Secrets, secrets)).To(Succeed())
+				}).Should(Succeed())
+			}, SpecTimeout(time.Minute))
 
-		seed.ItShouldWaitForSeedToBeReady(s.SeedContext)
-		// Kind recreation changes the Seed API endpoint and CA.
-		seed.ItShouldInitializeSeedClient(s.SeedContext)
-
-		ItShouldAnnotateShoot(s, map[string]string{
-			v1beta1constants.GardenerOperation: v1beta1constants.GardenerOperationForceRestore,
+			ItShouldDeleteShoot(s)
+			ItShouldWaitForShootToBeDeleted(s)
 		})
-
-		It("Remove the emergency-stop annotation from Seed local2", func(ctx SpecContext) {
-			Eventually(ctx, func() error {
-				if err := s.GardenClient.Get(ctx, client.ObjectKeyFromObject(s.SeedContext.Seed), s.SeedContext.Seed); err != nil {
-					return err
-				}
-				patch := client.MergeFrom(s.SeedContext.Seed.DeepCopy())
-				delete(s.SeedContext.Seed.Annotations, v1beta1constants.AnnotationEmergencyStopShootReconciliations)
-				return s.GardenClient.Patch(ctx, s.SeedContext.Seed, patch)
-			}).Should(Succeed())
-		}, SpecTimeout(time.Minute))
-
-		ItShouldWaitForShootToBeReconciledAndHealthy(s)
-
-		It("Verify that the force-restore annotation was removed from the Shoot", func(ctx SpecContext) {
-			Eventually(ctx, func(g Gomega) {
-				g.Expect(s.GardenKomega.Get(s.Shoot)()).To(Succeed())
-				g.Expect(s.Shoot.Annotations).NotTo(HaveKey(v1beta1constants.GardenerOperation))
-			}).WithPolling(10 * time.Second).Should(Succeed())
-		}, SpecTimeout(time.Minute))
-
-		It("Verify that all secrets have been restored without regeneration", func(ctx SpecContext) {
-			var secretsAfterRestore map[string]corev1.Secret
-			Eventually(ctx, func() error {
-				var err error
-				secretsAfterRestore, err = shootmigration.GetPersistedSecrets(ctx, s.SeedClientSet.Client(), s.Shoot.Status.TechnicalID)
-				return err
-			}).Should(Succeed())
-			Expect(shootmigration.ComparePersistedSecrets(secretsBeforeRestore, secretsAfterRestore)).To(Succeed())
-		}, SpecTimeout(time.Minute))
-
-		ItShouldDeleteShoot(s)
-		ItShouldWaitForShootToBeDeleted(s)
 	}
 
 	Context("Shoot with workers", Ordered, PriorityLonger, func() {
@@ -143,14 +131,7 @@ var _ = Describe("Shoot Tests", Label("Shoot", "control-plane-force-restore"), f
 	})
 })
 
-// runMake executes a repository-root target with additional environment variables and streams its output.
-func runMake(ctx SpecContext, extraEnv []string, target string) {
-	GinkgoHelper()
-
-	cmd := exec.CommandContext(ctx, "make", target) // #nosec G204 -- Used for e2e tests only.
-	cmd.Dir = filepath.Join("..", "..", "..")
-	cmd.Env = append(os.Environ(), extraEnv...)
-	cmd.Stdout = gexec.NewPrefixedWriter("[make "+target+" out] ", GinkgoWriter)
-	cmd.Stderr = gexec.NewPrefixedWriter("[make "+target+" err] ", GinkgoWriter)
-	Expect(cmd.Run()).To(Succeed())
+type forceRestoreTestState struct {
+	ShootUID types.UID                `json:"shootUID"`
+	Secrets  map[string]corev1.Secret `json:"secrets"`
 }
