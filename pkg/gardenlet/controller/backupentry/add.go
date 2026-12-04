@@ -84,19 +84,25 @@ func (r *Reconciler) AddToManager(mgr manager.Manager, gardenCluster, seedCluste
 			handler.EnqueueRequestsFromMapFunc(r.MapExtensionBackupEntryToCoreBackupEntry(mgr.GetLogger().WithValues("controller", ControllerName))),
 			predicate.Or(
 				predicateutils.LastOperationChanged(predicateutils.GetExtensionLastOperation),
-				predicate.Funcs{
-					CreateFunc:  func(event.CreateEvent) bool { return false },
-					DeleteFunc:  func(event.DeleteEvent) bool { return false },
-					GenericFunc: func(event.GenericEvent) bool { return false },
-					// Restore clears the annotation after updating lastOperation, so observe both events.
-					UpdateFunc: func(e event.UpdateEvent) bool {
-						return e.ObjectOld.GetAnnotations()[v1beta1constants.GardenerOperation] == v1beta1constants.GardenerOperationRestore &&
-							e.ObjectNew.GetAnnotations()[v1beta1constants.GardenerOperation] == ""
-					},
-				},
+				RestoreAnnotationClearedPredicate(),
 			),
 		)).
 		Complete(r)
+}
+
+// RestoreAnnotationClearedPredicate observes completion of restore after the extension's status update.
+// Extensions clear the operation annotation separately, without changing lastOperation again.
+func RestoreAnnotationClearedPredicate() predicate.Predicate {
+	return predicate.Funcs{
+		CreateFunc:  func(event.CreateEvent) bool { return false },
+		DeleteFunc:  func(event.DeleteEvent) bool { return false },
+		GenericFunc: func(event.GenericEvent) bool { return false },
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			return e.ObjectOld != nil && e.ObjectNew != nil &&
+				e.ObjectOld.GetAnnotations()[v1beta1constants.GardenerOperation] == v1beta1constants.GardenerOperationRestore &&
+				e.ObjectNew.GetAnnotations()[v1beta1constants.GardenerOperation] == ""
+		},
+	}
 }
 
 // EnqueueWithJitterDelay returns handler.Funcs which enqueues the object with a random Jitter duration when the JitterUpdate
