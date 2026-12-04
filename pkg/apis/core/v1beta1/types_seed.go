@@ -239,7 +239,7 @@ type Ingress struct {
 	// Deprecated: This field has no effect as the nginx ingress controller has been retired.
 	// TODO(scheererj): Remove in v1.160.
 	// +optional
-	Controller IngressController `json:"controller,omitempty" protobuf:"bytes,2,name=controller"`
+	Controller *IngressController `json:"controller,omitempty" protobuf:"bytes,2,name=controller"`
 }
 
 // IngressController enables a Gardener managed Ingress Controller listening on the ingressDomain.
@@ -248,7 +248,7 @@ type Ingress struct {
 type IngressController struct {
 	// Kind defines which kind of IngressController to use, for example `nginx`
 	// +optional
-	Kind string `json:"kind,omitempty" protobuf:"bytes,1,opt,name=kind"`
+	Kind *string `json:"kind,omitempty" protobuf:"bytes,1,opt,name=kind"`
 	// ProviderConfig specifies infrastructure specific configuration for the ingressController
 	// +optional
 	ProviderConfig *runtime.RawExtension `json:"providerConfig,omitempty" protobuf:"bytes,2,opt,name=providerConfig"`

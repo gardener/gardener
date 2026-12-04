@@ -5327,7 +5327,6 @@ func schema_pkg_apis_core_v1beta1_Ingress(ref common.ReferenceCallback) common.O
 					"controller": {
 						SchemaProps: spec.SchemaProps{
 							Description: "Controller configures a Gardener managed Ingress Controller listening on the ingressDomain.\n\nDeprecated: This field has no effect as the nginx ingress controller has been retired.",
-							Default:     map[string]interface{}{},
 							Ref:         ref(v1beta1.IngressController{}.OpenAPIModelName()),
 						},
 					},

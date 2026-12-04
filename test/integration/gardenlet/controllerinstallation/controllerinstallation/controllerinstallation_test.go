@@ -350,8 +350,6 @@ var _ = Describe("ControllerInstallation controller tests", func() {
             namespace: ` + seed.Spec.DNS.Provider.CredentialsRef.Namespace + `
           type: ` + seed.Spec.DNS.Provider.Type + `
       ingress:
-        controller:
-          kind: ` + seed.Spec.Ingress.Controller.Kind + `
         domain: ` + seed.Spec.Ingress.Domain + `
       networks:
         ipFamilies:

@@ -131,7 +131,7 @@ type Ingress struct {
 	// Deprecated: This field has no effect as the nginx ingress controller has been retired.
 	// TODO(scheererj): Remove in v1.160.
 	// +optional
-	Controller gardencorev1beta1.IngressController `json:"controller,omitempty"`
+	Controller *gardencorev1beta1.IngressController `json:"controller,omitempty"`
 }
 
 // DNSDomain defines a DNS domain with optional provider.
