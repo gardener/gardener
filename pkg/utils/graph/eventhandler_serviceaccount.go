@@ -70,7 +70,7 @@ func (g *graph) handleServiceAccountCreate(serviceAccount *corev1.ServiceAccount
 		return
 	}
 
-	shootName, ok := gardenerutils.ParseExtensionShootServiceAccountName(serviceAccount.Name)
+	shootName, _, ok := gardenerutils.ParseExtensionShootServiceAccountName(serviceAccount.Name)
 	if !ok {
 		return
 	}
