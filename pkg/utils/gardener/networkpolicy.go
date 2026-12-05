@@ -42,6 +42,13 @@ func InjectNetworkPolicyAnnotationsForWebhookTargets(service *corev1.Service, po
 	return injectNetworkPolicyAnnotationsForScrapeTargets(service, v1beta1constants.LabelNetworkPolicyWebhookTargets, ports...)
 }
 
+// InjectNetworkPolicyAnnotationsForGardenlet injects the provided ports into the
+// `networking.resources.gardener.cloud/from-gardenlet-allowed-ports` annotation of the given service, allowing
+// gardenlet to connect to them directly.
+func InjectNetworkPolicyAnnotationsForGardenlet(service *corev1.Service, ports ...networkingv1.NetworkPolicyPort) error {
+	return injectNetworkPolicyAnnotationsForScrapeTargets(service, v1beta1constants.LabelNetworkPolicyGardenlet, ports...)
+}
+
 // InjectNetworkPolicyAnnotationsForScrapeTargets injects the provided ports into the
 // `networking.resources.gardener.cloud/from-<podLabelSelector>-allowed-ports` annotation of the given service.
 func injectNetworkPolicyAnnotationsForScrapeTargets(service *corev1.Service, podLabelSelector string, ports ...networkingv1.NetworkPolicyPort) error {
