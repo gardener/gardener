@@ -734,6 +734,7 @@ func (r *Reconciler) newPlutono(
 		false,
 		false,
 		v1beta1helper.SeedSettingVerticalPodAutoscalerEnabled(seed.GetInfo().Spec.Settings),
+		v1beta1helper.SeedSettingPersistentVolumeClaimAutoscalerEnabled(seed.GetInfo().Spec.Settings),
 		wildcardCertName,
 		seedIsGarden,
 		istioIngressGatewayLabels,
@@ -1011,6 +1012,7 @@ func (r *Reconciler) newPerses(seed *seedpkg.Seed, secretsManager secretsmanager
 		// TODO(rickardsjp): Set PriorityClassNameSeedSystem600 on the Perses pods once perses-operator supports
 		// configuring a pod priority class on the Perses resource (see github.com/perses/perses-operator/pull/456).
 		VPAEnabled:                         v1beta1helper.SeedSettingVerticalPodAutoscalerEnabled(seed.GetInfo().Spec.Settings),
+		PVCAutoscalerEnabled:               v1beta1helper.SeedSettingPersistentVolumeClaimAutoscalerEnabled(seed.GetInfo().Spec.Settings),
 		VictoriaLogsEnabled:                gardenlethelper.IsVictoriaLogsEnabled(&r.Config),
 		IncludeIstioDashboards:             true,
 		OnlyDeployDatasourcesAndDashboards: seedIsGarden,
