@@ -211,6 +211,17 @@ In order to activate it, provide the following configuration:
 
 Consequently, to ensure that `ExposureClass`es in-use are always present in the system until the last referring `Shoot` gets deleted, the controller adds a finalizer which is only released when there is no `Shoot` referencing the `ExposureClass` anymore.
 
+### [`Gardenlet` Controller](../../pkg/controllermanager/controller/gardenlet)
+
+The `Gardenlet` controller sets an owner reference on each `Gardenlet` resource (`seedmanagement.gardener.cloud`) pointing at the object it belongs to, so that the `Gardenlet` is garbage-collected together with its owner.
+
+The owner is determined as follows:
+
+- For `Gardenlet`s of self-hosted shoots (identified by the `self-hosted-shoot-` name prefix), the owner is the corresponding `Shoot` in the same namespace.
+- For all other `Gardenlet`s (unmanaged and managed seeds), the owner is the corresponding `Seed` (the cluster-scoped object with the same name).
+
+The owner is created asynchronously after the `Gardenlet`, so the controller also watches `Seed`s and `Shoot`s and enqueues the corresponding `Gardenlet` once the owner appears. Both owner kinds support cascading garbage collection: the cluster-scoped `Seed` can own the namespaced `Gardenlet`, and the `Shoot` resides in the same namespace as its `Gardenlet`.
+
 ### [Gardenlet Lifecycle Controller](../../pkg/controllermanager/controller/gardenletlifecycle)
 
 The "Lifecycle" reconciler processes `Seed` and self-hosted `Shoot` objects which are enqueued every 10 seconds in order to check if the responsible

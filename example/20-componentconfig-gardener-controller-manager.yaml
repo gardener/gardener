@@ -82,6 +82,8 @@ controllers:
     concurrentSyncs: 5
   # maxShootRetries: 3
     syncPeriod: 30m
+  gardenlet:
+    concurrentSyncs: 5
   controllerDeployment:
     concurrentSyncs: 5
   controllerDeploymentReference:

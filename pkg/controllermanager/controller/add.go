@@ -22,6 +22,7 @@ import (
 	"github.com/gardener/gardener/pkg/controllermanager/controller/credentialsbinding"
 	"github.com/gardener/gardener/pkg/controllermanager/controller/event"
 	"github.com/gardener/gardener/pkg/controllermanager/controller/exposureclass"
+	"github.com/gardener/gardener/pkg/controllermanager/controller/gardenlet"
 	"github.com/gardener/gardener/pkg/controllermanager/controller/gardenletlifecycle"
 	"github.com/gardener/gardener/pkg/controllermanager/controller/managedseedset"
 	"github.com/gardener/gardener/pkg/controllermanager/controller/namespacedcloudprofile"
@@ -97,6 +98,12 @@ func AddToManager(ctx context.Context, mgr manager.Manager, cfg *controllermanag
 		Config: *cfg.Controllers.ExposureClass,
 	}).AddToManager(mgr); err != nil {
 		return fmt.Errorf("failed adding ExposureClass controller: %w", err)
+	}
+
+	if err := (&gardenlet.Reconciler{
+		Config: *cfg.Controllers.Gardenlet,
+	}).AddToManager(mgr); err != nil {
+		return fmt.Errorf("failed adding Gardenlet controller: %w", err)
 	}
 
 	if err := (&gardenletlifecycle.Reconciler{

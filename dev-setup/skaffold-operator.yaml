@@ -671,6 +671,7 @@ build:
             - pkg/controllermanager/controller/credentialsbinding
             - pkg/controllermanager/controller/event
             - pkg/controllermanager/controller/exposureclass
+            - pkg/controllermanager/controller/gardenlet
             - pkg/controllermanager/controller/gardenletlifecycle
             - pkg/controllermanager/controller/managedseedset
             - pkg/controllermanager/controller/namespacedcloudprofile
