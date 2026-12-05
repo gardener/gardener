@@ -42,6 +42,10 @@ const (
 	// SecretNameCAVPN is a constant for the name of a Kubernetes secret object that contains the CA
 	// certificate of the VPN components of a shoot cluster.
 	SecretNameCAVPN = "ca-vpn"
+	// SecretNameCAAPIServerWebhook is a constant for the name of a Kubernetes secret object that contains the CA
+	// certificate used to issue the client certificate the shoot kube-apiserver presents to extension webhook servers
+	// in the seed, so that they can cryptographically identify the calling shoot namespace.
+	SecretNameCAAPIServerWebhook = "ca-apiserver-webhook" // #nosec G101 -- No credential.
 	// SecretNameCASeed is a constant for the name of a Kubernetes secret object that contains the CA
 	// certificate generated for a seed cluster.
 	SecretNameCASeed = "ca-seed"
@@ -928,6 +932,10 @@ const (
 	// GardenadmUserNamePrefix is the identity username prefix for `gardenadm connect` when it bootstraps the
 	// gardenlet.
 	GardenadmUserNamePrefix = "gardener.cloud:gardenadm:shoot:"
+	// APIServerWebhookClientOrganization is the certificate `Organization` the shoot kube-apiserver's client
+	// certificate for extension webhook servers carries. Extension webhook servers use it as a marker to identify a
+	// verified caller and read the shoot namespace from the certificate's `CommonName`.
+	APIServerWebhookClientOrganization = "gardener.cloud:extensions:apiserver-webhook"
 
 	// ClusterRoleNameGardenerAdministrators is the name of a cluster role in the garden cluster defining privileges
 	// for administrators.

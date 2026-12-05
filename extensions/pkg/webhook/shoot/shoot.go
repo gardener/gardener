@@ -66,7 +66,7 @@ func New(mgr manager.Manager, args Args) (*extensionswebhook.Webhook, error) {
 		Webhook: &admission.Webhook{
 			Handler:         handler,
 			RecoverPanic:    new(true),
-			WithContextFunc: injectRemoteAddrIntoContextFunc(args.Mutator),
+			WithContextFunc: injectCallerIdentityIntoContextFunc(args.Mutator),
 		},
 	}, nil
 }
@@ -81,17 +81,23 @@ func buildNamespaceSelector() *metav1.LabelSelector {
 	}
 }
 
-func injectRemoteAddrIntoContextFunc(mutator extensionswebhook.Mutator) func(context.Context, *http.Request) context.Context {
+func injectCallerIdentityIntoContextFunc(mutator extensionswebhook.Mutator) func(context.Context, *http.Request) context.Context {
 	wantsShootClient, ok1 := mutator.(extensionswebhook.WantsShootClient)
 	wantsClusterObject, ok2 := mutator.(extensionswebhook.WantsClusterObject)
 
 	if (ok1 && wantsShootClient.WantsShootClient()) ||
 		(ok2 && wantsClusterObject.WantsClusterObject()) {
-		logger.Info("Setting function for injecting the remote address into context for shoot webhook since it either wants a shoot client or a Cluster object")
+		logger.Info("Setting function for injecting the caller identity into context for shoot webhook since it either wants a shoot client or a Cluster object")
 
 		return func(ctx context.Context, request *http.Request) context.Context {
 			if request != nil {
 				ctx = context.WithValue(ctx, extensionswebhook.RemoteAddrContextKey{}, request.RemoteAddr) //nolint:staticcheck
+
+				// VerifiedChains is populated only after successful verification against the client CA pool, so the
+				// certificate cannot be spoofed. The first certificate of the first chain is the verified leaf.
+				if request.TLS != nil && len(request.TLS.VerifiedChains) > 0 && len(request.TLS.VerifiedChains[0]) > 0 {
+					ctx = context.WithValue(ctx, extensionswebhook.VerifiedClientCertContextKey{}, request.TLS.VerifiedChains[0][0]) //nolint:staticcheck
+				}
 			}
 			return ctx
 		}

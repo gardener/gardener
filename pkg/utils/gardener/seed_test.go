@@ -778,6 +778,104 @@ var _ = Describe("utils", func() {
 		})
 	})
 
+	Describe("#ExtensionNamespacesForShoot", func() {
+		var (
+			ctx        context.Context
+			fakeClient client.Client
+
+			seedProvider string
+			dnsProvider  string
+			seed         *gardencorev1beta1.Seed
+			shoot        *gardencorev1beta1.Shoot
+		)
+
+		BeforeEach(func() {
+			ctx = context.Background()
+			fakeClient = fakeclient.
+				NewClientBuilder().
+				WithScheme(kubernetes.GardenScheme).
+				WithIndex(&gardencorev1beta1.ControllerInstallation{}, core.SeedRefName, indexer.ControllerInstallationSeedRefNameIndexerFunc).
+				WithIndex(&gardencorev1beta1.ControllerInstallation{}, core.ShootRefName, indexer.ControllerInstallationShootRefNameIndexerFunc).
+				WithIndex(&gardencorev1beta1.ControllerInstallation{}, core.ShootRefNamespace, indexer.ControllerInstallationShootRefNamespaceIndexerFunc).
+				Build()
+
+			seedProvider = "seedProvider"
+			dnsProvider = "dnsProvider"
+			seed = &gardencorev1beta1.Seed{ObjectMeta: metav1.ObjectMeta{Name: "seed"}}
+			shoot = &gardencorev1beta1.Shoot{ObjectMeta: metav1.ObjectMeta{Name: "shoot", Namespace: "garden-project"}}
+
+			for _, controllerRegistration := range []*gardencorev1beta1.ControllerRegistration{
+				{
+					ObjectMeta: metav1.ObjectMeta{Name: "seedProviderExtension"},
+					Spec: gardencorev1beta1.ControllerRegistrationSpec{Resources: []gardencorev1beta1.ControllerResource{
+						{Kind: extensionsv1alpha1.ControlPlaneResource, Type: seedProvider},
+						{Kind: extensionsv1alpha1.InfrastructureResource, Type: seedProvider},
+						{Kind: extensionsv1alpha1.WorkerResource, Type: seedProvider},
+					}},
+				},
+				{
+					ObjectMeta: metav1.ObjectMeta{Name: "dnsProviderExtension"},
+					Spec: gardencorev1beta1.ControllerRegistrationSpec{Resources: []gardencorev1beta1.ControllerResource{
+						{Kind: extensionsv1alpha1.DNSRecordResource, Type: dnsProvider},
+					}},
+				},
+				{
+					ObjectMeta: metav1.ObjectMeta{Name: "unrelatedExtension"},
+					Spec: gardencorev1beta1.ControllerRegistrationSpec{Resources: []gardencorev1beta1.ControllerResource{
+						{Kind: extensionsv1alpha1.ExtensionResource, Type: "unrelated"},
+					}},
+				},
+			} {
+				Expect(fakeClient.Create(ctx, controllerRegistration)).To(Succeed())
+			}
+		})
+
+		It("should return the namespaces of the extensions responsible for the required extensions (filtered by seed)", func() {
+			for _, name := range []string{"seedProviderExtension", "dnsProviderExtension", "unrelatedExtension"} {
+				Expect(fakeClient.Create(ctx, &gardencorev1beta1.ControllerInstallation{
+					ObjectMeta: metav1.ObjectMeta{Name: name},
+					Spec: gardencorev1beta1.ControllerInstallationSpec{
+						RegistrationRef: corev1.ObjectReference{Name: name},
+						SeedRef:         &corev1.ObjectReference{Name: seed.Name},
+					},
+				})).To(Succeed())
+			}
+
+			Expect(ExtensionNamespacesForShoot(ctx, fakeClient, seed, nil, sets.New(
+				"DNSRecord/"+dnsProvider,
+				"ControlPlane/"+seedProvider,
+			))).To(ConsistOf("extension-seedProviderExtension", "extension-dnsProviderExtension"))
+		})
+
+		It("should use the registration name for self-hosted ControllerInstallations (filtered by shoot)", func() {
+			Expect(fakeClient.Create(ctx, &gardencorev1beta1.ControllerInstallation{
+				ObjectMeta: metav1.ObjectMeta{Name: "generated-name-abc"},
+				Spec: gardencorev1beta1.ControllerInstallationSpec{
+					RegistrationRef: corev1.ObjectReference{Name: "seedProviderExtension"},
+					ShootRef:        &corev1.ObjectReference{Name: shoot.Name, Namespace: shoot.Namespace},
+				},
+			})).To(Succeed())
+
+			Expect(ExtensionNamespacesForShoot(ctx, fakeClient, nil, shoot, sets.New(
+				"ControlPlane/"+seedProvider,
+			))).To(ConsistOf("extension-seedProviderExtension"))
+		})
+
+		It("should return an empty result when no required extension matches", func() {
+			Expect(fakeClient.Create(ctx, &gardencorev1beta1.ControllerInstallation{
+				ObjectMeta: metav1.ObjectMeta{Name: "unrelatedExtension"},
+				Spec: gardencorev1beta1.ControllerInstallationSpec{
+					RegistrationRef: corev1.ObjectReference{Name: "unrelatedExtension"},
+					SeedRef:         &corev1.ObjectReference{Name: seed.Name},
+				},
+			})).To(Succeed())
+
+			Expect(ExtensionNamespacesForShoot(ctx, fakeClient, seed, nil, sets.New(
+				"ControlPlane/"+seedProvider,
+			))).To(BeEmpty())
+		})
+	})
+
 	DescribeTable("#GetIPStackForSeed",
 		func(seed *gardencorev1beta1.Seed, expectedResult string) {
 			Expect(GetIPStackForSeed(seed)).To(Equal(expectedResult))
