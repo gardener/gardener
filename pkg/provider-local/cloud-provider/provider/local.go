@@ -7,6 +7,7 @@ package provider
 import (
 	"fmt"
 	"io"
+	"strconv"
 
 	dockerclient "github.com/docker/docker/client"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -20,6 +21,7 @@ import (
 	cloudproviderv1alpha1 "github.com/gardener/gardener/pkg/provider-local/cloud-provider/api/v1alpha1"
 	"github.com/gardener/gardener/pkg/provider-local/cloud-provider/instances"
 	"github.com/gardener/gardener/pkg/provider-local/cloud-provider/loadbalancer"
+	"github.com/gardener/gardener/pkg/provider-local/cloud-provider/routes"
 )
 
 // Name is the name of the local cloud provider as specified in the cloud controller manager's --cloud-provider flag.
@@ -69,33 +71,38 @@ func New(cfg *cloudproviderv1alpha1.CloudProviderConfig) (cloudprovider.Interfac
 		return nil, fmt.Errorf("failed to create Docker client: %w", err)
 	}
 
-	runtimeClient, err := createRuntimeClient(cfg.RuntimeCluster)
+	runtimeClientSet, err := createRuntimeClientSet(cfg.RuntimeCluster)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create client for runtime cluster: %w", err)
+		return nil, fmt.Errorf("failed to create clientset for runtime cluster: %w", err)
 	}
 
 	cloudProvider := &Local{
 		loadBalancer: &loadbalancer.Provider{
-			Config:        cfg,
-			DockerClient:  dockerClient,
-			RuntimeClient: runtimeClient,
+			Config:       cfg,
+			DockerClient: dockerClient,
 		},
 	}
 
-	// Node instances are only supported for shoot clusters with managed infrastructure, where shoot nodes are backed by
+	// Node instances and routes are only supported for shoot clusters with managed infrastructure, where shoot nodes are backed by
 	// machine pods in the runtime cluster. When running for the kind cluster itself or for self-hosted shoots with
 	// unmanaged infrastructure (nodes are kind containers), the node controllers are not supported.
-	if runtimeClient != nil {
+	if runtimeClientSet != nil {
+		runtimeClient := runtimeClientSet.Client()
+		cloudProvider.loadBalancer.RuntimeClient = runtimeClient
 		cloudProvider.instances = &instances.Provider{
 			Config:        cfg,
 			RuntimeClient: runtimeClient,
+		}
+
+		if cfg.Routes != nil {
+			cloudProvider.routes = routes.NewProvider(runtimeClient, dockerClient, runtimeClientSet.PodExecutor(), strconv.Itoa(int(cfg.Routes.TableID)), cfg.RuntimeCluster.Namespace)
 		}
 	}
 
 	return cloudProvider, nil
 }
 
-func createRuntimeClient(cfg *cloudproviderv1alpha1.RuntimeCluster) (client.Client, error) {
+func createRuntimeClientSet(cfg *cloudproviderv1alpha1.RuntimeCluster) (kubernetes.Interface, error) {
 	if cfg == nil {
 		return nil, nil
 	}
@@ -103,21 +110,17 @@ func createRuntimeClient(cfg *cloudproviderv1alpha1.RuntimeCluster) (client.Clie
 		return nil, fmt.Errorf("runtime cluster is configured but namespace is not set")
 	}
 
-	clientSet, err := kubernetes.NewClientFromFile("", ptr.Deref(cfg.Kubeconfig, ""),
+	return kubernetes.NewClientFromFile("", ptr.Deref(cfg.Kubeconfig, ""),
 		kubernetes.WithClientOptions(client.Options{Scheme: kubernetes.SeedScheme}),
 		kubernetes.WithDisabledCachedClient(),
 	)
-	if err != nil {
-		return nil, err
-	}
-
-	return clientSet.Client(), nil
 }
 
 // Local implements the cloudprovider.Interface.
 type Local struct {
 	loadBalancer *loadbalancer.Provider
 	instances    *instances.Provider
+	routes       *routes.Provider
 }
 
 // ProviderName returns the cloud provider ID. Selected by the --cloud-provider flag of cloud-controller-manager.
@@ -164,4 +167,4 @@ func (l *Local) Zones() (cloudprovider.Zones, bool) { return nil, false }
 func (l *Local) Clusters() (cloudprovider.Clusters, bool) { return nil, false }
 
 // Routes returns a routes interface along with whether the interface is supported.
-func (l *Local) Routes() (cloudprovider.Routes, bool) { return nil, false }
+func (l *Local) Routes() (cloudprovider.Routes, bool) { return l.routes, l.routes != nil }

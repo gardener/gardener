@@ -13,3 +13,7 @@ data:
     {{- end }}
     loadBalancer:
       image: {{ .Values.loadBalancer.image }}
+    {{- if .Values.routes.tableID }}
+    routes:
+      tableID: {{ .Values.routes.tableID }}
+    {{- end }}

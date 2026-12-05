@@ -5,6 +5,7 @@
 package shoot
 
 import (
+	"os"
 	"strconv"
 	"time"
 
@@ -269,6 +270,14 @@ var _ = Describe("Shoot Tests", Label("Shoot", "default"), func() {
 
 		Context("Shoot with workers", Label("basic"), Ordered, PriorityLong, func() {
 			test(NewShootContext(DefaultShoot("e2e-default")), false, true, true)
+		})
+
+		Context("Shoot with workers and native routing", Label("basic"), Ordered, PriorityLong, func() {
+			// Route controller of provider-local only supports IPv4
+			if os.Getenv("IPFAMILY") != "ipv4" {
+				return
+			}
+			test(NewShootContext(DefaultNativeRoutingShoot("e2e-nr")), false, true, false)
 		})
 
 		Context("Shoot with only in-place workers", Label("basic", "in-place"), Ordered, PriorityLong, func() {
