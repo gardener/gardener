@@ -95,6 +95,11 @@ var _ = Describe("hibernationschedule", func() {
 				ref,
 				time.Date(2006, 1, 2, 19, 0, 0, 0, time.UTC),
 			),
+			Entry("schedule that never fires → zero time",
+				"35 15 30 2 *", "",
+				ref,
+				time.Time{},
+			),
 		)
 	})
 
@@ -133,5 +138,11 @@ var _ = Describe("hibernationschedule", func() {
 				nil,
 			),
 		)
+
+		It("returns nil for a schedule that never fires", func() {
+			out, err := Parse([]gardencorev1beta1.HibernationSchedule{{Start: new("35 15 30 2 *")}})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(out[0].Previous(ref, ref.Add(7*24*time.Hour))).To(BeNil())
+		})
 	})
 })

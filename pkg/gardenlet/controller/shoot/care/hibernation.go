@@ -70,6 +70,9 @@ func parseNextHibernationEvents(shoot *gardencorev1beta1.Shoot, now time.Time) (
 
 	for _, s := range schedules {
 		t := s.Next(now)
+		if t.IsZero() {
+			continue
+		}
 		switch s.Operation {
 		case hibernationutils.Hibernate:
 			if nextHibernateTime == nil || t.Before(*nextHibernateTime) {

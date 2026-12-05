@@ -34,6 +34,7 @@ type ParsedSchedule struct {
 
 // Next returns the time in UTC from the schedule, that is immediately after the input time 't'.
 // The input 't' is converted in the schedule's location before any calculations are done.
+// The zero time is returned if the schedule never fires, e.g. on February 30th.
 func (s *ParsedSchedule) Next(t time.Time) time.Time {
 	return s.Schedule.Next(t.In(&s.Location)).UTC()
 }
@@ -43,7 +44,7 @@ func (s *ParsedSchedule) Next(t time.Time) time.Time {
 // The input times - 'to' and 'from' are converted in the schedule's location before any calculation is done.
 func (s *ParsedSchedule) Previous(from, to time.Time) *time.Time {
 	var last *time.Time
-	for t := s.Schedule.Next(from.In(&s.Location)); !t.UTC().After(to.UTC()); t = s.Schedule.Next(t) {
+	for t := s.Schedule.Next(from.In(&s.Location)); !t.IsZero() && !t.UTC().After(to.UTC()); t = s.Schedule.Next(t) {
 		inUTC := t.UTC()
 		last = &inUTC
 	}

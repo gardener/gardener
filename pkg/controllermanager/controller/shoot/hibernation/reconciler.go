@@ -114,10 +114,17 @@ func (r *Reconciler) hibernateOrWakeUpShootBasedOnSchedule(ctx context.Context, 
 // It adds a 100ms padding to the next requeue to account for Network Time Protocol(NTP) time skews.
 // If the time drifts are adjusted which in most realistic cases would be around 100ms, scheduled hibernation
 // will still be executed without missing the schedule.
+// Schedules that never fire are skipped, and 0 (no requeue) is returned if no schedule fires again.
 func nextHibernationTimeDuration(schedules []hibernationutils.ParsedSchedule, now time.Time) time.Duration {
 	timeStamps := make([]time.Time, 0, len(schedules))
 	for _, schedule := range schedules {
-		timeStamps = append(timeStamps, schedule.Next(now))
+		if next := schedule.Next(now); !next.IsZero() {
+			timeStamps = append(timeStamps, next)
+		}
+	}
+
+	if len(timeStamps) == 0 {
+		return 0
 	}
 
 	slices.SortFunc(timeStamps, func(a, b time.Time) int {
