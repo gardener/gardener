@@ -64,8 +64,12 @@ metadata:
 # Type MUST be 'bootstrap.kubernetes.io/token'
 type: bootstrap.kubernetes.io/token
 stringData:
-  # Human readable description. Optional.
-  description: "Token to be used by the gardenlet for Seed `sweet-seed`."
+  # The description encodes the identity the gardenlet will bootstrap and MUST be of the form
+  # "A bootstrap token for the Gardenlet for seedmanagement.gardener.cloud/v1alpha1.Gardenlet resource <namespace>/<name>."
+  # where <name> is the name of the `Seed` the gardenlet will register (i.e., the `.seedConfig.metadata.name` in the
+  # gardenlet configuration) and <namespace> is `garden`. The CSR auto-approver only approves a seed client
+  # certificate whose common name matches the name encoded in this description.
+  description: "A bootstrap token for the Gardenlet for seedmanagement.gardener.cloud/v1alpha1.Gardenlet resource garden/sweet-seed."
 
   # Token ID and secret. Required.
   token-id: 07401b # 6 characters
@@ -615,7 +619,9 @@ metadata:
   namespace: kube-system
 type: bootstrap.kubernetes.io/token
 stringData:
-  description: "Bootstrap token for gardenlet rebootstrap"
+  # <seed-name> MUST be the name of the `Seed` the gardenlet is registered for. The CSR auto-approver only approves
+  # a seed client certificate whose common name matches the name encoded in this description.
+  description: "A bootstrap token for the Gardenlet for seedmanagement.gardener.cloud/v1alpha1.Gardenlet resource garden/<seed-name>."
   token-id: <6-characters>
   token-secret: <16-characters>
   usage-bootstrap-authentication: "true"
