@@ -118,6 +118,7 @@ type Shoot struct {
 	VPNHighAvailabilityEnabled              bool
 	VPNHighAvailabilityNumberOfSeedServers  int
 	VPNHighAvailabilityNumberOfShootClients int
+	VPNHighAvailabilityTotalShootClients    int
 	VPNVPAUpdateDisabled                    bool
 	VPNAutoMTU                              *bool
 	NodeLocalDNSEnabled                     bool
@@ -188,12 +189,14 @@ type ControlPlane struct {
 
 // Extensions contains references to extension resources.
 type Extensions struct {
-	ContainerRuntime                containerruntime.Interface
-	ControlPlane                    controlplane.Interface
-	ExternalDNSRecord               dnsrecord.Interface
-	PriorExternalDNSRecord          dnsrecord.Interface
-	InternalDNSRecord               dnsrecord.Interface
-	IngressDNSRecord                dnsrecord.Interface
+	ContainerRuntime       containerruntime.Interface
+	ControlPlane           controlplane.Interface
+	ExternalDNSRecord      dnsrecord.Interface
+	PriorExternalDNSRecord dnsrecord.Interface
+	InternalDNSRecord      dnsrecord.Interface
+	IngressDNSRecord       dnsrecord.Interface
+	// LiveMigrationVPNDNSRecord is non-nil only on the destination seed during live control plane migration.
+	LiveMigrationVPNDNSRecord       dnsrecord.Interface
 	SelfHostedShootIngressDNSRecord dnsrecord.Interface
 	Extension                       extension.Interface
 	Infrastructure                  infrastructure.Interface
@@ -217,6 +220,8 @@ type SystemComponents struct {
 	NodeExporter        component.DeployWaiter
 	Resources           shootsystem.Interface
 	VPNShoot            vpnshoot.Interface
+	// TemporaryVPNShoot is non-nil only on the destination seed during live control plane migration.
+	TemporaryVPNShoot vpnshoot.Interface
 }
 
 // Addons contains references for the addons.
