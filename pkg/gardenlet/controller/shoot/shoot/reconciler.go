@@ -116,6 +116,11 @@ func (r *Reconciler) reconcileShoot(ctx context.Context, log logr.Logger, shoot 
 	)
 	log = log.WithValues("operation", strings.ToLower(string(operationType)))
 
+	if err := r.validateForceRestore(ctx, shoot); err != nil {
+		// Do not change lastOperation to Restore: that would make a rejected request look like a retry.
+		return reconcile.Result{}, err
+	}
+
 	if !controllerutil.ContainsFinalizer(shoot, gardencorev1beta1.GardenerName) {
 		log.Info("Adding finalizer")
 		if err := controllerutils.AddFinalizers(ctx, r.GardenClient, shoot, gardencorev1beta1.GardenerName); err != nil {
@@ -168,6 +173,32 @@ func (r *Reconciler) reconcileShoot(ctx context.Context, log logr.Logger, shoot 
 
 	log.Info("Shoot operation finished successfully, scheduling next reconciliation for Shoot", "requeueAfter", result.RequeueAfter, "nextReconciliation", nextReconciliation)
 	return result, nil
+}
+
+// validateForceRestore requires a lost control plane namespace before starting same-Seed recovery.
+// Seed health is not a reliable guard: the recovered Seed must be ready before restoration starts.
+func (r *Reconciler) validateForceRestore(ctx context.Context, shoot *gardencorev1beta1.Shoot) error {
+	if shoot.Annotations[v1beta1constants.GardenerOperation] != v1beta1constants.GardenerOperationForceRestore {
+		return nil
+	}
+	if lastOperation := shoot.Status.LastOperation; lastOperation != nil &&
+		lastOperation.Type == gardencorev1beta1.LastOperationTypeRestore && lastOperation.State != gardencorev1beta1.LastOperationStateSucceeded {
+		// An accepted restore recreates the namespace, so subsequent attempts must be allowed to resume.
+		return nil
+	}
+	if shoot.Status.TechnicalID == "" {
+		return errors.New("force-restore requires a previously created Shoot control plane")
+	}
+
+	// Use an uncached read so a missing cache entry cannot authorize restoring an existing control plane.
+	err := r.SeedClientSet.APIReader().Get(ctx, client.ObjectKey{Name: shoot.Status.TechnicalID}, &corev1.Namespace{})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("failed checking control plane namespace before force-restore: %w", err)
+	}
+	return fmt.Errorf("force-restore requires the control plane namespace %q to be absent from the Seed", shoot.Status.TechnicalID)
 }
 
 func (r *Reconciler) migrateShoot(ctx context.Context, log logr.Logger, shoot *gardencorev1beta1.Shoot) (reconcile.Result, error) {

@@ -77,6 +77,7 @@ var (
 		v1beta1constants.ShootOperationMaintain,
 		v1beta1constants.ShootOperationRetry,
 		v1beta1constants.ShootOperationForceInPlaceUpdate,
+		v1beta1constants.GardenerOperationForceRestore,
 	).Union(availableShootMaintenanceOperations)
 	availableShootMaintenanceOperations = sets.New(
 		v1beta1constants.GardenerOperationReconcile,
@@ -3493,6 +3494,12 @@ func validateShootOperation(operations, maintenanceOperations []string, shoot *c
 	if operationsSet.HasAny(maintenanceOperations...) {
 		allErrs = append(allErrs, field.Forbidden(fldPath, fmt.Sprintf("annotations %s and %s must not have any equal operations", fldPathOp, fldPathMaintOp)))
 	}
+	if maintenanceOperationsSet.Has(v1beta1constants.GardenerOperationForceRestore) {
+		allErrs = append(allErrs, field.Forbidden(fldPathMaintOp, "force-restore must be requested explicitly via gardener.cloud/operation"))
+	}
+	if operationsSet.Has(v1beta1constants.GardenerOperationForceRestore) && len(maintenanceOperations) > 0 {
+		allErrs = append(allErrs, field.Forbidden(fldPathOp, "force-restore cannot be combined with maintenance operations"))
+	}
 
 	for _, op := range operations {
 		if forbiddenETCDEncryptionKeyShootOperationsWithK8s134.Has(op) && !k8sLess134 {
@@ -3601,6 +3608,13 @@ func validateShootOperationContext(operation string, shoot *core.Shoot, fldPath 
 		}
 		if k8sLess134 && helper.GetShootETCDEncryptionKeyRotationPhase(shoot.Status.Credentials) != core.RotationPrepared {
 			allErrs = append(allErrs, field.Forbidden(fldPath, "cannot complete rotation of all credentials if .status.credentials.rotation.etcdEncryptionKey.phase is not 'Prepared'"))
+		}
+
+	case v1beta1constants.GardenerOperationForceRestore:
+		if helper.IsShootSelfHosted(shoot.Spec.Provider.Workers) {
+			allErrs = append(allErrs, field.Forbidden(fldPath, "force-restore is not supported for self-hosted shoot clusters"))
+		} else if shoot.DeletionTimestamp == nil && (shoot.Spec.SeedName == nil || shoot.Status.SeedName == nil || *shoot.Spec.SeedName != *shoot.Status.SeedName) {
+			allErrs = append(allErrs, field.Forbidden(fldPath, "force-restore requires spec.seedName and status.seedName to reference the same seed"))
 		}
 
 	case v1beta1constants.OperationRotateCAStart, v1beta1constants.OperationRotateCAStartWithoutWorkersRollout:
