@@ -32,5 +32,6 @@ func GetFeatures() []featuregate.Feature {
 		features.RemoveHTTPProxyLegacyPort,
 		features.LiveControlPlaneMigration,
 		features.MutableShootDomains,
+		features.PersesShoot,
 	}
 }
