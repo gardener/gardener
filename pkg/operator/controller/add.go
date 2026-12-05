@@ -172,7 +172,7 @@ func AddToManager(operatorCancel context.CancelFunc, mgr manager.Manager, cfg *o
 					r := &tokenrequestor.Reconciler{
 						ConcurrentSyncs:        int(ptr.Deref(cfg.Controllers.TokenRequestor.ConcurrentSyncs, 0)),
 						APIAudiences:           []string{v1beta1constants.GardenerAudience},
-						Classes:                []string{resourcesv1alpha1.ResourceManagerClassGarden, resourcesv1alpha1.ResourceManagerClassGardenTransitional},
+						Classes:                []string{resourcesv1alpha1.ResourceManagerClassGarden},
 						TargetDefaultNamespace: TargetNamespaceForTokenRequestorController(),
 					}
 					r.WatchRegisterers = []func(runtimecontroller.Controller) error{
