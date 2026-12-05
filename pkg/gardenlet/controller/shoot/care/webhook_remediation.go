@@ -13,6 +13,7 @@ import (
 	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/selection"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -24,6 +25,11 @@ import (
 	"github.com/gardener/gardener/pkg/utils"
 	"github.com/gardener/gardener/pkg/utils/flow"
 )
+
+// excludeMatchConditionNamePrefix is the prefix of the CEL matchCondition name that the remediator
+// adds to skip a specific object by name. The checker (isNameScopedMatcherFullyExcluded) relies on
+// the same prefix to recognise an already-remediated webhook, so both must stay in sync.
+const excludeMatchConditionNamePrefix = "gardener-exclude-"
 
 // WebhookRemediation contains required information for shoot webhook remediation.
 type WebhookRemediation struct {
@@ -86,11 +92,21 @@ func (r *WebhookRemediation) Remediate(ctx context.Context) error {
 				webhookConfig.Webhooks[i].TimeoutSeconds = remediate.timeoutSeconds()
 			}
 
+			matchers = getMatchingRules(w.Rules, w.ObjectSelector, w.NamespaceSelector)
+
+			// Name-scoped CEL matchCondition exclusions are applied regardless of failurePolicy: a webhook
+			// that is up and actively denies the excluded object (e.g. kube-root-ca.crt) blocks the write
+			// even with failurePolicy=Ignore, and the exclusion is what unblocks it.
+			if newConditions := remediate.matchConditions(webhookConfig.Webhooks[i].MatchConditions, matchers); len(newConditions) > 0 {
+				mustPatch = true
+				webhookConfig.Webhooks[i].MatchConditions = append(webhookConfig.Webhooks[i].MatchConditions, newConditions...)
+			}
+
+			// failurePolicy and selector remediation only matter when the webhook fails closed; an Ignore
+			// webhook that is unreachable already lets the request through.
 			if w.FailurePolicy != nil && *w.FailurePolicy == admissionregistrationv1.Ignore {
 				continue
 			}
-
-			matchers = getMatchingRules(w.Rules, w.ObjectSelector, w.NamespaceSelector)
 
 			if mustRemediateFailurePolicy(matchers) {
 				mustPatch = true
@@ -137,11 +153,21 @@ func (r *WebhookRemediation) Remediate(ctx context.Context) error {
 				webhookConfig.Webhooks[i].TimeoutSeconds = remediate.timeoutSeconds()
 			}
 
+			matchers = getMatchingRules(w.Rules, w.ObjectSelector, w.NamespaceSelector)
+
+			// Name-scoped CEL matchCondition exclusions are applied regardless of failurePolicy: a webhook
+			// that is up and actively denies the excluded object (e.g. kube-root-ca.crt) blocks the write
+			// even with failurePolicy=Ignore, and the exclusion is what unblocks it.
+			if newConditions := remediate.matchConditions(webhookConfig.Webhooks[i].MatchConditions, matchers); len(newConditions) > 0 {
+				mustPatch = true
+				webhookConfig.Webhooks[i].MatchConditions = append(webhookConfig.Webhooks[i].MatchConditions, newConditions...)
+			}
+
+			// failurePolicy and selector remediation only matter when the webhook fails closed; an Ignore
+			// webhook that is unreachable already lets the request through.
 			if w.FailurePolicy != nil && *w.FailurePolicy == admissionregistrationv1.Ignore {
 				continue
 			}
-
-			matchers = getMatchingRules(w.Rules, w.ObjectSelector, w.NamespaceSelector)
 
 			if mustRemediateFailurePolicy(matchers) {
 				mustPatch = true
@@ -200,11 +226,19 @@ func mustRemediateTimeoutSeconds(timeoutSeconds *int32) bool {
 }
 
 func mustRemediateSelectors(matchers []webhookmatchers.WebhookConstraintMatcher) bool {
-	return len(matchers) > 0
+	for _, matcher := range matchers {
+		if len(matcher.ObjectLabels) > 0 || len(matcher.NamespaceLabels) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func mustRemediateFailurePolicy(matchers []webhookmatchers.WebhookConstraintMatcher) bool {
 	for _, matcher := range matchers {
+		if len(matcher.ObjectNames) > 0 {
+			continue // name-scoped matchers are remediated via CEL matchConditions, not failurePolicy
+		}
 		if matcher.NamespaceLabels == nil && matcher.ObjectLabels == nil {
 			return true
 		}
@@ -267,6 +301,31 @@ func (r *remediator) selectors(matchers []webhookmatchers.WebhookConstraintMatch
 	}
 
 	return
+}
+
+// matchConditions returns the CEL matchConditions that must be ADDED to the webhook to exclude the
+// name-scoped matchers' objects, skipping any that the webhook already carries. It reports (and hence
+// annotates) only the conditions it actually adds, so a webhook whose exclusions are already present is
+// not re-patched on every care cycle.
+func (r *remediator) matchConditions(existing []admissionregistrationv1.MatchCondition, matchers []webhookmatchers.WebhookConstraintMatcher) []admissionregistrationv1.MatchCondition {
+	present := sets.New[string]()
+	for _, mc := range existing {
+		present.Insert(mc.Name)
+	}
+
+	var conditions []admissionregistrationv1.MatchCondition
+	for _, matcher := range matchers {
+		for _, name := range matcher.ObjectNames {
+			mc := newExcludeObjectNameMatchCondition(matcher.GVR, name)
+			if present.Has(mc.Name) {
+				continue
+			}
+			conditions = append(conditions, mc)
+			present.Insert(mc.Name)
+			r.reportf("matchConditions", "extended with %q to skip object %q", mc.Name, name)
+		}
+	}
+	return conditions
 }
 
 func (r *remediator) failurePolicy() *admissionregistrationv1.FailurePolicyType {
@@ -348,4 +407,14 @@ func extendSelector(selector *metav1.LabelSelector, requirements ...metav1.Label
 
 	selector.MatchExpressions = append(selector.MatchExpressions, requirements...)
 	return selector
+}
+
+func newExcludeObjectNameMatchCondition(gvr schema.GroupVersionResource, name string) admissionregistrationv1.MatchCondition {
+	return admissionregistrationv1.MatchCondition{
+		Name: excludeMatchConditionNamePrefix + name,
+		Expression: fmt.Sprintf(
+			`!(request.resource.group == %q && request.resource.resource == %q && object != null && has(object.metadata.name) && object.metadata.name == %q)`,
+			gvr.Group, gvr.Resource, name,
+		),
+	}
 }
