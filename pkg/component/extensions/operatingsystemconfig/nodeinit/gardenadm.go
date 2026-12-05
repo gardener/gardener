@@ -28,6 +28,8 @@ const (
 	GardenadmBinaryDir = "/opt/bin"
 	// GardenadmBinaryName is the name of the gardenadm binary.
 	GardenadmBinaryName = "gardenadm"
+
+	sshHostKeyPath = "/etc/ssh/ssh_host_rsa_key"
 )
 
 var (
@@ -36,13 +38,14 @@ var (
 )
 
 // GardenadmConfig returns the init units and the files for the OperatingSystemConfig for the first control plane node
-// of a self-hosted shoot cluster.
+// of a self-hosted shoot cluster. The hostPrivateKey is written as the machine's SSH host key so that the client can
+// pin it instead of trusting it on first use.
 // ### !CAUTION! ###
 // Most cloud providers have a limit of 16 KB regarding the user-data that may be sent during VM creation.
 // The result of this operating system config is exactly the user-data that will be sent to the providers.
 // We must not exceed the 16 KB, so be careful when extending/changing anything in here.
 // ### !CAUTION! ###
-func GardenadmConfig(sshPublicKey string) ([]extensionsv1alpha1.Unit, []extensionsv1alpha1.File, error) {
+func GardenadmConfig(sshPublicKey string, hostPrivateKey []byte) ([]extensionsv1alpha1.Unit, []extensionsv1alpha1.File, error) {
 	var (
 		units []extensionsv1alpha1.Unit
 		files []extensionsv1alpha1.File
@@ -90,7 +93,37 @@ func GardenadmConfig(sshPublicKey string) ([]extensionsv1alpha1.Unit, []extensio
 				TransmitUnencoded: new(true),
 			},
 		},
+		{
+			// Provision the SSH host key so that the client can pin the corresponding public key and authenticate the
+			// machine instead of trusting it on first use. The restart-sshd.service unit below reloads sshd so that it
+			// serves this key.
+			Path:        sshHostKeyPath,
+			Permissions: new(int32(0600)),
+			Content: extensionsv1alpha1.FileContent{
+				Inline: &extensionsv1alpha1.FileContentInline{
+					Encoding: "b64",
+					Data:     utils.EncodeBase64(hostPrivateKey),
+				},
+			},
+		},
 	}...)
+
+	units = append(units, extensionsv1alpha1.Unit{
+		// sshd is already running with a self-generated host key by the time the OSC file above is written, so it must
+		// be restarted to serve the provisioned key. gardener-node-agent re-runs this unit whenever the key changes
+		// because it is listed in FilePaths.
+		Name:    "restart-sshd.service",
+		Command: new(extensionsv1alpha1.CommandRestart),
+		Enable:  new(true),
+		Content: new(`[Unit]
+Description=Restarts sshd to serve the provisioned SSH host key
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c "systemctl restart sshd.service || systemctl restart ssh.service"
+[Install]
+WantedBy=multi-user.target`),
+		FilePaths: []string{sshHostKeyPath},
+	})
 
 	return units, files, nil
 }
