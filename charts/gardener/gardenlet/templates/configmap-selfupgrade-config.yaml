@@ -27,13 +27,20 @@ data:
         imageVectorOverwrite: |
           {{- .Values.imageVectorOverwrite | nindent 10 }}
         {{- end }}
-        {{- if .Values.componentImageVectorOverwrite }}
+        {{- $componentImageVectorOverwrites := or .Values.componentImageVectorOverwrites .Values.componentImageVectorOverwrite }}
+        {{- if $componentImageVectorOverwrites }}
         componentImageVectorOverwrite: |
-          {{- .Values.componentImageVectorOverwrite | nindent 10 }}
+          {{- $componentImageVectorOverwrites | nindent 10 }}
         {{- end }}
         {{- if .Values.chartsImageVectorOverwrite }}
         chartsImageVectorOverwrite: |
           {{- .Values.chartsImageVectorOverwrite | nindent 10 }}
+        {{- end }}
+        {{- /* The default image uses the `latest` tag. Persisting it would pin self-upgrades to `latest` instead of tracking the version from `.spec.deployment.helm.ociRepository`, so we only persist the image when it was customized. */}}
+        {{- $isDefaultImage := and (eq .Values.image.repository "europe-docker.pkg.dev/gardener-project/releases/gardener/gardenlet") (eq .Values.image.tag "latest") }}
+        {{- if not $isDefaultImage }}
+        image:
+          {{- .Values.image | toYaml | nindent 10 }}
         {{- end }}
         replicaCount: {{ .Values.replicaCount }}
         {{- if .Values.revisionHistoryLimit }}
