@@ -218,11 +218,6 @@ func KubernetesDashboardEnabled(addons *core.Addons) bool {
 	return addons != nil && addons.KubernetesDashboard != nil && addons.KubernetesDashboard.Enabled
 }
 
-// NginxIngressEnabled returns true if the nginx-ingress addon is enabled in the Shoot manifest.
-func NginxIngressEnabled(addons *core.Addons) bool {
-	return addons != nil && addons.NginxIngress != nil && addons.NginxIngress.Enabled
-}
-
 // FindPrimaryDNSProvider finds the primary provider among the given `providers`.
 // It returns the first provider if multiple candidates are found.
 func FindPrimaryDNSProvider(providers []core.DNSProvider) *core.DNSProvider {

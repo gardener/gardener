@@ -88,33 +88,6 @@ images:
     sourceRepository: github.com/gardener/dependency-watchdog
     repository: europe-docker.pkg.dev/gardener-project/releases/gardener/dependency-watchdog
     tag: "v1.8.1"
-  - name: nginx-ingress-controller
-    sourceRepository: github.com/kubernetes/ingress-nginx
-    repository: registry.k8s.io/ingress-nginx/controller-chroot
-    tag: "v1.15.1"
-    labels:
-      - name: 'gardener.cloud/cve-categorisation'
-        value:
-          network_exposure: 'public'
-          authentication_enforced: true
-          user_interaction: 'end-user'
-          confidentiality_requirement: 'high'
-          integrity_requirement: 'high'
-          availability_requirement: 'low'
-  - name: ingress-default-backend
-    sourceRepository: github.com/gardener/ingress-default-backend
-    repository: europe-docker.pkg.dev/gardener-project/releases/gardener/ingress-default-backend
-    tag: "0.28.0"
-    labels:
-      - name: 'gardener.cloud/cve-categorisation'
-        value:
-          network_exposure: 'private'
-          authentication_enforced: false
-          user_interaction: 'end-user'
-          confidentiality_requirement: 'none'
-          integrity_requirement: 'none'
-          availability_requirement: 'none'
-          comment: Show static page when no path is found
   # Seed controlplane
   #   hyperkube is used for kubectl + kubelet binaries on the worker nodes
   - name: hyperkube

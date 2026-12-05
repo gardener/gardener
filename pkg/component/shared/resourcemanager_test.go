@@ -23,7 +23,6 @@ import (
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	resourcemanagerconfigv1alpha1 "github.com/gardener/gardener/pkg/apis/config/resourcemanager/v1alpha1"
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	resourcesv1alpha1 "github.com/gardener/gardener/pkg/apis/resources/v1alpha1"
 	"github.com/gardener/gardener/pkg/client/kubernetes"
@@ -63,18 +62,11 @@ var _ = Describe("ResourceManager", func() {
 			})
 			Expect(err).NotTo(HaveOccurred())
 			Expect(resourceManager.GetValues()).To(Equal(resourcemanager.Values{
-				ClusterIdentity:                   new("foo"),
-				ConcurrentSyncs:                   new(int32(21)),
-				HealthSyncPeriod:                  &metav1.Duration{Duration: time.Minute},
-				Image:                             "europe-docker.pkg.dev/gardener-project/releases/gardener/resource-manager:v0.0.0-master+$Format:%H$",
-				MaxConcurrentNetworkPolicyWorkers: new(int32(20)),
-				NetworkPolicyControllerIngressControllerSelector: &resourcemanagerconfigv1alpha1.IngressControllerSelector{
-					Namespace: "garden",
-					PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{
-						"app":       "nginx-ingress",
-						"component": "controller",
-					}},
-				},
+				ClusterIdentity:                     new("foo"),
+				ConcurrentSyncs:                     new(int32(21)),
+				HealthSyncPeriod:                    &metav1.Duration{Duration: time.Minute},
+				Image:                               "europe-docker.pkg.dev/gardener-project/releases/gardener/resource-manager:v0.0.0-master+$Format:%H$",
+				MaxConcurrentNetworkPolicyWorkers:   new(int32(20)),
 				PodTopologySpreadConstraintsEnabled: false,
 				Replicas:                            new(int32(2)),
 				ResourceClass:                       new("seed"),
@@ -95,17 +87,10 @@ var _ = Describe("ResourceManager", func() {
 				HealthSyncPeriod:                     &metav1.Duration{Duration: time.Minute},
 				Image:                                "europe-docker.pkg.dev/gardener-project/releases/gardener/resource-manager:v0.0.0-master+$Format:%H$",
 				MaxConcurrentNetworkPolicyWorkers:    new(int32(20)),
-				NetworkPolicyControllerIngressControllerSelector: &resourcemanagerconfigv1alpha1.IngressControllerSelector{
-					Namespace: "garden",
-					PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{
-						"app":       "nginx-ingress",
-						"component": "controller",
-					}},
-				},
-				PodTopologySpreadConstraintsEnabled: false,
-				Replicas:                            new(int32(2)),
-				ResourceClass:                       new("seed"),
-				ResponsibilityMode:                  resourcemanager.ForRuntime,
+				PodTopologySpreadConstraintsEnabled:  false,
+				Replicas:                             new(int32(2)),
+				ResourceClass:                        new("seed"),
+				ResponsibilityMode:                   resourcemanager.ForRuntime,
 			}))
 		})
 

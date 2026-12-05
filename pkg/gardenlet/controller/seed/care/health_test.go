@@ -53,11 +53,6 @@ var _ = Describe("Seed health", func() {
 				Name: "foo",
 			},
 			Spec: gardencorev1beta1.SeedSpec{
-				Ingress: &gardencorev1beta1.Ingress{
-					Controller: gardencorev1beta1.IngressController{
-						Kind: "nginx",
-					},
-				},
 				Settings: &gardencorev1beta1.SeedSettings{
 					DependencyWatchdog: &gardencorev1beta1.SeedSettingDependencyWatchdog{
 						Weeder: &gardencorev1beta1.SeedSettingDependencyWatchdogWeeder{

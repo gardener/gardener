@@ -861,25 +861,6 @@ var _ = Describe("Strategy", func() {
 				Expect(shoot.Spec.Addons).To(BeNil())
 			})
 
-			It("should not set spec.addons to nil because Nginx is configured", func() {
-				shoot.Spec.Addons = &core.Addons{
-					KubernetesDashboard: &core.KubernetesDashboard{
-						Addon: core.Addon{
-							Enabled: false,
-						},
-						AuthenticationMode: new("foo"),
-					},
-					NginxIngress: &core.NginxIngress{
-						Addon: core.Addon{
-							Enabled: true,
-						},
-					},
-				}
-
-				Expect(func() { strategy.Canonicalize(shoot) }).NotTo(Panic())
-				Expect(shoot.Spec.Addons).NotTo(BeNil())
-			})
-
 			It("should not set spec.addons to nil because the Kubernetes dashboard is configured", func() {
 				shoot.Spec.Addons = &core.Addons{
 					KubernetesDashboard: &core.KubernetesDashboard{

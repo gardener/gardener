@@ -356,9 +356,9 @@ func (r *Reconciler) runReconcileSeedFlow(
 			Dependencies: flow.NewTaskIDs(syncPointReadyForSystemComponents),
 		})
 		_ = g.Add(flow.Task{
-			Name: "Waiting until istio LoadBalancer is ready and managed ingress DNS record is reconciled",
+			Name: "Waiting until Istio LoadBalancer is ready and managed ingress DNS record is reconciled",
 			Fn: func(ctx context.Context) error {
-				ingressDNSRecord, err := r.deployNginxIngressAndWaitForIstioServiceAndGetDNSComponent(ctx, log, seed, c.nginxIngressController, c.istioDefaultNamespace)
+				ingressDNSRecord, err := r.waitForIstioIngressAndDeployDNSRecord(ctx, log, seed, c.istioDefaultNamespace)
 				if err != nil {
 					return err
 				}
@@ -748,20 +748,15 @@ func renewGardenKubeconfig(ctx context.Context, seedClient client.Client, garden
 // WaitUntilLoadBalancerIsReady is an alias for kubernetesutils.WaitUntilLoadBalancerIsReady. Exposed for tests.
 var WaitUntilLoadBalancerIsReady = kubernetesutils.WaitUntilLoadBalancerIsReady
 
-func (r *Reconciler) deployNginxIngressAndWaitForIstioServiceAndGetDNSComponent(
+func (r *Reconciler) waitForIstioIngressAndDeployDNSRecord(
 	ctx context.Context,
 	log logr.Logger,
 	seed *seedpkg.Seed,
-	nginxIngress component.DeployWaiter,
 	istioDefaultNamespace string,
 ) (
 	component.DeployWaiter,
 	error,
 ) {
-	if err := component.OpWait(nginxIngress).Deploy(ctx); err != nil {
-		return nil, err
-	}
-
 	ingressLoadBalancerAddress, err := WaitUntilLoadBalancerIsReady(
 		ctx,
 		log,

@@ -243,7 +243,7 @@ It mutates `Shoot` resources which have an `ExposureClass` referenced by merging
 **Type**: Validating. **Enabled by default**: Yes.
 
 This admission controller reacts on `UPDATE` and `DELETE` operations for `Shoot`s.
-It validates certain configuration values in the specification that are specific to `ManagedSeed`s (e.g. the nginx-addon of the Shoot has to be disabled, the Shoot VPA has to be enabled).
+It validates certain configuration values in the specification that are specific to `ManagedSeed`s (e.g. the Shoot VPA has to be enabled).
 It rejects the deletion if the `Shoot` is referred to by a `ManagedSeed`.
 
 ## `ShootMutator`

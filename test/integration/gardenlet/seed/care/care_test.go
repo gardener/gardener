@@ -91,9 +91,6 @@ var _ = Describe("Seed Care controller tests", func() {
 				},
 				Ingress: &gardencorev1beta1.Ingress{
 					Domain: "seed.example.com",
-					Controller: gardencorev1beta1.IngressController{
-						Kind: "nginx",
-					},
 				},
 				DNS: gardencorev1beta1.SeedDNS{
 					Internal: &gardencorev1beta1.SeedDNSProviderConfig{

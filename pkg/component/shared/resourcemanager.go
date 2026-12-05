@@ -23,13 +23,11 @@ import (
 
 	"github.com/gardener/gardener/imagevector"
 	v1beta1helper "github.com/gardener/gardener/pkg/api/core/v1beta1/helper"
-	resourcemanagerconfigv1alpha1 "github.com/gardener/gardener/pkg/apis/config/resourcemanager/v1alpha1"
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	resourcesv1alpha1 "github.com/gardener/gardener/pkg/apis/resources/v1alpha1"
 	"github.com/gardener/gardener/pkg/component"
 	"github.com/gardener/gardener/pkg/component/gardener/resourcemanager"
-	"github.com/gardener/gardener/pkg/component/networking/nginxingress"
 	"github.com/gardener/gardener/pkg/resourcemanager/controller/garbagecollector/references"
 	"github.com/gardener/gardener/pkg/utils/managedresources"
 	retryutils "github.com/gardener/gardener/pkg/utils/retry"
@@ -39,16 +37,9 @@ import (
 
 func runtimeGardenerResourceManagerDefaultValues() resourcemanager.Values {
 	return resourcemanager.Values{
-		ConcurrentSyncs:                   new(int32(20)),
-		HealthSyncPeriod:                  &metav1.Duration{Duration: time.Minute},
-		MaxConcurrentNetworkPolicyWorkers: new(int32(20)),
-		NetworkPolicyControllerIngressControllerSelector: &resourcemanagerconfigv1alpha1.IngressControllerSelector{
-			Namespace: v1beta1constants.GardenNamespace,
-			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{
-				v1beta1constants.LabelApp:      nginxingress.LabelAppValue,
-				nginxingress.LabelKeyComponent: nginxingress.LabelValueController,
-			}},
-		},
+		ConcurrentSyncs:                     new(int32(20)),
+		HealthSyncPeriod:                    &metav1.Duration{Duration: time.Minute},
+		MaxConcurrentNetworkPolicyWorkers:   new(int32(20)),
 		PodTopologySpreadConstraintsEnabled: false,
 		Replicas:                            new(int32(2)),
 		ResourceClass:                       new(v1beta1constants.SeedResourceManagerClass),

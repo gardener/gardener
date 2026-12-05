@@ -405,8 +405,6 @@ type ShootAdvertisedAddress struct {
 type Addons struct {
 	// KubernetesDashboard holds configuration settings for the kubernetes dashboard addon.
 	KubernetesDashboard *KubernetesDashboard
-	// NginxIngress holds configuration settings for the nginx-ingress addon.
-	NginxIngress *NginxIngress
 }
 
 // Addon allows enabling or disabling a specific addon and is used to derive from.
@@ -427,20 +425,6 @@ const (
 	// KubernetesDashboardAuthModeToken uses token-based mode for auth.
 	KubernetesDashboardAuthModeToken = "token"
 )
-
-// NginxIngress describes configuration values for the nginx-ingress addon.
-type NginxIngress struct {
-	Addon
-
-	// LoadBalancerSourceRanges is list of allowed IP sources for NginxIngress
-	LoadBalancerSourceRanges []string
-	// Config contains custom configuration for the nginx-ingress-controller configuration.
-	// See https://github.com/kubernetes/ingress-nginx/blob/master/docs/user-guide/nginx-configuration/configmap.md#configuration-options
-	Config map[string]string
-	// ExternalTrafficPolicy controls the `.spec.externalTrafficPolicy` value of the load balancer `Service`
-	// exposing the nginx-ingress. Defaults to `Cluster`.
-	ExternalTrafficPolicy *corev1.ServiceExternalTrafficPolicy
-}
 
 // ControlPlane holds information about the general settings for the control plane of a shoot.
 type ControlPlane struct {

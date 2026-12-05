@@ -16,7 +16,5 @@ spec:
       emailReceivers:
       - john.doe@example.com
   addons:
-    nginxIngress:
-      enabled: true
     kubernetesDashboard:
       enabled: true

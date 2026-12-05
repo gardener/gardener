@@ -183,8 +183,6 @@ var (
 type shootValidationOptions struct {
 	// KubeAPIServerValidationOptions are validation options for the KubeAPIServer fields.
 	KubeAPIServerValidationOptions KubeAPIServerValidationOptions
-	// AddonsValidationOptions are validation options for the Addons fields.
-	AddonsValidationOptions addonsValidationOptions
 	// ProviderValidationOptions are validation options for the Provider fields.
 	ProviderValidationOptions ProviderValidationOptions
 }
@@ -203,11 +201,6 @@ type ETCDEncryptionConfigValidationOptions struct {
 	AutoRotationEnabled bool
 	// SkipAESGCMAutoRotationValidation is true when the AES-GCM auto rotation validation should be skipped.
 	SkipAESGCMAutoRotationValidation bool
-}
-
-type addonsValidationOptions struct {
-	// AllowNginxIngress specifies whether nginx ingress addon is allowed.
-	AllowNginxIngress bool
 }
 
 // ProviderValidationOptions are validation options for the Provider fields.
@@ -235,9 +228,6 @@ func ValidateShoot(shoot *core.Shoot) field.ErrorList {
 			ETCDEncryptionConfigValidationOptions: ETCDEncryptionConfigValidationOptions{
 				AutoRotationEnabled: helper.IsETCDEncryptionKeyAutoRotationEnabled(shoot.Spec.Maintenance),
 			},
-		},
-		AddonsValidationOptions: addonsValidationOptions{
-			AllowNginxIngress: helper.NginxIngressEnabled(nil),
 		},
 		ProviderValidationOptions: ProviderValidationOptions{
 			AllowInvalidWorkerPoolsCount: false,
@@ -271,9 +261,6 @@ func ValidateShootUpdate(newShoot, oldShoot *core.Shoot) field.ErrorList {
 			ETCDEncryptionConfigValidationOptions: ETCDEncryptionConfigValidationOptions{
 				AutoRotationEnabled: helper.IsETCDEncryptionKeyAutoRotationEnabled(newShoot.Spec.Maintenance),
 			},
-		},
-		AddonsValidationOptions: addonsValidationOptions{
-			AllowNginxIngress: helper.NginxIngressEnabled(oldShoot.Spec.Addons),
 		},
 		ProviderValidationOptions: ProviderValidationOptions{
 			AllowInvalidWorkerPoolsCount: ShouldAllowInvalidWorkerPoolsCount(newShoot.Spec.Provider, oldShoot.Spec.Provider, newShoot.Spec.Kubernetes.Version),
@@ -366,7 +353,7 @@ func ValidateShootSpec(shoot *core.Shoot, opts shootValidationOptions, fldPath *
 
 	allErrs = append(allErrs, ValidateCloudProfileReference(shoot.Spec.CloudProfile, shoot.Spec.CloudProfileName, shoot.Spec.Kubernetes.Version, fldPath)...)
 	allErrs = append(allErrs, validateProvider(shoot.Namespace, shoot.Spec.Provider, shoot.Spec.Kubernetes, shoot.Spec.Networking, workerless, shoot.Spec.CredentialsBindingName != nil || shoot.Spec.SecretBindingName != nil, opts.ProviderValidationOptions, fldPath.Child("provider"), inTemplate)...)
-	allErrs = append(allErrs, validateAddons(shoot.Spec.Addons, shoot.Spec.Purpose, workerless, shoot.Spec.Kubernetes.Version, opts, fldPath.Child("addons"))...)
+	allErrs = append(allErrs, validateAddons(shoot.Spec.Addons, shoot.Spec.Purpose, workerless, shoot.Spec.Kubernetes.Version, fldPath.Child("addons"))...)
 	allErrs = append(allErrs, validateDNS(shoot.Spec.DNS, shoot.Spec.Kubernetes.Version, fldPath.Child("dns"))...)
 	allErrs = append(allErrs, validateExtensions(shoot.Spec.Extensions, fldPath.Child("extensions"))...)
 	allErrs = append(allErrs, ValidateResources(shoot.Spec.Resources, fldPath.Child("resources"), true)...)
@@ -497,7 +484,7 @@ func ValidateShootSpecUpdate(newSpec, oldSpec *core.ShootSpec, newObjectMeta met
 		allErrs = append(allErrs, apivalidation.ValidateImmutableField(newSpec.SecretBindingName, oldSpec.SecretBindingName, fldPath.Child("secretBindingName"))...)
 	}
 
-	allErrs = append(allErrs, validateDNSUpdate(newSpec.DNS, oldSpec.DNS, newSpec.SeedName != nil, newObjectMeta.Annotations, helper.IsShootSelfHosted(newSpec.Provider.Workers), helper.NginxIngressEnabled(newSpec.Addons), fldPath.Child("dns"))...)
+	allErrs = append(allErrs, validateDNSUpdate(newSpec.DNS, oldSpec.DNS, newSpec.SeedName != nil, newObjectMeta.Annotations, helper.IsShootSelfHosted(newSpec.Provider.Workers), fldPath.Child("dns"))...)
 	allErrs = append(allErrs, ValidateKubernetesVersionUpdate(newSpec.Kubernetes.Version, oldSpec.Kubernetes.Version, false, fldPath.Child("kubernetes", "version"))...)
 
 	oldHasIPv6 := oldSpec.Networking != nil && (core.IsDualStack(oldSpec.Networking.IPFamilies) || core.IsIPv6SingleStack(oldSpec.Networking.IPFamilies))
@@ -705,7 +692,7 @@ func validateAdvertisedURL(rawURL string, fldPath *field.Path) field.ErrorList {
 	return allErrors
 }
 
-func validateAddons(addons *core.Addons, purpose *core.ShootPurpose, workerless bool, kubernetesVersion string, opts shootValidationOptions, fldPath *field.Path) field.ErrorList {
+func validateAddons(addons *core.Addons, purpose *core.ShootPurpose, workerless bool, kubernetesVersion string, fldPath *field.Path) field.ErrorList {
 	allErrs := field.ErrorList{}
 
 	if addons == nil {
@@ -722,37 +709,8 @@ func validateAddons(addons *core.Addons, purpose *core.ShootPurpose, workerless 
 		return allErrs
 	}
 
-	if (helper.NginxIngressEnabled(addons) || helper.KubernetesDashboardEnabled(addons)) && (purpose != nil && *purpose != core.ShootPurposeEvaluation) {
+	if helper.KubernetesDashboardEnabled(addons) && purpose != nil && *purpose != core.ShootPurposeEvaluation {
 		allErrs = append(allErrs, field.Forbidden(fldPath, "addons can only be enabled on shoots with .spec.purpose=evaluation"))
-	}
-
-	if helper.NginxIngressEnabled(addons) {
-		if !opts.AddonsValidationOptions.AllowNginxIngress {
-			allErrs = append(allErrs, field.Forbidden(fldPath.Child("nginxIngress", "enabled"), "nginx ingress addon disallowed by landscape operator"))
-		}
-
-		for i, sourceRange := range addons.NginxIngress.LoadBalancerSourceRanges {
-			allErrs = append(allErrs, validation.IsValidCIDR(fldPath.Child("nginxIngress", "loadBalancerSourceRanges").Index(i), sourceRange)...)
-		}
-
-		totalSize := 0
-
-		for key, value := range addons.NginxIngress.Config {
-			for _, msg := range validation.IsConfigMapKey(key) {
-				allErrs = append(allErrs, field.Invalid(fldPath.Child("nginxIngress", "config").Key(key), key, msg))
-			}
-			totalSize += len(value)
-		}
-
-		if totalSize > corev1.MaxSecretSize {
-			allErrs = append(allErrs, field.TooLong(fldPath.Child("nginxIngress", "config"), "", corev1.MaxSecretSize))
-		}
-
-		if policy := addons.NginxIngress.ExternalTrafficPolicy; policy != nil {
-			if !availableShootExternalTrafficPolicies.Has(string(*policy)) {
-				allErrs = append(allErrs, field.NotSupported(fldPath.Child("nginxIngress", "externalTrafficPolicy"), *policy, sets.List(availableShootExternalTrafficPolicies)))
-			}
-		}
 	}
 
 	if helper.KubernetesDashboardEnabled(addons) {
@@ -909,7 +867,7 @@ func domainChangeAllowed(annotations map[string]string) bool {
 	return slices.ContainsFunc(v1beta1helper.GetShootGardenerOperations(annotations), domainChangeOperations.Has)
 }
 
-func validateDNSUpdate(newDNS, oldDNS *core.DNS, seedGotAssigned bool, annotations map[string]string, isSelfHosted, nginxIngressEnabled bool, fldPath *field.Path) field.ErrorList {
+func validateDNSUpdate(newDNS, oldDNS *core.DNS, seedGotAssigned bool, annotations map[string]string, isSelfHosted bool, fldPath *field.Path) field.ErrorList {
 	allErrs := field.ErrorList{}
 
 	if oldDNS != nil && newDNS == nil {
@@ -918,7 +876,7 @@ func validateDNSUpdate(newDNS, oldDNS *core.DNS, seedGotAssigned bool, annotatio
 
 	if newDNS != nil && oldDNS != nil {
 		if oldDNS.Domain != nil && *oldDNS.Domain != ptr.Deref(newDNS.Domain, "") {
-			allErrs = append(allErrs, validateDomainChange(newDNS, oldDNS, annotations, isSelfHosted, nginxIngressEnabled, fldPath)...)
+			allErrs = append(allErrs, validateDomainChange(newDNS, oldDNS, annotations, isSelfHosted, fldPath)...)
 		}
 
 		if seedGotAssigned {
@@ -944,7 +902,7 @@ func validateDNSUpdate(newDNS, oldDNS *core.DNS, seedGotAssigned bool, annotatio
 	return allErrs
 }
 
-func validateDomainChange(newDNS, oldDNS *core.DNS, annotations map[string]string, isSelfHosted, nginxIngressEnabled bool, fldPath *field.Path) field.ErrorList {
+func validateDomainChange(newDNS, oldDNS *core.DNS, annotations map[string]string, isSelfHosted bool, fldPath *field.Path) field.ErrorList {
 	domainPath := fldPath.Child("domain")
 
 	if !features.DefaultFeatureGate.Enabled(features.MutableShootDomains) {
@@ -959,11 +917,6 @@ func validateDomainChange(newDNS, oldDNS *core.DNS, annotations map[string]strin
 	// TODO(ftl): Remove this check once the selfhostedshootexposure controller patches all external DNSRecords.
 	case isSelfHosted:
 		allErrs = append(allErrs, field.Forbidden(domainPath, "changing the domain is not supported for self-hosted shoots"))
-	// The nginx-ingress addon has its own DNSRecord. The name of this record is derived from the domain, and the name of a
-	// DNSRecord is immutable. The domain migration does not replace this record for the new domain. Thus refuse a domain
-	// change while the addon is enabled. If not, the reconciliation of the Shoot fails.
-	case nginxIngressEnabled:
-		allErrs = append(allErrs, field.Forbidden(domainPath, "changing the domain is not supported while the nginx-ingress addon is enabled"))
 	case !domainChangeAllowed(annotations):
 		allErrs = append(allErrs, field.Forbidden(domainPath, fmt.Sprintf("changing the domain is only allowed if the %s annotation requests one of the operations %v in the same request", v1beta1constants.GardenerOperation, sets.List(domainChangeOperations))))
 	}

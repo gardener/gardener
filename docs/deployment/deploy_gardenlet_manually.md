@@ -32,10 +32,6 @@ In this case, `gardenlet` needs to be deployed manually, meaning that its [Helm 
           namespace: garden
     ingress:
       domain: ingress.my-seed.example.com
-      controller:
-        kind: nginx
-        providerConfig:
-          <some-optional-provider-specific-config-for-the-ingressController>
   ```
 
 ## Procedure Overview
@@ -170,8 +166,6 @@ For all supported infrastructure providers, see [Known Extension Implementations
               namespace: garden
         ingress: # see prerequisites
           domain: ingress.dev.my-seed.example.com
-          controller:
-            kind: nginx
         networks: # see prerequisites
           nodes: 10.240.0.0/16
           pods: 100.244.0.0/16
@@ -349,8 +343,6 @@ config:
             namespace: garden
       ingress: # see prerequisites
         domain: ingress.dev.my-seed.example.com
-        controller:
-          kind: nginx
       networks:
         nodes: 10.240.0.0/16
         pods: 100.244.0.0/16
@@ -535,8 +527,6 @@ spec:
             type: local
             domain: external.local.gardener.cloud
         ingress:
-          controller:
-            kind: nginx
           domain: ingress.local.seed.local.gardener.cloud
         networks:
           nodes: 172.18.0.0/24

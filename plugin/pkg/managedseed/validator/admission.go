@@ -316,11 +316,7 @@ func (v *ManagedSeed) admitSeedSpec(spec *gardencore.SeedSpec, shoot *gardencore
 
 	// Default and validate DNS and ingress
 	if spec.Ingress == nil {
-		spec.Ingress = &gardencore.Ingress{
-			Controller: gardencore.IngressController{
-				Kind: v1beta1constants.IngressKindNginx,
-			},
-		}
+		spec.Ingress = &gardencore.Ingress{}
 	}
 
 	if spec.DNS.Provider == nil {
@@ -541,9 +537,6 @@ func (v *ManagedSeed) Validate(ctx context.Context, a admission.Attributes, _ ad
 	shootNamePath := field.NewPath("spec", "shoot", "name")
 	if shoot.Spec.DNS == nil || shoot.Spec.DNS.Domain == nil || *shoot.Spec.DNS.Domain == "" {
 		allErrs = append(allErrs, field.Invalid(shootNamePath, managedSeed.Spec.Shoot.Name, fmt.Sprintf("shoot %s does not specify a domain", client.ObjectKeyFromObject(shoot))))
-	}
-	if v1beta1helper.NginxIngressEnabled(shoot.Spec.Addons) {
-		allErrs = append(allErrs, field.Invalid(shootNamePath, managedSeed.Spec.Shoot.Name, "shoot ingress addon is not supported for managed seeds - use the managed seed ingress controller"))
 	}
 	if !v1beta1helper.ShootWantsVerticalPodAutoscaler(shoot) {
 		allErrs = append(allErrs, field.Invalid(shootNamePath, managedSeed.Spec.Shoot.Name, "shoot VPA has to be enabled for managed seeds"))

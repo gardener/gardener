@@ -2023,42 +2023,6 @@ var _ = Describe("Shoot Maintenance", func() {
 		})
 	})
 
-	Describe("#maintainAddons", func() {
-		var shoot *gardencorev1beta1.Shoot
-
-		BeforeEach(func() {
-			shoot = &gardencorev1beta1.Shoot{
-				ObjectMeta: metav1.ObjectMeta{
-					Name: "shoot",
-				},
-				Spec: gardencorev1beta1.ShootSpec{
-					Addons: &gardencorev1beta1.Addons{
-						NginxIngress: &gardencorev1beta1.NginxIngress{
-							Addon: gardencorev1beta1.Addon{
-								Enabled: true,
-							},
-						},
-					},
-				},
-			}
-		})
-
-		It("should maintain empty addons", func() {
-			shoot.Spec.Addons = nil
-			result := maintainAddons(shoot)
-			Expect(result).To(BeEmpty())
-			Expect(shoot.Spec.Addons).To(BeNil())
-		})
-
-		It("should maintain addons", func() {
-			result := maintainAddons(shoot)
-			Expect(result).To(ConsistOf(
-				ContainSubstring(".spec.addons.nginxIngress was disabled. Reason: nginx ingress addon disallowed by landscape operator"),
-			))
-			Expect(shoot.Spec.Addons.NginxIngress.Addon.Enabled).To(BeFalse())
-		})
-	})
-
 	Describe("#migrateSecretBindingToCredentialsBinding", func() {
 		var (
 			ctx               context.Context

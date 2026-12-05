@@ -6,7 +6,6 @@ package seed
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/go-logr/logr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -16,7 +15,6 @@ import (
 	"github.com/gardener/gardener/pkg/component"
 	"github.com/gardener/gardener/pkg/component/extensions/dnsrecord"
 	seedpkg "github.com/gardener/gardener/pkg/gardenlet/operation/seed"
-	"github.com/gardener/gardener/pkg/utils"
 	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
 	kubernetesutils "github.com/gardener/gardener/pkg/utils/kubernetes"
 )
@@ -65,28 +63,4 @@ func getDNSProviderCredentialsDeployer(ctx context.Context, gardenClient client.
 		return dnsrecord.CredentialsDeployerFromCredentials(credentials, seed), nil
 	}
 	return nil, nil
-}
-
-func getConfig(seed *gardencorev1beta1.Seed) (map[string]string, error) {
-	var (
-		defaultConfig = map[string]any{
-			"server-name-hash-bucket-size": "256",
-			"use-proxy-protocol":           "false",
-			"worker-processes":             "2",
-			"allow-snippet-annotations":    "true",
-			// This is needed to override the default which is "High" starting from nginx-ingress-controller v1.12.0
-			// and we use the nginx.ingress.kubernetes.io/server-snippet annotation in our plutono and alertmanager ingresses.
-			// This is acceptable for the seed as we control the ingress resources solely and no malicious configuration can be injected by users.
-			// See https://github.com/gardener/gardener/pull/11087 for more details.
-			"annotations-risk-level": "Critical",
-		}
-		providerConfig = map[string]any{}
-	)
-	if seed.Spec.Ingress != nil && seed.Spec.Ingress.Controller.ProviderConfig != nil {
-		if err := json.Unmarshal(seed.Spec.Ingress.Controller.ProviderConfig.Raw, &providerConfig); err != nil {
-			return nil, err
-		}
-	}
-
-	return utils.InterfaceMapToStringMap(utils.MergeMaps(defaultConfig, providerConfig)), nil
 }

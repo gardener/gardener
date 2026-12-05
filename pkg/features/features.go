@@ -94,33 +94,6 @@ const (
 	// alpha: v1.140.0
 	RemoveVali featuregate.Feature = "RemoveVali"
 
-	// DisableNginxIngressInGarden disables the deployment of the nginx ingress controller in the Garden runtime cluster
-	// and removes the nginx ingress controller (if existing) from the Garden runtime cluster.
-	// owner: @ScheererJ
-	// alpha: v1.142.0
-	// beta: v1.149.0
-	// GA: v1.155.0
-	DisableNginxIngressInGarden featuregate.Feature = "DisableNginxIngressInGarden"
-
-	// DisableNginxIngressInSeed disables the deployment of the nginx ingress controller in the Seed cluster
-	// and removes the nginx ingress controller (if existing) from the Seed cluster.
-	// owner: @ScheererJ
-	// alpha: v1.142.0
-	// beta: v1.149.0
-	// GA: v1.155.0
-	DisableNginxIngressInSeed featuregate.Feature = "DisableNginxIngressInSeed"
-
-	// DisableNginxIngressInShoot disables the deployment of the nginx ingress controller in the Shoot cluster
-	// and removes the nginx ingress controller (if existing) from the Shoot cluster.
-	// If set for the gardener-apiserver, the creation of new Shoot clusters with the addon enabled is blocked.
-	// Existing Shoot clusters can only disable the addon, but not enable it anymore.
-	// If set for the gardener-controller-manager, the maintenance controller will disable the addon during the next maintenance operation.
-	// owner: @ScheererJ
-	// alpha: v1.142.0
-	// beta: v1.154.0
-	// GA: v1.155.0
-	DisableNginxIngressInShoot featuregate.Feature = "DisableNginxIngressInShoot"
-
 	// LiveControlPlaneMigration enables live migration of Shoot control planes between seeds
 	// without downtime, as described in GEP-0039.
 	// owner: @acumino @ary1992 @shafeeqes @seshachalam-yv
@@ -197,9 +170,6 @@ var AllFeatureGates = map[featuregate.Feature]featuregate.FeatureSpec{
 	PrometheusHealthChecks:         {Default: false, PreRelease: featuregate.Alpha},
 	VersionClassificationLifecycle: {Default: false, PreRelease: featuregate.Alpha},
 	RemoveVali:                     {Default: false, PreRelease: featuregate.Alpha},
-	DisableNginxIngressInGarden:    {Default: true, PreRelease: featuregate.GA, LockToDefault: true},
-	DisableNginxIngressInSeed:      {Default: true, PreRelease: featuregate.GA, LockToDefault: true},
-	DisableNginxIngressInShoot:     {Default: true, PreRelease: featuregate.GA, LockToDefault: true},
 	LiveControlPlaneMigration:      {Default: false, PreRelease: featuregate.Alpha},
 	RemoveHTTPProxyLegacyPort:      {Default: true, PreRelease: featuregate.Beta},
 	StrictAuditPolicyValidation:    {Default: false, PreRelease: featuregate.Alpha},

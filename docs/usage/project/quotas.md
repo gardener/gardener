@@ -187,7 +187,7 @@ The supported keys are:
 | `memory` | Machine memory multiplied by each worker pool's maximum count. |
 | `storage.standard` | Worker volume size multiplied by maximum count for the `standard` volume class. |
 | `storage.premium` | Worker volume size multiplied by maximum count for the `premium` volume class. |
-| `loadbalancer` | One base load balancer per `Shoot`, plus one when the nginx ingress addon is enabled. |
+| `loadbalancer` | One base load balancer per `Shoot`. |
 
 Machine resources and volume classes come from the `Shoot`'s `CloudProfile` or `NamespacedCloudProfile`; machine-provided storage is used when applicable.
 The calculation uses configured worker **maximum** counts, not current node counts or actual utilization.
@@ -200,7 +200,7 @@ Increasing the maximum to four workers makes the aggregate 12 CPU and fails.
 Equality to a limit is accepted; omitted metric keys are unconstrained by that `Quota`.
 If the binding also references a credentials `Quota` allowing only 8 CPU, the 10 CPU request fails that quota even though the project quota passes, assuming the same existing aggregate consumption.
 
-The [Shoot quota admission validator](../../concepts/apiserver.md#shoot-quotas) checks `Shoot` creation and revalidates updates that add worker pools, change worker machine types, maximum counts or volumes, or enable the nginx ingress addon.
+The [Shoot quota admission validator](../../concepts/apiserver.md#shoot-quotas) checks `Shoot` creation and revalidates updates that add worker pools, change worker machine types, maximum counts or volumes.
 It does not continuously enforce measured usage.
 An exceeded limit rejects the request with a forbidden error containing `quota limits exceeded. Unable to allocate further` and the affected metric names.
 Reduce the requested resources or ask the quota administrator to adjust the applicable limits.

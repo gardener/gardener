@@ -404,9 +404,6 @@ const (
 	// ShootTaskDeployDNSRecordExternal is a name for a Shoot's external DNS record deployment task. It indicates that
 	// the external DNSRecord extension resources shall be reconciled.
 	ShootTaskDeployDNSRecordExternal = "deployDNSRecordExternal"
-	// ShootTaskDeployDNSRecordIngress is a name for a Shoot's ingress DNS record deployment task. It indicates that
-	// the ingress DNSRecord extension resources shall be reconciled.
-	ShootTaskDeployDNSRecordIngress = "deployDNSRecordIngress"
 	// ShootTaskRestartControlPlanePods is a name for a Shoot task which is dedicated to restart related control plane pods.
 	ShootTaskRestartControlPlanePods = "restartControlPlanePods"
 	// ShootTaskRestartCoreAddons is a name for a Shoot task which is dedicated to restart some core addons.
@@ -907,13 +904,6 @@ const (
 	ClusterIdentityOriginSeed = "seed"
 	// ClusterIdentityOriginShoot defines a cluster-identity ConfigMap originated from shoot
 	ClusterIdentityOriginShoot = "shoot"
-
-	// SeedNginxIngressClass defines the ingress class for the seed nginx ingress controller
-	SeedNginxIngressClass = "nginx-ingress-gardener"
-	// ShootNginxIngressClass defines the ingress class for the shoot nginx ingress controller addon.
-	ShootNginxIngressClass = "nginx"
-	// IngressKindNginx defines nginx as kind as managed Seed ingress
-	IngressKindNginx = "nginx"
 
 	// SeedsGroup is the identity group for gardenlets when authenticating to the API server.
 	SeedsGroup = "gardener.cloud:system:seeds"

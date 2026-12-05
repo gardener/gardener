@@ -364,11 +364,6 @@ func (r *Reconciler) delete(
 			Fn:           component.OpDestroyAndWait(c.pvcAutoscaler).Destroy,
 			Dependencies: flow.NewTaskIDs(syncPointVirtualGardenControlPlaneDestroyed),
 		})
-		destroyNginxIngressController = g.Add(flow.Task{
-			Name:         "Destroying nginx-ingress controller",
-			Fn:           component.OpDestroyAndWait(c.nginxIngressController).Destroy,
-			Dependencies: flow.NewTaskIDs(syncPointVirtualGardenControlPlaneDestroyed),
-		})
 		destroyPrometheusOperator = g.Add(flow.Task{
 			Name:         "Destroying prometheus-operator",
 			Fn:           component.OpDestroyAndWait(c.prometheusOperator).Destroy,
@@ -434,7 +429,6 @@ func (r *Reconciler) delete(
 			destroyIstio,
 			destroyVerticalPodAutoscaler,
 			destroyPVCAutoscaler,
-			destroyNginxIngressController,
 			destroyFluentOperatorCustomResources,
 			destroyFluentBit,
 			destroyFluentOperator,

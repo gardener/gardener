@@ -14,8 +14,6 @@ spec:
       domains:
       - name: ingress.runtime-garden.local.gardener.cloud
         provider: primary
-      controller:
-        kind: nginx
     networking:
       nodes:
       - 172.18.0.0/24

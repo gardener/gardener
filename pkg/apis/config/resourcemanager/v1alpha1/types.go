@@ -215,21 +215,6 @@ type NetworkPolicyControllerConfig struct {
 	// objects. An empty list means all namespaces.
 	// +optional
 	NamespaceSelectors []metav1.LabelSelector `json:"namespaceSelectors,omitempty"`
-	// IngressControllerSelector contains the pod selector and namespace for an ingress controller. If provided, this
-	// NetworkPolicy controller watches Ingress resources and automatically creates NetworkPolicy resources allowing
-	// the respective ingress/egress traffic for the backends exposed by the Ingresses.
-	// +optional
-	IngressControllerSelector *IngressControllerSelector `json:"ingressControllerSelector,omitempty"`
-}
-
-// IngressControllerSelector contains the pod selector and namespace for an ingress controller.
-type IngressControllerSelector struct {
-	// Namespace is the name of the namespace in which the ingress controller runs.
-	// +required
-	Namespace string `json:"namespace"`
-	// PodSelector is the selector for the ingress controller pods.
-	// +required
-	PodSelector metav1.LabelSelector `json:"podSelector"`
 }
 
 // TokenRequestorControllerConfig is the configuration for the token-requestor controller.

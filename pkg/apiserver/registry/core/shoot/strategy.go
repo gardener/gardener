@@ -267,8 +267,7 @@ func (shootStrategy) Canonicalize(obj runtime.Object) {
 	// Addons were previously defaulted to set the Kubernetes dashboard authentication mode.
 	// We can safely set it to nil when user has not explicitly enabled addons.
 	if addons := shoot.Spec.Addons; addons != nil &&
-		addons.KubernetesDashboard != nil && !addons.KubernetesDashboard.Enabled &&
-		addons.NginxIngress == nil {
+		addons.KubernetesDashboard != nil && !addons.KubernetesDashboard.Enabled {
 		shoot.Spec.Addons = nil
 	}
 

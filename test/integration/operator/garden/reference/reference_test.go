@@ -85,9 +85,6 @@ var _ = Describe("Garden Reference controller tests", func() {
 					},
 					Ingress: operatorv1alpha1.Ingress{
 						Domains: []operatorv1alpha1.DNSDomain{{Name: "ingress.runtime-garden.local.gardener.cloud"}},
-						Controller: gardencorev1beta1.IngressController{
-							Kind: "nginx",
-						},
 					},
 					Provider: operatorv1alpha1.Provider{
 						Zones: []string{"a", "b", "c"},

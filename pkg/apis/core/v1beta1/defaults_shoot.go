@@ -9,7 +9,6 @@ import (
 	"slices"
 	"time"
 
-	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
 
@@ -425,14 +424,6 @@ func SetDefaults_ClusterAutoscaler(obj *ClusterAutoscaler) {
 	}
 	if obj.OkTotalUnreadyCount == nil {
 		obj.OkTotalUnreadyCount = new(int32(3))
-	}
-}
-
-// SetDefaults_NginxIngress sets default values for NginxIngress objects.
-func SetDefaults_NginxIngress(obj *NginxIngress) {
-	if obj.ExternalTrafficPolicy == nil {
-		v := corev1.ServiceExternalTrafficPolicyCluster
-		obj.ExternalTrafficPolicy = &v
 	}
 }
 
