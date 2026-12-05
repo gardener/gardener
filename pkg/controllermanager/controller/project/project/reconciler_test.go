@@ -6,10 +6,13 @@ package project
 
 import (
 	"context"
+	"fmt"
 
+	"github.com/go-logr/logr"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -238,6 +241,151 @@ var _ = Describe("Default Resource Quota", func() {
 			Expect(updated.Spec.Hard[shoots]).To(Equal(resource.MustParse("50")))
 			// The new quota for secrets should be added
 			Expect(updated.Spec.Hard[secrets]).To(Equal(quantity))
+		})
+	})
+
+	Describe("#removeServiceAccountMembersReferencingNamespace", func() {
+		var (
+			log          logr.Logger
+			reconciler   *Reconciler
+			project      *gardencorev1beta1.Project
+			otherProject *gardencorev1beta1.Project
+		)
+
+		BeforeEach(func() {
+			log = logr.Discard()
+			reconciler = &Reconciler{Client: fakeClient}
+			project = &gardencorev1beta1.Project{
+				ObjectMeta: metav1.ObjectMeta{Name: projectName},
+				Spec:       gardencorev1beta1.ProjectSpec{Namespace: &namespace},
+			}
+			otherProject = &gardencorev1beta1.Project{
+				ObjectMeta: metav1.ObjectMeta{Name: "other"},
+			}
+		})
+
+		It("should remove ServiceAccount members referencing the namespace via the ServiceAccount kind", func() {
+			otherProject.Spec.Members = []gardencorev1beta1.ProjectMember{
+				{Subject: rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "foo", Namespace: namespace}},
+				{Subject: rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "bar", Namespace: "other-namespace"}},
+			}
+			Expect(fakeClient.Create(ctx, otherProject)).To(Succeed())
+
+			Expect(reconciler.removeServiceAccountMembersReferencingNamespace(ctx, log, project, namespace)).To(Succeed())
+
+			result := &gardencorev1beta1.Project{}
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(otherProject), result)).To(Succeed())
+			Expect(result.Spec.Members).To(ConsistOf(gardencorev1beta1.ProjectMember{
+				Subject: rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "bar", Namespace: "other-namespace"},
+			}))
+		})
+
+		It("should remove ServiceAccount members referencing the namespace via the User kind", func() {
+			otherProject.Spec.Members = []gardencorev1beta1.ProjectMember{
+				{Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: fmt.Sprintf("system:serviceaccount:%s:foo", namespace)}},
+				{Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "system:serviceaccount:other-namespace:bar"}},
+			}
+			Expect(fakeClient.Create(ctx, otherProject)).To(Succeed())
+
+			Expect(reconciler.removeServiceAccountMembersReferencingNamespace(ctx, log, project, namespace)).To(Succeed())
+
+			result := &gardencorev1beta1.Project{}
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(otherProject), result)).To(Succeed())
+			Expect(result.Spec.Members).To(ConsistOf(gardencorev1beta1.ProjectMember{
+				Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "system:serviceaccount:other-namespace:bar"},
+			}))
+		})
+
+		It("should not touch non-ServiceAccount members", func() {
+			otherProject.Spec.Members = []gardencorev1beta1.ProjectMember{
+				{Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "foo"}},
+				{Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.GroupKind, Name: "bar"}},
+			}
+			Expect(fakeClient.Create(ctx, otherProject)).To(Succeed())
+
+			Expect(reconciler.removeServiceAccountMembersReferencingNamespace(ctx, log, project, namespace)).To(Succeed())
+
+			result := &gardencorev1beta1.Project{}
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(otherProject), result)).To(Succeed())
+			Expect(result.Spec.Members).To(ConsistOf(otherProject.Spec.Members))
+		})
+
+		It("should not touch ServiceAccount members of the deleting project itself", func() {
+			project.Spec.Members = []gardencorev1beta1.ProjectMember{
+				{Subject: rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "foo", Namespace: namespace}},
+			}
+			Expect(fakeClient.Create(ctx, project)).To(Succeed())
+
+			Expect(reconciler.removeServiceAccountMembersReferencingNamespace(ctx, log, project, namespace)).To(Succeed())
+
+			result := &gardencorev1beta1.Project{}
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(project), result)).To(Succeed())
+			Expect(result.Spec.Members).To(ConsistOf(project.Spec.Members))
+		})
+
+		It("should be idempotent when there are no matching members", func() {
+			otherProject.Spec.Members = []gardencorev1beta1.ProjectMember{
+				{Subject: rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "bar", Namespace: "other-namespace"}},
+			}
+			Expect(fakeClient.Create(ctx, otherProject)).To(Succeed())
+			resourceVersionBefore := otherProject.ResourceVersion
+
+			Expect(reconciler.removeServiceAccountMembersReferencingNamespace(ctx, log, project, namespace)).To(Succeed())
+
+			result := &gardencorev1beta1.Project{}
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(otherProject), result)).To(Succeed())
+			Expect(result.ResourceVersion).To(Equal(resourceVersionBefore))
+		})
+
+		It("should reassign the ownership to the first remaining member when the owner references the namespace", func() {
+			otherProject.Spec.Owner = &rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "foo", Namespace: namespace}
+			otherProject.Spec.Members = []gardencorev1beta1.ProjectMember{
+				{Subject: rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "foo", Namespace: namespace}},
+				{Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "human"}},
+			}
+			Expect(fakeClient.Create(ctx, otherProject)).To(Succeed())
+
+			Expect(reconciler.removeServiceAccountMembersReferencingNamespace(ctx, log, project, namespace)).To(Succeed())
+
+			result := &gardencorev1beta1.Project{}
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(otherProject), result)).To(Succeed())
+			Expect(result.Spec.Members).To(ConsistOf(gardencorev1beta1.ProjectMember{
+				Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "human"},
+			}))
+			Expect(result.Spec.Owner).To(Equal(&rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "human"}))
+			Expect(result.Annotations).To(HaveKeyWithValue("project.gardener.cloud/previous-owner", "foo"))
+		})
+
+		It("should assign the placeholder owner when the owner references the namespace and no members remain", func() {
+			otherProject.Spec.Owner = &rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "foo", Namespace: namespace}
+			otherProject.Spec.Members = []gardencorev1beta1.ProjectMember{
+				{Subject: rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "foo", Namespace: namespace}},
+			}
+			Expect(fakeClient.Create(ctx, otherProject)).To(Succeed())
+
+			Expect(reconciler.removeServiceAccountMembersReferencingNamespace(ctx, log, project, namespace)).To(Succeed())
+
+			result := &gardencorev1beta1.Project{}
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(otherProject), result)).To(Succeed())
+			Expect(result.Spec.Members).To(BeEmpty())
+			Expect(result.Spec.Owner).To(Equal(&rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "system:gardener:project-owner-removed"}))
+			Expect(result.Annotations).To(HaveKeyWithValue("project.gardener.cloud/previous-owner", "foo"))
+		})
+
+		It("should not touch the owner when it does not reference the namespace", func() {
+			otherProject.Spec.Owner = &rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "foo", Namespace: "other-namespace"}
+			otherProject.Spec.Members = []gardencorev1beta1.ProjectMember{
+				{Subject: rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "foo", Namespace: namespace}},
+			}
+			Expect(fakeClient.Create(ctx, otherProject)).To(Succeed())
+
+			Expect(reconciler.removeServiceAccountMembersReferencingNamespace(ctx, log, project, namespace)).To(Succeed())
+
+			result := &gardencorev1beta1.Project{}
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(otherProject), result)).To(Succeed())
+			Expect(result.Spec.Members).To(BeEmpty())
+			Expect(result.Spec.Owner).To(Equal(&rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "foo", Namespace: "other-namespace"}))
+			Expect(result.Annotations).NotTo(HaveKey("project.gardener.cloud/previous-owner"))
 		})
 	})
 })
