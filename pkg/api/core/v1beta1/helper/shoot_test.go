@@ -2165,6 +2165,16 @@ var _ = Describe("Helper", func() {
 		Entry("with resources", gardencorev1beta1.ShootStatus{Credentials: &gardencorev1beta1.ShootCredentials{EncryptionAtRest: &gardencorev1beta1.EncryptionAtRest{Resources: []string{"configmaps", "shoots.core.gardener.cloud"}}}}, []string{"configmaps", "shoots.core.gardener.cloud"}),
 	)
 
+	DescribeTable("#GetShootEncryptedResourcesInSpec",
+		func(spec gardencorev1beta1.ShootSpec, expected []string) {
+			Expect(GetShootEncryptedResourcesInSpec(spec)).To(Equal(expected))
+		},
+		Entry("no kubeAPIServer field", gardencorev1beta1.ShootSpec{}, nil),
+		Entry("no encryptionConfig field", gardencorev1beta1.ShootSpec{Kubernetes: gardencorev1beta1.Kubernetes{KubeAPIServer: &gardencorev1beta1.KubeAPIServerConfig{}}}, nil),
+		Entry("without resources", gardencorev1beta1.ShootSpec{Kubernetes: gardencorev1beta1.Kubernetes{KubeAPIServer: &gardencorev1beta1.KubeAPIServerConfig{EncryptionConfig: &gardencorev1beta1.EncryptionConfig{}}}}, nil),
+		Entry("with resources", gardencorev1beta1.ShootSpec{Kubernetes: gardencorev1beta1.Kubernetes{KubeAPIServer: &gardencorev1beta1.KubeAPIServerConfig{EncryptionConfig: &gardencorev1beta1.EncryptionConfig{Resources: []string{"configmaps", "shoots.core.gardener.cloud"}}}}}, []string{"configmaps", "shoots.core.gardener.cloud"}),
+	)
+
 	Describe("#EncryptionProvider", func() {
 		const EncryptionProviderType gardencorev1beta1.EncryptionProviderType = "foo"
 
