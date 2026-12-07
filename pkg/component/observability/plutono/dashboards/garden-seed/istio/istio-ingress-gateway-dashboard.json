@@ -68,7 +68,7 @@
       "targets": [
         {
           "exemplar": true,
-          "expr": "sum(rate(container_cpu_usage_seconds_total{pod=~\"$istio_proxy_pod\"}[$__rate_interval]))",
+          "expr": "sum(rate(container_cpu_usage_seconds_total{pod=~\"$istio_proxy_pod\",namespace=\"$istio_proxy_namespace\"}[$__rate_interval]))",
           "hide": false,
           "interval": "",
           "legendFormat": "_total",
@@ -76,7 +76,7 @@
         },
         {
           "exemplar": true,
-          "expr": "rate(container_cpu_usage_seconds_total{pod=~\"$istio_proxy_pod\"}[$__rate_interval])",
+          "expr": "rate(container_cpu_usage_seconds_total{pod=~\"$istio_proxy_pod\",namespace=\"$istio_proxy_namespace\"}[$__rate_interval])",
           "format": "time_series",
           "hide": false,
           "interval": "",

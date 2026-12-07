@@ -75,7 +75,7 @@ spec:
                 spec:
                   datasource: $datasource
                   minStep: ""
-                  query: sum(rate(container_cpu_usage_seconds_total{pod=~"$istio_proxy_pod"}[$__rate_interval]))
+                  query: sum(rate(container_cpu_usage_seconds_total{pod=~"$istio_proxy_pod",namespace="$istio_proxy_namespace"}[$__rate_interval]))
                   seriesNameFormat: _total
           - kind: TimeSeriesQuery
             spec:
@@ -84,7 +84,7 @@ spec:
                 spec:
                   datasource: $datasource
                   minStep: ""
-                  query: rate(container_cpu_usage_seconds_total{pod=~"$istio_proxy_pod"}[$__rate_interval])
+                  query: rate(container_cpu_usage_seconds_total{pod=~"$istio_proxy_pod",namespace="$istio_proxy_namespace"}[$__rate_interval])
                   seriesNameFormat: '{{ pod }}'
     "1":
       kind: Panel
