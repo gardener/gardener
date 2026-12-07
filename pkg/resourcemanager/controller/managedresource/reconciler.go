@@ -60,6 +60,7 @@ import (
 var (
 	deletePropagationForeground = metav1.DeletePropagationForeground
 	foregroundDeletionAPIGroups = sets.New(appsv1.GroupName, extensionsv1beta1.GroupName, batchv1.GroupName)
+	errDeletedForInvalidUpdate  = errors.New("deleted for invalid update")
 )
 
 // Reconciler manages the resources reference by ManagedResources.
@@ -347,8 +348,14 @@ func (r *Reconciler) reconcile(ctx context.Context, log logr.Logger, mr *resourc
 	injectLabels := mergeMaps(mr.Spec.InjectLabels, map[string]string{resourcesv1alpha1.ManagedBy: *r.Config.ManagedByLabelValue})
 	if err := r.applyNewResources(ctx, log, origin, newResourcesObjects, injectLabels, equivalences); err != nil {
 		conditionResourcesApplied = v1beta1helper.UpdatedConditionWithClock(r.Clock, conditionResourcesApplied, gardencorev1beta1.ConditionFalse, resourcesv1alpha1.ConditionApplyFailed, err.Error())
-		if err := updateConditions(ctx, r.SourceClient, mr, conditionResourcesApplied); err != nil {
-			return reconcile.Result{}, fmt.Errorf("could not update the ManagedResource status: %w", err)
+		if updateErr := updateConditions(ctx, r.SourceClient, mr, conditionResourcesApplied); updateErr != nil {
+			return reconcile.Result{}, fmt.Errorf("could not update the ManagedResource status: %w", updateErr)
+		}
+
+		if errors.Is(err, errDeletedForInvalidUpdate) {
+			// Object was deleted because of an invalid update; requeue with a constant delay so the recreate is
+			// attempted after the deletion has settled, without entering exponential backoff.
+			return reconcile.Result{RequeueAfter: *r.RequeueAfterOnDeletionPending}, nil
 		}
 
 		return reconcile.Result{}, fmt.Errorf("could not apply all new resources: %+v", err)
@@ -520,7 +527,7 @@ func (r *Reconciler) applyNewResources(ctx context.Context, log logr.Logger, ori
 					return fmt.Errorf("error deleting object %q after 'invalid' update error: %s", resource, deleteErr)
 				}
 				// return error directly, so that the create after delete will be retried
-				return fmt.Errorf("deleted object %q because of 'invalid' update error, and 'delete-on-invalid-update' annotation on object or the resource is an immutable ConfigMap/Secret: %s", resource, err)
+				return fmt.Errorf("deleted object %q because of 'invalid' update error, and 'delete-on-invalid-update' annotation on object or the resource is an immutable ConfigMap/Secret: %s: %w", resource, err, errDeletedForInvalidUpdate)
 			}
 
 			return fmt.Errorf("error during apply of object %q: %s", resource, err)
