@@ -109,7 +109,7 @@ spec:
                 spec:
                   datasource: $datasource
                   minStep: ""
-                  query: sum(container_memory_working_set_bytes{pod=~"istio-ingress.*"})
+                  query: sum(container_memory_working_set_bytes{pod=~"$istio_proxy_pod",namespace=~"$istio_proxy_namespace"})
                   seriesNameFormat: _total
           - kind: TimeSeriesQuery
             spec:

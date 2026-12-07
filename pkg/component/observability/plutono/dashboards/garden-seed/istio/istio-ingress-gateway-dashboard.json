@@ -179,7 +179,7 @@
       "targets": [
         {
           "exemplar": true,
-          "expr": "sum(container_memory_working_set_bytes{pod=~\"istio-ingress.*\",namespace=~\"$istio_proxy_namespace\"})",
+          "expr": "sum(container_memory_working_set_bytes{pod=~\"$istio_proxy_pod\",namespace=~\"$istio_proxy_namespace\"})",
           "hide": false,
           "interval": "",
           "legendFormat": "_total",
