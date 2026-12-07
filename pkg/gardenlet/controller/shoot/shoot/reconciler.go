@@ -136,7 +136,7 @@ func (r *Reconciler) reconcileShoot(ctx context.Context, log logr.Logger, shoot 
 	r.Recorder.Eventf(shoot, nil, corev1.EventTypeNormal, gardencorev1beta1.EventReconciling, gardencorev1beta1.EventActionReconcile, "%s Shoot cluster", utils.IifString(isRestoring, "Restoring", "Reconciling"))
 	if flowErr := r.runReconcileShootFlow(ctx, o, operationType); flowErr != nil {
 		r.Recorder.Eventf(shoot, nil, corev1.EventTypeWarning, gardencorev1beta1.EventReconcileError, gardencorev1beta1.EventActionReconcile, flowErr.Description)
-		updateErr := r.patchShootStatusOperationError(ctx, shoot, flowErr.Description, operationType, false, flowErr.LastErrors...)
+		updateErr := r.patchShootStatusOperationError(ctx, log, shoot, flowErr.Description, operationType, false, flowErr.LastErrors...)
 		return reconcile.Result{}, errorsutils.WithSuppressed(errors.New(flowErr.Description), updateErr)
 	}
 
@@ -156,7 +156,7 @@ func (r *Reconciler) reconcileShoot(ctx context.Context, log logr.Logger, shoot 
 			return reconcile.Result{}, errorsutils.WithSuppressed(syncErr, statusUpdateErr)
 		}
 
-		updateErr := r.patchShootStatusOperationError(ctx, shoot, syncErr.Error(), operationType, false, shoot.Status.LastErrors...)
+		updateErr := r.patchShootStatusOperationError(ctx, log, shoot, syncErr.Error(), operationType, false, shoot.Status.LastErrors...)
 		return reconcile.Result{}, errorsutils.WithSuppressed(syncErr, updateErr)
 	}
 
@@ -187,7 +187,7 @@ func (r *Reconciler) migrateShoot(ctx context.Context, log logr.Logger, shoot *g
 	}
 	if hasBastions {
 		hasBastionErr := errors.New("shoot has still Bastions")
-		updateErr := r.patchShootStatusOperationError(ctx, shoot, hasBastionErr.Error(), gardencorev1beta1.LastOperationTypeMigrate, false, shoot.Status.LastErrors...)
+		updateErr := r.patchShootStatusOperationError(ctx, log, shoot, hasBastionErr.Error(), gardencorev1beta1.LastOperationTypeMigrate, false, shoot.Status.LastErrors...)
 		return reconcile.Result{}, errorsutils.WithSuppressed(hasBastionErr, updateErr)
 	}
 
@@ -199,11 +199,11 @@ func (r *Reconciler) migrateShoot(ctx context.Context, log logr.Logger, shoot *g
 	r.Recorder.Eventf(shoot, nil, corev1.EventTypeNormal, gardencorev1beta1.EventPrepareMigration, gardencorev1beta1.EventActionMigrate, "Preparing Shoot cluster for migration")
 	if flowErr := r.runMigrateShootFlow(ctx, o); flowErr != nil {
 		r.Recorder.Eventf(shoot, nil, corev1.EventTypeWarning, gardencorev1beta1.EventMigrationPreparationFailed, gardencorev1beta1.EventActionMigrate, flowErr.Description)
-		updateErr := r.patchShootStatusOperationError(ctx, shoot, flowErr.Description, gardencorev1beta1.LastOperationTypeMigrate, false, flowErr.LastErrors...)
+		updateErr := r.patchShootStatusOperationError(ctx, log, shoot, flowErr.Description, gardencorev1beta1.LastOperationTypeMigrate, false, flowErr.LastErrors...)
 		return reconcile.Result{}, errorsutils.WithSuppressed(errors.New(flowErr.Description), updateErr)
 	}
 
-	return r.finalizeShootMigration(ctx, shoot, o)
+	return r.finalizeShootMigration(ctx, log, shoot, o)
 }
 
 func (r *Reconciler) liveMigrateShoot(ctx context.Context, log logr.Logger, shoot *gardencorev1beta1.Shoot, role v1beta1helper.LiveMigrationRole) (reconcile.Result, error) {
@@ -223,7 +223,7 @@ func (r *Reconciler) liveMigrateShoot(ctx context.Context, log logr.Logger, shoo
 	}
 
 	if err := r.checkGardenletVersionParity(ctx, shoot, role); err != nil {
-		updateErr := r.patchShootStatusOperationError(ctx, shoot, err.Error(), gardencorev1beta1.LastOperationTypeLiveMigrate, false)
+		updateErr := r.patchShootStatusOperationError(ctx, log, shoot, err.Error(), gardencorev1beta1.LastOperationTypeLiveMigrate, false)
 		return reconcile.Result{}, errorsutils.WithSuppressed(err, updateErr)
 	}
 
@@ -233,7 +233,7 @@ func (r *Reconciler) liveMigrateShoot(ctx context.Context, log logr.Logger, shoo
 	}
 
 	if flowErr := r.runLiveMigrateShootFlow(ctx, o, role); flowErr != nil {
-		updateErr := r.patchShootStatusOperationError(ctx, shoot, flowErr.Description, gardencorev1beta1.LastOperationTypeLiveMigrate, false, flowErr.LastErrors...)
+		updateErr := r.patchShootStatusOperationError(ctx, log, shoot, flowErr.Description, gardencorev1beta1.LastOperationTypeLiveMigrate, false, flowErr.LastErrors...)
 		return reconcile.Result{}, errorsutils.WithSuppressed(errors.New(flowErr.Description), updateErr)
 	}
 
@@ -285,7 +285,7 @@ func (r *Reconciler) deleteShoot(ctx context.Context, log logr.Logger, shoot *ga
 		}
 
 		hasBastionErr := errors.New("shoot has still Bastions")
-		updateErr := r.patchShootStatusOperationError(ctx, shoot, hasBastionErr.Error(), operationType, false, shoot.Status.LastErrors...)
+		updateErr := r.patchShootStatusOperationError(ctx, log, shoot, hasBastionErr.Error(), operationType, false, shoot.Status.LastErrors...)
 		return reconcile.Result{}, errorsutils.WithSuppressed(hasBastionErr, updateErr)
 	}
 
@@ -310,7 +310,7 @@ func (r *Reconciler) deleteShoot(ctx context.Context, log logr.Logger, shoot *ga
 	}
 	if flowErr != nil {
 		r.Recorder.Eventf(shoot, nil, corev1.EventTypeWarning, gardencorev1beta1.EventDeleteError, gardencorev1beta1.EventActionDelete, flowErr.Description)
-		updateErr := r.patchShootStatusOperationError(ctx, shoot, flowErr.Description, operationType, false, flowErr.LastErrors...)
+		updateErr := r.patchShootStatusOperationError(ctx, log, shoot, flowErr.Description, operationType, false, flowErr.LastErrors...)
 		return reconcile.Result{}, errorsutils.WithSuppressed(errors.New(flowErr.Description), updateErr)
 	}
 
@@ -374,7 +374,7 @@ func (r *Reconciler) prepareOperation(ctx context.Context, log logr.Logger, shoo
 		if i.ShouldOnlySyncClusterResource {
 			if syncErr := r.syncClusterResourceToSeed(ctx, shoot, project, cloudProfile, seed); syncErr != nil {
 				log.Error(syncErr, "Failed syncing Cluster resource to Seed while Shoot should not be reconciled")
-				updateErr := r.patchShootStatusOperationError(ctx, shoot, syncErr.Error(), i.OperationType, false, shoot.Status.LastErrors...)
+				updateErr := r.patchShootStatusOperationError(ctx, log, shoot, syncErr.Error(), i.OperationType, false, shoot.Status.LastErrors...)
 				return nil, reconcile.Result{}, errorsutils.WithSuppressed(syncErr, updateErr)
 			}
 			return nil, i.RequeueAfter, nil
@@ -383,7 +383,7 @@ func (r *Reconciler) prepareOperation(ctx context.Context, log logr.Logger, shoo
 		return nil, i.RequeueAfter, nil
 	}
 
-	if err := r.checkSeed(ctx, seed, shoot, i.OperationType); err != nil {
+	if err := r.checkSeed(ctx, log, seed, shoot, i.OperationType); err != nil {
 		log.Error(err, "Seed is not ready for Shoot operation")
 		return nil, reconcile.Result{RequeueAfter: 15 * time.Second}, nil
 	}
@@ -395,7 +395,7 @@ func (r *Reconciler) prepareOperation(ctx context.Context, log logr.Logger, shoo
 
 	o, operationErr := r.initializeOperation(ctx, log, shoot, project, cloudProfile, seed, exposureClass)
 	if operationErr != nil {
-		updateErr := r.patchShootStatusOperationError(ctx, shoot, fmt.Sprintf("Could not initialize a new operation for Shoot cluster: %s", operationErr.Error()), i.OperationType, false, lastErrorsOperationInitializationFailure(shoot.Status.LastErrors, operationErr)...)
+		updateErr := r.patchShootStatusOperationError(ctx, log, shoot, fmt.Sprintf("Could not initialize a new operation for Shoot cluster: %s", operationErr.Error()), i.OperationType, false, lastErrorsOperationInitializationFailure(shoot.Status.LastErrors, operationErr)...)
 		return nil, reconcile.Result{}, errorsutils.WithSuppressed(operationErr, updateErr)
 	}
 
@@ -403,7 +403,7 @@ func (r *Reconciler) prepareOperation(ctx context.Context, log logr.Logger, shoo
 		log.Error(err, "Shoot cannot be synced with seed")
 
 		patch := client.MergeFrom(shoot.DeepCopy())
-		shoot.Status.LastOperation.Description = fmt.Sprintf("Shoot cannot be synced with Seed: %v", err)
+		shoot.Status.LastOperation.Description = errorsutils.TruncateOperationDescription(fmt.Sprintf("Shoot cannot be synced with Seed: %v", err))
 		shoot.Status.LastOperation.LastUpdateTime = metav1.NewTime(r.Clock.Now().UTC())
 		if patchErr := r.GardenClient.Status().Patch(ctx, shoot, patch); patchErr != nil {
 			return nil, reconcile.Result{}, errorsutils.WithSuppressed(err, patchErr)
@@ -469,7 +469,8 @@ func (r *Reconciler) syncClusterResourceToSeed(ctx context.Context, shoot *garde
 	return gardenerextensions.SyncClusterResourceToSeed(ctx, r.SeedClientSet.Client(), clusterName, shoot, cloudProfile, seed)
 }
 
-func (r *Reconciler) checkSeed(ctx context.Context, seed *gardencorev1beta1.Seed, shoot *gardencorev1beta1.Shoot, operationType gardencorev1beta1.LastOperationType) error {
+func (r *Reconciler) checkSeed(ctx context.Context, log logr.Logger, seed *gardencorev1beta1.Seed, shoot *gardencorev1beta1.Shoot, operationType gardencorev1beta1.LastOperationType) error {
+	log = log.WithValues("operation", "check-seed")
 	if seed == nil {
 		return nil
 	}
@@ -509,19 +510,20 @@ func (r *Reconciler) checkSeed(ctx context.Context, seed *gardencorev1beta1.Seed
 			return seedError
 		}
 
-		updateErr := r.patchShootStatusOperationError(ctx, shoot, errDescription, operationType, true, shoot.Status.LastErrors...)
+		updateErr := r.patchShootStatusOperationError(ctx, log, shoot, errDescription, operationType, true, shoot.Status.LastErrors...)
 		return errorsutils.WithSuppressed(seedError, updateErr)
 	}
 
 	return nil
 }
 
-func (r *Reconciler) finalizeShootMigration(ctx context.Context, shoot *gardencorev1beta1.Shoot, o *operation.Operation) (reconcile.Result, error) {
+func (r *Reconciler) finalizeShootMigration(ctx context.Context, log logr.Logger, shoot *gardencorev1beta1.Shoot, o *operation.Operation) (reconcile.Result, error) {
+	log = log.WithValues("operation", "finalize-shoot-migration")
 	if len(shoot.Status.UID) > 0 {
 		if err := o.DeleteClusterResourceFromSeed(ctx); err != nil {
 			lastErr := v1beta1helper.LastError(fmt.Sprintf("Could not delete Cluster resource in seed: %s", err))
 			r.Recorder.Eventf(shoot, nil, corev1.EventTypeWarning, gardencorev1beta1.EventDeleteError, gardencorev1beta1.EventActionMigrate, lastErr.Description)
-			updateErr := r.patchShootStatusOperationError(ctx, shoot, lastErr.Description, gardencorev1beta1.LastOperationTypeMigrate, false, *lastErr)
+			updateErr := r.patchShootStatusOperationError(ctx, log, shoot, lastErr.Description, gardencorev1beta1.LastOperationTypeMigrate, false, *lastErr)
 			return reconcile.Result{}, errorsutils.WithSuppressed(errors.New(lastErr.Description), updateErr)
 		}
 	}
@@ -537,9 +539,10 @@ func (r *Reconciler) finalizeShootMigration(ctx context.Context, shoot *gardenco
 }
 
 func (r *Reconciler) finalizeShootDeletion(ctx context.Context, log logr.Logger, shoot *gardencorev1beta1.Shoot) (reconcile.Result, error) {
+	log = log.WithValues("operation", "finalize-shoot-deletion")
 	if cleanErr := r.deleteClusterResourceFromSeed(ctx, shoot); cleanErr != nil {
 		lastErr := v1beta1helper.LastError(fmt.Sprintf("Could not delete Cluster resource in seed: %s", cleanErr))
-		updateErr := r.patchShootStatusOperationError(ctx, shoot, lastErr.Description, gardencorev1beta1.LastOperationTypeDelete, false, *lastErr)
+		updateErr := r.patchShootStatusOperationError(ctx, log, shoot, lastErr.Description, gardencorev1beta1.LastOperationTypeDelete, false, *lastErr)
 		r.Recorder.Eventf(shoot, nil, corev1.EventTypeWarning, gardencorev1beta1.EventDeleteError, gardencorev1beta1.EventActionDelete, lastErr.Description)
 		return reconcile.Result{}, errorsutils.WithSuppressed(errors.New(lastErr.Description), updateErr)
 	}
@@ -1055,6 +1058,7 @@ func (r *Reconciler) patchShootStatusOperationSuccess(
 
 func (r *Reconciler) patchShootStatusOperationError(
 	ctx context.Context,
+	log logr.Logger,
 	shoot *gardencorev1beta1.Shoot,
 	description string,
 	operationType gardencorev1beta1.LastOperationType,
@@ -1073,18 +1077,18 @@ func (r *Reconciler) patchShootStatusOperationError(
 		state = gardencorev1beta1.LastOperationStateFailed
 		shoot.Status.RetryCycleStartTime = nil
 	} else {
-		description += " Operation will be retried."
+		description += errorsutils.OperationWillBeRetried
 	}
 
 	shoot.Status.Gardener = *r.Identity
-	shoot.Status.LastErrors = lastErrors
+	shoot.Status.LastErrors = errorsutils.TruncateLastErrors(lastErrors, log)
 
 	if shoot.Status.LastOperation == nil {
 		shoot.Status.LastOperation = &gardencorev1beta1.LastOperation{}
 	}
 	shoot.Status.LastOperation.Type = operationType
 	shoot.Status.LastOperation.State = state
-	shoot.Status.LastOperation.Description = description
+	shoot.Status.LastOperation.Description = errorsutils.TruncateOperationDescription(description)
 	shoot.Status.LastOperation.LastUpdateTime = now
 
 	return r.GardenClient.Status().Patch(ctx, shoot, statusPatch)
