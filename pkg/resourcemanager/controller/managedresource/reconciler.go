@@ -62,6 +62,8 @@ var (
 	foregroundDeletionAPIGroups = sets.New(appsv1.GroupName, extensionsv1beta1.GroupName, batchv1.GroupName)
 )
 
+const requeueAfterNoMatch = 30 * time.Second
+
 // Reconciler manages the resources reference by ManagedResources.
 type Reconciler struct {
 	SourceClient                  client.Client
@@ -351,6 +353,15 @@ func (r *Reconciler) reconcile(ctx context.Context, log logr.Logger, mr *resourc
 			return reconcile.Result{}, fmt.Errorf("could not update the ManagedResource status: %w", err)
 		}
 
+		// do not build up exponential retries if no match is found, e.g if a CRD is not yet installed in the cluster.
+		// Retry in constant time.
+		if meta.IsNoMatchError(err) {
+			log.Error(err, "Apply failed due to no match found, requeuing with fixed interval", "requeueAfter", requeueAfterNoMatch)
+			return reconcile.Result{
+				RequeueAfter: requeueAfterNoMatch,
+			}, nil
+		}
+
 		return reconcile.Result{}, fmt.Errorf("could not apply all new resources: %+v", err)
 	}
 
@@ -523,7 +534,7 @@ func (r *Reconciler) applyNewResources(ctx context.Context, log logr.Logger, ori
 				return fmt.Errorf("deleted object %q because of 'invalid' update error, and 'delete-on-invalid-update' annotation on object or the resource is an immutable ConfigMap/Secret: %s", resource, err)
 			}
 
-			return fmt.Errorf("error during apply of object %q: %s", resource, err)
+			return fmt.Errorf("error during apply of object %q: %w", resource, err)
 		}
 
 		switch operationResult {
