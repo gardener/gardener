@@ -47,6 +47,7 @@ controllers:
     concurrentSyncs: 20
     syncPeriod: 1h
     retryDuration: 12h
+    failedShootSyncPeriod: 48h
   # `respectSyncPeriodOverwrite` specifies whether Shoot owners can
   # mark their Shoots ignored (no reconciliation) or change their sync Period.
 #   respectSyncPeriodOverwrite: true
