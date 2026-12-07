@@ -2306,6 +2306,9 @@ const (
 	// ShootLiveMigrationEtcdMigrationComplete indicates that the etcd cluster has been
 	// fully migrated to the destination seed.
 	ShootLiveMigrationEtcdMigrationComplete ConditionType = "EtcdMigrationComplete"
+	// ShootLiveMigrationSourceKubeAPIServerDeleted indicates that the source kube-apiserver
+	// has been deleted, forcing worker nodes to reconnect to the destination kube-apiserver.
+	ShootLiveMigrationSourceKubeAPIServerDeleted ConditionType = "SourceKubeAPIServerDeleted"
 	// ShootLiveMigrationMigrationCompleted indicates that the live control plane migration
 	// has completed successfully.
 	ShootLiveMigrationMigrationCompleted ConditionType = "MigrationCompleted"

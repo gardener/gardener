@@ -41,6 +41,7 @@ var liveMigrationStepOwners = map[gardencorev1beta1.ConditionType]v1beta1helper.
 	gardencorev1beta1.ShootLiveMigrationDestinationKubeAPIServerReady:              v1beta1helper.LiveMigrationRoleDestination,
 	gardencorev1beta1.ShootLiveMigrationMigrateSourceSeedComponents:                v1beta1helper.LiveMigrationRoleSource,
 	gardencorev1beta1.ShootLiveMigrationEtcdMigrationComplete:                      v1beta1helper.LiveMigrationRoleDestination,
+	gardencorev1beta1.ShootLiveMigrationSourceKubeAPIServerDeleted:                 v1beta1helper.LiveMigrationRoleSource,
 	gardencorev1beta1.ShootLiveMigrationMigrationCompleted:                         v1beta1helper.LiveMigrationRoleDestination,
 	gardencorev1beta1.ShootLiveMigrationSourceSeedFinalTeardown:                    v1beta1helper.LiveMigrationRoleSource,
 }
@@ -55,6 +56,7 @@ var liveMigrationConditionOrder = []gardencorev1beta1.ConditionType{
 	gardencorev1beta1.ShootLiveMigrationDestinationKubeAPIServerReady,
 	gardencorev1beta1.ShootLiveMigrationMigrateSourceSeedComponents,
 	gardencorev1beta1.ShootLiveMigrationEtcdMigrationComplete,
+	gardencorev1beta1.ShootLiveMigrationSourceKubeAPIServerDeleted,
 	gardencorev1beta1.ShootLiveMigrationMigrationCompleted,
 	gardencorev1beta1.ShootLiveMigrationSourceSeedFinalTeardown,
 }
@@ -146,10 +148,16 @@ func (r *Reconciler) runLiveMigrateShootFlow(ctx context.Context, o *operation.O
 			Dependencies: flow.NewTaskIDs(sourceSeedComponentsMigrated),
 		})
 
+		sourceKubeAPIServerDeleted = g.Add(flow.Task{
+			Name:         "Deleting source kube-apiserver to force worker nodes to reconnect to destination",
+			Fn:           r.executeStepOrWait(botanist, role, gardencorev1beta1.ShootLiveMigrationSourceKubeAPIServerDeleted, deleteSourceKubeAPIServerTaskGroup(botanist)),
+			Dependencies: flow.NewTaskIDs(etcdMigrationComplete),
+		})
+
 		migrationCompleted = g.Add(flow.Task{
 			Name:         "Completing live migration",
 			Fn:           r.executeStepOrWait(botanist, role, gardencorev1beta1.ShootLiveMigrationMigrationCompleted, destinationCompletionTaskGroup(botanist)),
-			Dependencies: flow.NewTaskIDs(etcdMigrationComplete),
+			Dependencies: flow.NewTaskIDs(sourceKubeAPIServerDeleted),
 		})
 
 		_ = g.Add(flow.Task{
@@ -554,10 +562,18 @@ func etcdMigrationCompleteTaskGroup(b *botanistpkg.Botanist) flow.TaskGroup {
 			SkipIf(v1beta1helper.GetLiveMigrationCondition(b.Shoot.GetInfo(), gardencorev1beta1.ShootLiveMigrationSourceSeedFinalTeardown) != nil)
 	)
 
+	// Re-read the kube-apiserver service's ingress address so that b.APIServerAddress and the DNS
+	// record components are always populated, even on reconcile-loop retries where the
+	// destinationKubeAPIServerReadyTaskGroup is skipped (its wait step is what normally sets it).
+	refreshAPIServerAddress := g.Add(flow.Task{
+		Name: "Refreshing kube-apiserver service address",
+		Fn:   b.Shoot.Components.ControlPlane.KubeAPIServerService.Wait,
+	})
+
 	// Deploy all DNS records pointing to the destination before scaling out etcd, so the source
 	// kube-apiserver can only go down after DNS records have already switched to the destination.
 	reconcileDNSRecords := b.ReconcileDNSRecordsTaskGroup()
-	g = g.AddAll(reconcileDNSRecords.TasksWithDependencies()...)
+	g = g.AddAll(reconcileDNSRecords.TasksWithDependencies(refreshAPIServerAddress)...)
 
 	waitDNSCacheSync := g.Add(flow.Task{
 		Name:         "Waiting for DNS caches to sync to the destination",
@@ -612,6 +628,41 @@ func etcdMigrationCompleteTaskGroup(b *botanistpkg.Botanist) flow.TaskGroup {
 	return g
 }
 
+// taskGroupDeleteSourceKubeAPIServer is a flow.TaskID for a logical flow.TaskGroup.
+const taskGroupDeleteSourceKubeAPIServer flow.TaskID = "TaskGroupDeleteSourceKubeAPIServer"
+
+// deleteSourceKubeAPIServerTaskGroup returns the flow.TaskGroup that deletes the source
+// kube-apiserver deployment. Removing the pod forces worker nodes' open TCP connections to
+// close, causing GNA to reconnect to the destination kube-apiserver before the OSC wait in
+// the destination completion step.
+func deleteSourceKubeAPIServerTaskGroup(b *botanistpkg.Botanist) flow.TaskGroup {
+	g := flow.NewTaskGroup(taskGroupDeleteSourceKubeAPIServer).
+		SkipIf(v1beta1helper.GetLiveMigrationCondition(b.Shoot.GetInfo(), gardencorev1beta1.ShootLiveMigrationMigrationCompleted) != nil)
+
+	deleteKubeAPIServer := g.Add(flow.Task{
+		Name: "Deleting source kube-apiserver",
+		Fn:   flow.TaskFn(b.DeleteKubeAPIServer).RetryUntilTimeout(defaultInterval, defaultTimeout),
+	})
+	waitUntilSourceKubeAPIServerDeleted := g.Add(flow.Task{
+		Name:         "Waiting until source kube-apiserver has been deleted",
+		Fn:           b.Shoot.Components.ControlPlane.KubeAPIServer.WaitCleanup,
+		Dependencies: flow.NewTaskIDs(deleteKubeAPIServer),
+	})
+	// With IstioTLSTermination (the default for all shoots), istio terminates TLS between GNA and the
+	// ingress gateway. When the kube-apiserver pod is deleted, envoy returns HTTP/2 503 on existing
+	// streams but keeps the client TCP connection alive — no TCP FIN is propagated, so GNA never
+	// re-dials. Destroying the SNI gateway+virtual service removes the route from envoy, which sends
+	// GOAWAY on affected HTTP/2 connections. GNA then re-dials; the new connection resolves the
+	// (already-switched) DNS to the destination before the OSC wait in destinationCompletionTaskGroup.
+	_ = g.Add(flow.Task{
+		Name:         "Destroying source kube-apiserver SNI routing to force GNA reconnection",
+		Fn:           flow.TaskFn(b.Shoot.Components.ControlPlane.KubeAPIServerSNI.Destroy).RetryUntilTimeout(defaultInterval, defaultTimeout),
+		Dependencies: flow.NewTaskIDs(waitUntilSourceKubeAPIServerDeleted),
+	})
+
+	return g
+}
+
 // taskGroupDestinationCompletion is a flow.TaskID for a logical flow.TaskGroup.
 const taskGroupDestinationCompletion flow.TaskID = "TaskGroupDestinationCompletion"
 
@@ -627,6 +678,14 @@ func destinationCompletionTaskGroup(b *botanistpkg.Botanist) flow.TaskGroup {
 	refreshShootState := g.Add(flow.Task{
 		Name: "Refreshing shoot state",
 		Fn:   b.RefreshShootStateForLiveMigration,
+	})
+	// Re-deploy the kube-apiserver Service to re-populate b.APIServerAddress (via ingressFunc) and
+	// b.APIServerClusterIP (via clusterIPsFunc). Both are only set during Deploy, not Wait. Needed
+	// because destinationKubeAPIServerReadyTaskGroup is skipped on MigrationCompleted retries.
+	refreshKubeAPIServerServiceClusterIPs := g.Add(flow.Task{
+		Name:         "Refreshing kube-apiserver service cluster IPs",
+		Fn:           b.Shoot.Components.ControlPlane.KubeAPIServerService.Deploy,
+		Dependencies: flow.NewTaskIDs(refreshShootState),
 	})
 	// The kube-apiserver service was deployed and confirmed ready in destinationKubeAPIServerReadyTaskGroup,
 	// so its external IP is available. Update advertised addresses early so they are correct for the rest
@@ -683,13 +742,23 @@ func destinationCompletionTaskGroup(b *botanistpkg.Botanist) flow.TaskGroup {
 	waitUntilExtensionResourcesAfterKAPIReady := b.ReconcileExtensionsAfterKubeAPIServerTaskGroup(false)
 	g = g.AddAll(waitUntilExtensionResourcesAfterKAPIReady.TasksWithDependencies(waitUntilContainerRuntimeReady)...)
 
+	// Re-deploy the VPN seed server so that the secrets manager has vpn-seed-server-tlsauth available for
+	// the VPN shoot client deployment below. destinationKubeAPIServerReadyTaskGroup (which also deploys the
+	// VPN seed server) is skipped on MigrationCompleted retries, so without this the secret is absent from
+	// the in-memory secrets manager and DeployVPNShoot fails with "secret not found".
+	deployVPNSeedServer := g.Add(flow.Task{
+		Name:         "Deploying VPN seed server to destination",
+		Fn:           b.DeployVPNServer,
+		SkipIf:       b.Shoot.IsWorkerless,
+		Dependencies: flow.NewTaskIDs(waitUntilExtensionResourcesAfterKAPIReady),
+	})
 	// Deploy the permanent vpn-shoot and wait until it is healthy before tearing down the temporary VPN, so the
 	// permanent tunnel to the destination is established first and connectivity is uninterrupted.
 	deployVPNShoot := g.Add(flow.Task{
 		Name:         "Deploying VPN shoot client to destination",
 		Fn:           b.DeployVPNShoot,
 		SkipIf:       b.Shoot.IsWorkerless,
-		Dependencies: flow.NewTaskIDs(waitUntilExtensionResourcesAfterKAPIReady),
+		Dependencies: flow.NewTaskIDs(deployVPNSeedServer),
 	})
 	waitVPNShoot := g.Add(flow.Task{
 		Name:         "Waiting until VPN shoot client to destination is healthy",
@@ -736,7 +805,7 @@ func destinationCompletionTaskGroup(b *botanistpkg.Botanist) flow.TaskGroup {
 		Name:         "Deploying apiserver-proxy",
 		Fn:           b.DeployAPIServerProxy,
 		SkipIf:       b.Shoot.IsWorkerless,
-		Dependencies: flow.NewTaskIDs(waitTunnelConnection),
+		Dependencies: flow.NewTaskIDs(waitTunnelConnection, refreshKubeAPIServerServiceClusterIPs),
 	})
 	ensureShootClusterIdentity := g.Add(flow.Task{
 		Name:         "Ensuring shoot cluster identity",
