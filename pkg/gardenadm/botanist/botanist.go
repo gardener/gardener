@@ -106,6 +106,12 @@ func NewGardenadmBotanistFromManifests(
 		return nil, fmt.Errorf("admission chain rejected the configuration: %w", err)
 	}
 
+	if !runsControlPlane {
+		if BastionSupported(resources.ControllerRegistrations) {
+			return nil, fmt.Errorf("bastion resource not supported by any controller registration")
+		}
+	}
+
 	return NewGardenadmBotanistFromResources(ctx, log, clientSet, resources, runsControlPlane)
 }
 
@@ -425,4 +431,20 @@ func shootUID(fs afero.Afero) (types.UID, error) {
 	}
 
 	return types.UID(content), nil
+}
+
+// BastionSupported indicates whether any of the given controller registrations supports the bastion resource kind.
+// Exposed for testing.
+func BastionSupported(registrations []*gardencorev1beta1.ControllerRegistration) bool {
+	for _, r := range registrations {
+		if r == nil {
+			continue
+		}
+		for _, resource := range r.Spec.Resources {
+			if resource.Kind == "Bastion" {
+				return true
+			}
+		}
+	}
+	return false
 }
