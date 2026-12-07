@@ -411,7 +411,7 @@ func initializeShootResource(
 		}
 		if err := discovery.ServerSupportsVersion(clientSet.Kubernetes().Discovery(), extensionsGV); err != nil {
 			shoot.Status.UID = uuid.NewUUID()
-			return nil
+			return nil //nolint:nilerr
 		}
 
 		cluster := &extensionsv1alpha1.Cluster{}
