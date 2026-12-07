@@ -424,7 +424,12 @@ func (r *Reconciler) updateStatusOperationSuccess(ctx context.Context, garden *o
 }
 
 func (r *Reconciler) updateStatusOperationError(ctx context.Context, garden *operatorv1alpha1.Garden, err error, operationType gardencorev1beta1.LastOperationType) error {
-	patch := client.MergeFrom(garden.DeepCopy())
+	// Retrieve latest Garden as Care Reconciler may have updated its Status in the meantime.
+	// Optimistic locking prevents concurrent status updates from being overwritten; conflicts are not retried.
+	if err := r.RuntimeClientSet.Client().Get(ctx, client.ObjectKeyFromObject(garden), garden); err != nil {
+		return fmt.Errorf("error retrieving object from store: %w", err)
+	}
+	patch := client.MergeFromWithOptions(garden.DeepCopy(), client.MergeFromWithOptimisticLock{})
 
 	garden.Status.Gardener = r.Identity
 	if garden.Status.LastOperation == nil {
