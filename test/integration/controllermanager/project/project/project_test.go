@@ -5,6 +5,7 @@
 package project_test
 
 import (
+	"slices"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -612,6 +613,44 @@ var _ = Describe("Project controller tests", func() {
 			By("Ensure RoleBinding is recreated")
 			Eventually(func(g Gomega) {
 				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(roleBinding), roleBinding)).To(Succeed(), "should recreate RoleBinding %s", roleBinding.GetName())
+			}).Should(Succeed())
+		})
+
+		It("should delete stale extension ClusterRole and RoleBinding", func() {
+			By("Add new member with extension role")
+			patch := client.MergeFrom(project.DeepCopy())
+			project.Spec.Members = append(project.Spec.Members, gardencorev1beta1.ProjectMember{
+				Subject: rbacv1.Subject{
+					APIGroup: rbacv1.GroupName,
+					Kind:     rbacv1.UserKind,
+					Name:     testUserName,
+				},
+				Role: "extension:stale",
+			})
+			Expect(testClient.Patch(ctx, project, patch)).To(Succeed())
+
+			By("Wait until ClusterRole and RoleBinding are created")
+			var (
+				clusterRole = &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "gardener.cloud:extension:project:" + project.Name + ":stale"}}
+				roleBinding = &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "gardener.cloud:extension:project:" + project.Name + ":stale", Namespace: projectNamespaceKey.Name}}
+			)
+
+			Eventually(func(g Gomega) {
+				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(clusterRole), clusterRole)).To(Succeed())
+				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(roleBinding), roleBinding)).To(Succeed())
+			}).Should(Succeed())
+
+			By("Remove member with extension role")
+			patch = client.MergeFrom(project.DeepCopy())
+			project.Spec.Members = slices.DeleteFunc(project.Spec.Members, func(member gardencorev1beta1.ProjectMember) bool {
+				return member.Role == "extension:stale"
+			})
+			Expect(testClient.Patch(ctx, project, patch)).To(Succeed())
+
+			By("Ensure ClusterRole and RoleBinding are deleted")
+			Eventually(func(g Gomega) {
+				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(clusterRole), clusterRole)).To(BeNotFoundError())
+				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(roleBinding), roleBinding)).To(BeNotFoundError())
 			}).Should(Succeed())
 		})
 
