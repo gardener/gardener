@@ -3,6 +3,10 @@ kind: Component
 
 patches:
   - patch: |
+      - op: add
+        path: /metadata/annotations
+        value:
+          gardener.cloud/operation: force-redeploy
       - op: replace
         path: /spec/config/controllers/shootState/concurrentSyncs
         value: 2

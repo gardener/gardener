@@ -519,13 +519,14 @@ gsutil cp -r gs://gardener-prow/pr-logs/pull/gardener_gardener/6136/pull-gardene
 
 Run `make ci-e2e-kind-force-restore` to test Seed etcd loss. **This deletes and recreates `local2`**, retaining its host-mounted backup bucket; do not use a setup you want to preserve.
 
-The CI script enables periodic ShootState backups on the unmanaged Seed and runs two E2E phases:
+The [CI script](../../hack/ci-e2e-kind-force-restore.sh) enables periodic `ShootState` backups on the unmanaged Seed and runs two E2E phases:
 
-1. `make test-e2e-local-pre-force-restore` creates a Shoot, waits for its persisted secrets to appear in ShootState, and sets the Seed emergency stop before the disaster.
+1. `make test-e2e-local-pre-force-restore` creates a Shoot and a sentinel ConfigMap inside it, waits for a snapshot containing the ConfigMap's etcd revision and for persisted secrets to appear in `ShootState`, and sets the Seed emergency stop before the disaster.
 2. The script recreates the Seed and re-bootstraps gardenlet. Cluster lifecycle commands stay outside Go specs.
-3. `make test-e2e-local-post-force-restore` requests restoration, lifts the emergency stop, verifies Shoot health and unchanged secret data, and deletes the Shoot.
+3. `make test-e2e-local-post-force-restore` requests restoration, lifts the emergency stop, verifies Shoot health, unchanged secret data, and the sentinel ConfigMap's original UID and contents, and deletes the Shoot.
 
 The script creates and removes `FORCE_RESTORE_TEST_STATE` to pass the Shoot UID and expected secrets between phases. This private file contains credentials; never export it as an artifact.
+The phases write separate JUnit reports (`junit-pre-force-restore.xml` and `junit-post-force-restore.xml`) so that both remain available in CI artifacts.
 
 ## Gardener Upgrade Tests (Using provider-local)
 

@@ -77,7 +77,7 @@ This prevents misconfiguration by the Gardener administrator/operator.
 
 **Type**: Validating. **Enabled by default**: Yes.
 
-This admission controller reacts on `CREATE` and `UPDATE` operations for `Project`s and `NamespacedCloudProfile`s.
+This admission controller reacts on `CREATE` and `UPDATE` operations for `Project`s, `NamespacedCloudProfile`s, and `Shoot`s.
 
 For `Project`s it validates whether the user is bound to an RBAC role with the `modify-spec-tolerations-whitelist` verb in case the user tries to change the `.spec.tolerations.whitelist` field of the respective `Project` resource.
 Usually, regular project members are not bound to this custom verb, allowing the Gardener administrator to manage certain toleration whitelists on `Project` basis.
@@ -86,6 +86,16 @@ For `NamespacedCloudProfile`s, the modification of specific fields also require 
 Please see [this document](../usage/project/namespaced-cloud-profiles.md#field-modification-restrictions) for more information.
 
 For `Shoot`s, the `mark-self-hosted` verb is required to set the `spec.provider.workers[].controlPlane` field (which marks a `Shoot` as "self-hosted shoot").
+The custom `force-restore` verb on `shoots` is required to request [same-Seed control plane recovery](../operations/disaster_recovery_seed.md), independently of permission to change the Seed assignment through `shoots/binding`.
+For example, an operator role can grant this permission with the following rule, in addition to the permissions needed to update the Shoot:
+
+```yaml
+apiGroups: [core.gardener.cloud]
+resources: [shoots]
+verbs: [force-restore]
+```
+
+Status updates, annotation removal, ongoing restoration with unchanged spec, and deletion cleanup do not require this additional permission.
 
 ## `DeletionConfirmation`
 

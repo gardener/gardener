@@ -881,12 +881,10 @@ var _ = Describe("customverbauthorizer", func() {
 
 			Context("force-restore", func() {
 				BeforeEach(func() {
-					authorizeAttributes.Verb = "update"
-					authorizeAttributes.Subresource = "binding"
-					authorizeAttributes.APIVersion = "version"
+					authorizeAttributes.Verb = CustomVerbShootForceRestore
 				})
 
-				DescribeTable("should require binding permission for restore requests", func(value string, operation admission.Operation, decision authorizer.Decision) {
+				DescribeTable("should require the force-restore verb for restore requests", func(value string, operation admission.Operation, decision authorizer.Decision) {
 					oldShoot := shoot.DeepCopy()
 					shoot.Annotations = map[string]string{"gardener.cloud/operation": value}
 					attrs = admission.NewAttributesRecord(shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", operation, nil, false, userInfo)
@@ -896,7 +894,7 @@ var _ = Describe("customverbauthorizer", func() {
 						Expect(err).To(Succeed())
 					} else {
 						Expect(apierrors.IsForbidden(err)).To(BeTrue())
-						Expect(err).To(MatchError(ContainSubstring("update permission on shoots/binding is required")))
+						Expect(err).To(MatchError(ContainSubstring("not allowed to request force-restore")))
 					}
 				},
 					Entry("authorized update", "force-restore", admission.Update, authorizer.DecisionAllow),
@@ -965,7 +963,7 @@ var _ = Describe("customverbauthorizer", func() {
 					Expect(apierrors.IsForbidden(admissionHandler.Validate(ctx, attrs, nil))).To(BeTrue())
 				})
 
-				DescribeTable("should not require binding permission for cleanup or status updates", func(subresource string, retainAnnotation bool) {
+				DescribeTable("should not require restore permission for cleanup or status updates", func(subresource string, retainAnnotation bool) {
 					oldShoot := shoot.DeepCopy()
 					oldShoot.Annotations = map[string]string{"gardener.cloud/operation": "force-restore"}
 					if retainAnnotation {
@@ -976,6 +974,35 @@ var _ = Describe("customverbauthorizer", func() {
 				},
 					Entry("annotation removal", "", false),
 					Entry("status update", "status", true),
+				)
+
+				DescribeTable("should allow deletion cleanup while retaining force-restore", func(operationType core.LastOperationType, state core.LastOperationState) {
+					shoot.Annotations = map[string]string{"gardener.cloud/operation": "force-restore"}
+					shoot.DeletionTimestamp = new(metav1.Now())
+					shoot.Status.LastOperation = &core.LastOperation{Type: operationType, State: state}
+					shoot.Finalizers = []string{core.GardenerName}
+					oldShoot := shoot.DeepCopy()
+					shoot.Finalizers = nil
+					attrs = admission.NewAttributesRecord(shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, nil, false, userInfo)
+					Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
+				},
+					Entry("before restoration starts", core.LastOperationTypeReconcile, core.LastOperationStateSucceeded),
+					Entry("during deletion", core.LastOperationTypeDelete, core.LastOperationStateProcessing),
+					Entry("after deletion succeeds", core.LastOperationTypeDelete, core.LastOperationStateSucceeded),
+				)
+
+				DescribeTable("should protect new requests through every writable metadata endpoint", func(subresource string, deleting bool) {
+					if deleting {
+						shoot.DeletionTimestamp = new(metav1.Now())
+					}
+					oldShoot := shoot.DeepCopy()
+					shoot.Annotations = map[string]string{"gardener.cloud/operation": "force-restore"}
+					attrs = admission.NewAttributesRecord(shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), subresource, admission.Update, nil, false, userInfo)
+					auth.EXPECT().Authorize(ctx, authorizeAttributes).Return(authorizer.DecisionDeny, "", nil)
+					Expect(apierrors.IsForbidden(admissionHandler.Validate(ctx, attrs, nil))).To(BeTrue())
+				},
+					Entry("binding subresource", "binding", false),
+					Entry("new request during deletion", "", true),
 				)
 			})
 
