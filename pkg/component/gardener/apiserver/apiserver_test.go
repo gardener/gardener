@@ -750,7 +750,15 @@ var _ = Describe("GardenerAPIServer", func() {
 				Expect(fakeAPIReader.Update(ctx, runtimeManagedResource)).To(Succeed())
 			})
 
-			It("should fail and leave the virtual ManagedResource secret absent", func() {
+			It("should fail and not update the virtual resources when they already exist", func() {
+				Expect(fakeClient.Create(ctx, &resourcesv1alpha1.ManagedResource{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:       managedResourceNameVirtual,
+						Namespace:  namespace,
+						Generation: 1,
+					},
+				})).To(Succeed())
+
 				Expect(deployer.Deploy(ctx)).To(MatchError(ContainSubstring("still progressing")))
 
 				secretList := &corev1.SecretList{}
@@ -758,6 +766,16 @@ var _ = Describe("GardenerAPIServer", func() {
 				for _, secret := range secretList.Items {
 					Expect(secret.Name).NotTo(HavePrefix(managedResourceSecretVirtual.Name))
 				}
+			})
+
+			It("should not wait and deploy the virtual resources on the first deployment", func() {
+				Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(managedResourceVirtual), managedResourceVirtual)).To(BeNotFoundError())
+
+				Expect(deployer.Deploy(ctx)).To(Succeed())
+
+				Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(managedResourceVirtual), managedResourceVirtual)).To(Succeed())
+				Expect(managedResourceVirtual.Spec.SecretRefs).To(HaveLen(1))
+				Expect(managedResourceVirtual.Spec.SecretRefs[0].Name).To(HavePrefix(managedResourceSecretVirtual.Name))
 			})
 		})
 
