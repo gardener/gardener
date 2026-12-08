@@ -23,6 +23,7 @@ import (
 
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
+	operatorv1alpha1 "github.com/gardener/gardener/pkg/apis/operator/v1alpha1"
 	securityv1alpha1 "github.com/gardener/gardener/pkg/apis/security/v1alpha1"
 	"github.com/gardener/gardener/pkg/controllerutils"
 	"github.com/gardener/gardener/pkg/utils/flow"
@@ -39,8 +40,10 @@ type Reconciler struct {
 	GetReferencedSecretNames           func(client.Object) []string
 	GetReferencedConfigMapNames        func(client.Object) []string
 	GetReferencedWorkloadIdentityNames func(client.Object) []string
-	ReferenceChangedPredicate          func(oldObj, newObj client.Object) bool
-	Recorder                           events.EventRecorder
+	// GetReferencedServiceAccountExternalIdentityNames is optional and only used by gardener-operator.
+	GetReferencedServiceAccountExternalIdentityNames func(client.Object) []string
+	ReferenceChangedPredicate                        func(oldObj, newObj client.Object) bool
+	Recorder                                         events.EventRecorder
 }
 
 // Reconcile performs the check.
@@ -78,6 +81,14 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 		unreferencedResources = append(unreferencedResources, unreferencedWorkloadIdentities...)
 	}
 
+	if r.GetReferencedServiceAccountExternalIdentityNames != nil {
+		unreferencedServiceAccountExternalIdentities, err := r.getUnreferencedResources(ctx, obj, &operatorv1alpha1.ServiceAccountExternalIdentityList{}, r.GetReferencedServiceAccountExternalIdentityNames)
+		if err != nil {
+			return reconcile.Result{}, err
+		}
+		unreferencedResources = append(unreferencedResources, unreferencedServiceAccountExternalIdentities...)
+	}
+
 	if err := r.releaseUnreferencedResources(ctx, log, unreferencedResources...); err != nil {
 		return reconcile.Result{}, err
 	}
@@ -109,10 +120,17 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 			return reconcile.Result{}, err
 		}
 	}
+	addedFinalizerToServiceAccountExternalIdentity := false
+	if r.GetReferencedServiceAccountExternalIdentityNames != nil {
+		addedFinalizerToServiceAccountExternalIdentity, err = r.handleReferencedResources(ctx, log, "ServiceAccountExternalIdentity", func() client.Object { return &operatorv1alpha1.ServiceAccountExternalIdentity{} }, r.GetNamespace(obj), r.GetReferencedServiceAccountExternalIdentityNames(obj)...)
+		if err != nil {
+			return reconcile.Result{}, err
+		}
+	}
 
 	var (
 		hasFinalizer   = controllerutil.ContainsFinalizer(obj, v1beta1constants.ReferenceProtectionFinalizerName)
-		needsFinalizer = addedFinalizerToSecret || addedFinalizerToConfigMap || addedFinalizerToWorkloadIdentity
+		needsFinalizer = addedFinalizerToSecret || addedFinalizerToConfigMap || addedFinalizerToWorkloadIdentity || addedFinalizerToServiceAccountExternalIdentity
 	)
 
 	if needsFinalizer && !hasFinalizer {
