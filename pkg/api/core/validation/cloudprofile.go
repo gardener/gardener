@@ -211,7 +211,7 @@ func ValidateCloudProfileMachineImages(machineImages []core.MachineImage, capabi
 
 		for index, machineVersion := range image.Versions {
 			versionsPath := idxPath.Child("versions").Index(index)
-			allErrs = append(allErrs, ValidateMachineImageAdditionalConfig(machineVersion, versionsPath, image, capabilities)...)
+			allErrs = append(allErrs, ValidateMachineImageAdditionalConfig(machineVersion, versionsPath, capabilities)...)
 		}
 	}
 
@@ -219,7 +219,7 @@ func ValidateCloudProfileMachineImages(machineImages []core.MachineImage, capabi
 }
 
 // ValidateMachineImageAdditionalConfig validates RuntimeInterfaces and architectures/capabilities of a MachineImageVersion.
-func ValidateMachineImageAdditionalConfig(machineVersion core.MachineImageVersion, versionsPath *field.Path, _ core.MachineImage, capabilities core.Capabilities) field.ErrorList {
+func ValidateMachineImageAdditionalConfig(machineVersion core.MachineImageVersion, versionsPath *field.Path, capabilities core.Capabilities) field.ErrorList {
 	allErrs := field.ErrorList{}
 
 	allErrs = append(allErrs, validateContainerRuntimesInterfaces(machineVersion.CRI, versionsPath.Child("cri"))...)
