@@ -27,13 +27,29 @@ data:
         imageVectorOverwrite: |
           {{- .Values.imageVectorOverwrite | nindent 10 }}
         {{- end }}
-        {{- if .Values.componentImageVectorOverwrite }}
+        {{- $componentImageVectorOverwrites := or .Values.componentImageVectorOverwrites .Values.componentImageVectorOverwrite }}
+        {{- if $componentImageVectorOverwrites }}
         componentImageVectorOverwrite: |
-          {{- .Values.componentImageVectorOverwrite | nindent 10 }}
+          {{- $componentImageVectorOverwrites | nindent 10 }}
         {{- end }}
         {{- if .Values.chartsImageVectorOverwrite }}
         chartsImageVectorOverwrite: |
           {{- .Values.chartsImageVectorOverwrite | nindent 10 }}
+        {{- end }}
+        {{- /* The default image uses the `latest` tag. Persisting it would pin self-upgrades to `latest` instead of tracking the version from `.spec.deployment.helm.ociRepository`, so we only persist the customized image fields. `ref` is mutually exclusive with `repository`/`tag` in the `Gardenlet` API. */}}
+        {{- $image := dict }}
+        {{- if .Values.image.ref }}
+        {{- $_ := set $image "ref" .Values.image.ref }}
+        {{- else if not (and (eq .Values.image.repository "europe-docker.pkg.dev/gardener-project/releases/gardener/gardenlet") (eq .Values.image.tag "latest")) }}
+        {{- $_ := set $image "repository" .Values.image.repository }}
+        {{- $_ := set $image "tag" .Values.image.tag }}
+        {{- end }}
+        {{- if ne .Values.image.pullPolicy "IfNotPresent" }}
+        {{- $_ := set $image "pullPolicy" .Values.image.pullPolicy }}
+        {{- end }}
+        {{- if $image }}
+        image:
+          {{- $image | toYaml | nindent 10 }}
         {{- end }}
         replicaCount: {{ .Values.replicaCount }}
         {{- if .Values.revisionHistoryLimit }}
