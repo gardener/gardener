@@ -269,8 +269,8 @@ github.com/fxamacker/cbor/v2 v2.10.0 h1:HVF3T5vYwLqO81ebPirWEPNv2SMrUMD3HLnKgEr6
 github.com/fxamacker/cbor/v2 v2.10.0/go.mod h1:uSwlToFuT9BZAKRxxVm3qQC8DR4tlWl7D6pf20iRYH4=
 github.com/gardener/cert-management/pkg/apis v0.29.0 h1:gm4zsEPlw+kOTn/FN6cbm28oCd2uqy9aIT+xMHSqGAI=
 github.com/gardener/cert-management/pkg/apis v0.29.0/go.mod h1:25ZuChwdC7Yz//kfuTaD8zV6bwSFCWccT/PkjzvshBc=
-github.com/gardener/dependency-watchdog v1.8.1 h1:PIliv48TLOSmfDecLMXWHZ9gJC+ktq0qmUOfKQy+gRo=
-github.com/gardener/dependency-watchdog v1.8.1/go.mod h1:jRIyBZ4ySWy+EdQjfLm/N+90vBPdWJ7khiBN7CGQs18=
+github.com/gardener/dependency-watchdog v1.9.0 h1:RXUgu3j3hSx4X/U3jBz4fRkTdRnNmoTAEcKAsiTGUEk=
+github.com/gardener/dependency-watchdog v1.9.0/go.mod h1:X+zBNiczDhSvwFS177WK0S9ZzpHNA1Zt+1mussW4EQk=
 github.com/gardener/etcd-druid/api v0.39.2 h1:zP4WQdrhh09YGjamoBqss8gmjyT6c1BGwN2wXCvkKJY=
 github.com/gardener/etcd-druid/api v0.39.2/go.mod h1:HsqEM/h4XuxPC4cFDm20V9TPAUqv0tjtnzds/nZ5p7Y=
 github.com/gardener/machine-controller-manager v0.63.1 h1:OUlDDARMAqwIH2zyEvMmGTFqc/VgFc0bH1LskhLoGk8=
