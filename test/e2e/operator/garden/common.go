@@ -48,7 +48,7 @@ func defaultGarden(specifyBackupBucket bool) *operatorv1alpha1.Garden {
 				Providers: []operatorv1alpha1.DNSProvider{{
 					Name: "primary",
 					Type: "local",
-					SecretRef: corev1.LocalObjectReference{
+					SecretRef: &corev1.LocalObjectReference{
 						Name: "garden-dns-local",
 					},
 				}},
@@ -97,7 +97,7 @@ func defaultGarden(specifyBackupBucket bool) *operatorv1alpha1.Garden {
 							Provider:   "local",
 							Region:     new("local"),
 							BucketName: bucketName,
-							SecretRef: corev1.LocalObjectReference{
+							SecretRef: &corev1.LocalObjectReference{
 								Name: backupSecretName,
 							},
 						},

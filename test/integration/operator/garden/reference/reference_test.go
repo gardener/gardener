@@ -74,7 +74,7 @@ var _ = Describe("Garden Reference controller tests", func() {
 						{
 							Name:      "primary",
 							Type:      "test",
-							SecretRef: corev1.LocalObjectReference{Name: secret9.Name},
+							SecretRef: &corev1.LocalObjectReference{Name: secret9.Name},
 						},
 					},
 				},
@@ -97,7 +97,7 @@ var _ = Describe("Garden Reference controller tests", func() {
 					ETCD: &operatorv1alpha1.ETCD{
 						Main: &operatorv1alpha1.ETCDMain{
 							Backup: &operatorv1alpha1.Backup{
-								SecretRef: corev1.LocalObjectReference{
+								SecretRef: &corev1.LocalObjectReference{
 									Name: secret1.Name,
 								},
 							},

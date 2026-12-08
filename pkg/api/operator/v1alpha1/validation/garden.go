@@ -416,7 +416,7 @@ func validateVirtualCluster(dns *operatorv1alpha1.DNSManagement, virtualCluster 
 				allErrs = append(allErrs, field.Required(fldPath.Child("etcd", "main", "backup", "provider"), "must provide a backup cloud provider name"))
 			}
 
-			if len(virtualCluster.ETCD.Main.Backup.SecretRef.Name) == 0 {
+			if virtualCluster.ETCD.Main.Backup.SecretRef == nil || len(virtualCluster.ETCD.Main.Backup.SecretRef.Name) == 0 {
 				allErrs = append(allErrs, field.Required(fldPath.Child("etcd", "main", "backup", "secretRef", "name"), "must provide a backup secreref name"))
 			}
 

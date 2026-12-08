@@ -7,7 +7,9 @@ spec:
     providers:
     - name: primary
       type: local
-      secretRef:
+      credentialsRef:
+        apiVersion: v1
+        kind: Secret
         name: garden-dns-local
   runtimeCluster:
     ingress:
@@ -42,7 +44,9 @@ spec:
       main:
         backup:
           provider: local
-          secretRef:
+          credentialsRef:
+            apiVersion: v1
+            kind: Secret
             name: virtual-garden-etcd-main-backup-local
         storage:
           capacity: 25Gi
