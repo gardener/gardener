@@ -36,7 +36,7 @@ require (
 	github.com/fatih/color v1.19.0
 	github.com/fluent/fluent-operator/v3 v3.7.0
 	github.com/gardener/cert-management/pkg/apis v0.29.0
-	github.com/gardener/dependency-watchdog v1.8.1
+	github.com/gardener/dependency-watchdog v1.9.0
 	github.com/gardener/etcd-druid/api v0.39.2
 	github.com/gardener/gardener/pkg/apis v1.154.0
 	github.com/gardener/machine-controller-manager v0.63.1
