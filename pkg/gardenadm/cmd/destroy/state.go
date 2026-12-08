@@ -28,7 +28,7 @@ import (
 const (
 	// stateSecretName is the name of the secret in the control plane namespace of the bootstrap cluster that stores the
 	// state of `gardenadm destroy`.
-	stateSecretName = "gardenadm-destroy"
+	stateSecretName = "gardenadm-destroy" // #nosec G101 -- Secret name, not a credential.
 	// stateSecretDataKey is the data key of the state in the secret.
 	stateSecretDataKey = "state"
 )
