@@ -257,7 +257,10 @@ func (p *projectRBAC) reconcileResources(
 		clusterRole.OwnerReferences = []metav1.OwnerReference{*ownerRef}
 		clusterRole.Labels = labels
 		clusterRole.AggregationRule = aggregationRule
-		clusterRole.Rules = rules
+		// The rules of aggregated `ClusterRole`s are managed by the aggregation controller of `kube-controller-manager`.
+		if aggregationRule == nil {
+			clusterRole.Rules = rules
+		}
 		return nil
 	}); err != nil {
 		return err

@@ -456,6 +456,26 @@ var _ = Describe("ProjectRBAC", func() {
 			Expect(c.Get(ctx, client.ObjectKeyFromObject(roleBindingProjectExtensionRole1), actualRB)).To(Succeed())
 			Expect(actualRB.Subjects).To(Equal(roleBindingProjectExtensionRole1.Subjects))
 		})
+
+		It("should not overwrite the aggregated rules of extension cluster roles", func() {
+			project.Spec.Members = []gardencorev1beta1.ProjectMember{{Role: "extension:" + extensionRole1}}
+
+			aggregatedRules := []rbacv1.PolicyRule{{
+				APIGroups: []string{"foo.gardener.cloud"},
+				Resources: []string{"bars"},
+				Verbs:     []string{"get"},
+			}}
+
+			clusterRole := clusterRoleProjectExtensionRole1.DeepCopy()
+			clusterRole.Rules = aggregatedRules
+			Expect(c.Create(ctx, clusterRole)).To(Succeed())
+
+			Expect(projectRBAC.Deploy(ctx)).To(Succeed())
+
+			Expect(c.Get(ctx, client.ObjectKeyFromObject(clusterRole), clusterRole)).To(Succeed())
+			Expect(clusterRole.AggregationRule).To(Equal(clusterRoleProjectExtensionRole1.AggregationRule))
+			Expect(clusterRole.Rules).To(Equal(aggregatedRules))
+		})
 	})
 
 	Describe("#Destroy", func() {
