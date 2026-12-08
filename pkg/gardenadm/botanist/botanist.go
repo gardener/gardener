@@ -14,10 +14,9 @@ import (
 	"github.com/spf13/afero"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/uuid"
-	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/rest"
 	"k8s.io/component-base/version"
 	"k8s.io/utils/clock"
@@ -405,17 +404,8 @@ func initializeShootResource(
 			return nil
 		}
 
-		extensionsGV := schema.GroupVersion{
-			Group:   "extensions.gardener.cloud",
-			Version: "v1alpha1",
-		}
-		if err := discovery.ServerSupportsVersion(clientSet.Kubernetes().Discovery(), extensionsGV); err != nil {
-			shoot.Status.UID = uuid.NewUUID()
-			return nil //nolint:nilerr
-		}
-
 		cluster := &extensionsv1alpha1.Cluster{}
-		if err := clientSet.Client().Get(ctx, client.ObjectKey{Name: shoot.Status.TechnicalID}, cluster); apierrors.IsNotFound(err) {
+		if err := clientSet.Client().Get(ctx, client.ObjectKey{Name: shoot.Status.TechnicalID}, cluster); meta.IsNoMatchError(err) || apierrors.IsNotFound(err) {
 			shoot.Status.UID = uuid.NewUUID()
 			return nil
 		} else if err != nil {
