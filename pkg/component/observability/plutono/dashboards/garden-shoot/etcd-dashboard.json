@@ -2340,7 +2340,7 @@
       "targets": [
         {
           "exemplar": true,
-          "expr": "process_resident_memory_bytes{role=~\"$role\"}",
+          "expr": "process_resident_memory_bytes{role=~\"$role\", container=\"etcd\"}",
           "interval": "",
           "intervalFactor": 2,
           "legendFormat": "{{pod}} Resident Memory",
@@ -2455,7 +2455,7 @@
       "targets": [
         {
           "exemplar": true,
-          "expr": "rate(process_cpu_seconds_total{role=~\"$role\"}[$__rate_interval])",
+          "expr": "rate(process_cpu_seconds_total{role=~\"$role\", container=\"etcd\"}[$__rate_interval])",
           "interval": "",
           "intervalFactor": 2,
           "legendFormat": "{{pod}}",

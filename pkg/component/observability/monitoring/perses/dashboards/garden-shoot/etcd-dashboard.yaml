@@ -935,7 +935,7 @@ spec:
                   datasource:
                     kind: PrometheusDatasource
                   minStep: ""
-                  query: process_resident_memory_bytes{role=~"$role"}
+                  query: process_resident_memory_bytes{role=~"$role", container="etcd"}
                   seriesNameFormat: '{{pod}} Resident Memory'
           - kind: TimeSeriesQuery
             spec:
@@ -974,7 +974,7 @@ spec:
                   datasource:
                     kind: PrometheusDatasource
                   minStep: ""
-                  query: rate(process_cpu_seconds_total{role=~"$role"}[$__rate_interval])
+                  query: rate(process_cpu_seconds_total{role=~"$role", container="etcd"}[$__rate_interval])
                   seriesNameFormat: '{{pod}}'
           - kind: TimeSeriesQuery
             spec:
