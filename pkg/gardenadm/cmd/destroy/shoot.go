@@ -21,6 +21,7 @@ import (
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
 	"github.com/gardener/gardener/pkg/client/kubernetes"
+	"github.com/gardener/gardener/pkg/extensions"
 	"github.com/gardener/gardener/pkg/gardenlet/operation"
 	"github.com/gardener/gardener/pkg/gardenlet/operation/botanist"
 	shootpkg "github.com/gardener/gardener/pkg/gardenlet/operation/shoot"
@@ -43,11 +44,15 @@ func ensureNotSelfHostedShoot(ctx context.Context, c client.Client) error {
 		"`gardenadm destroy` must target a bootstrap cluster, e.g., a new kind cluster", metav1.NamespaceSystem)
 }
 
-// stopMachineControllers scales down cluster-autoscaler and machine-controller-manager in the self-hosted shoot
-// cluster, so that they don't change or recreate the machines while the ShootState is computed and the machines are
-// deleted. cluster-autoscaler is stopped first, as it changes the replicas of the MachineDeployments.
+// stopMachineControllers scales down gardenlet, cluster-autoscaler, and machine-controller-manager in the self-hosted
+// shoot cluster, so that they don't change or recreate the machines while the ShootState is computed and the machines
+// are deleted. gardenlet (deployed by `gardenadm connect`) is stopped first, as its shoot reconciliation would scale up
+// machine-controller-manager again, which would then replace the machines deleted by `gardenadm destroy` with new
+// machines that are unknown to the ShootState. cluster-autoscaler is stopped before machine-controller-manager, as it
+// changes the replicas of the MachineDeployments.
 func stopMachineControllers(ctx context.Context, log logr.Logger, c client.Client) error {
 	for _, name := range []string{
+		v1beta1constants.DeploymentNameGardenlet,
 		v1beta1constants.DeploymentNameClusterAutoscaler,
 		v1beta1constants.DeploymentNameMachineControllerManager,
 	} {
@@ -65,6 +70,65 @@ func stopMachineControllers(ctx context.Context, log logr.Logger, c client.Clien
 			return fmt.Errorf("failed waiting for deployment %s in the shoot cluster to be scaled down: %w", key, err)
 		}
 	}
+
+	return nil
+}
+
+// currentShootFromCluster returns a copy of the given Shoot with the spec and the credentials rotation status of the
+// running self-hosted shoot cluster, read from its Cluster resource. The Shoot in the config directory is the one used
+// for `gardenadm bootstrap`, which is outdated as soon as the shoot cluster has been changed (e.g., Kubernetes or machine
+// image version updates, credentials rotation, new worker pools). Restoring the Worker with an outdated Shoot changes the
+// MachineClasses of the machines, so that machine-controller-manager rolls the machines instead of only deleting them.
+func currentShootFromCluster(ctx context.Context, c client.Reader, shoot *gardencorev1beta1.Shoot) (*gardencorev1beta1.Shoot, error) {
+	cluster, err := extensions.GetCluster(ctx, c, metav1.NamespaceSystem)
+	if err != nil {
+		return nil, fmt.Errorf("failed reading Cluster %q from the shoot cluster: %w", metav1.NamespaceSystem, err)
+	}
+	if cluster.Shoot == nil {
+		return nil, fmt.Errorf("cluster %q in the shoot cluster doesn't contain a Shoot", metav1.NamespaceSystem)
+	}
+	if cluster.Shoot.Name != shoot.Name {
+		return nil, fmt.Errorf("the shoot cluster belongs to Shoot %q, but the config directory contains Shoot %q: "+
+			"check --shoot-kubeconfig and --config-dir", cluster.Shoot.Name, shoot.Name)
+	}
+
+	current := shoot.DeepCopy()
+	current.Spec = cluster.Shoot.Spec
+	current.Status.Credentials = cluster.Shoot.Status.Credentials
+	return current, nil
+}
+
+// readDNSRecordsAndExposure stores the record types and values of the API server's DNSRecords and the endpoints of the
+// SelfHostedShootExposure of the self-hosted shoot cluster in the given state. They are not part of the ShootState, but
+// are required for restoring these objects in the bootstrap cluster before deleting them.
+func readDNSRecordsAndExposure(ctx context.Context, c client.Reader, shoot *gardencorev1beta1.Shoot, st *state) error {
+	for _, name := range []string{
+		shoot.Name + "-" + v1beta1constants.DNSRecordExternalName,
+		shoot.Name + "-" + v1beta1constants.DNSRecordInternalName,
+	} {
+		dnsRecord := &extensionsv1alpha1.DNSRecord{}
+		if err := c.Get(ctx, client.ObjectKey{Namespace: metav1.NamespaceSystem, Name: name}, dnsRecord); err != nil {
+			if apierrors.IsNotFound(err) || meta.IsNoMatchError(err) {
+				continue
+			}
+			return fmt.Errorf("failed reading DNSRecord %s from the shoot cluster: %w", name, err)
+		}
+
+		if st.DNSRecords == nil {
+			st.DNSRecords = make(map[string]dnsRecordValues)
+		}
+		st.DNSRecords[name] = dnsRecordValues{RecordType: dnsRecord.Spec.RecordType, Values: dnsRecord.Spec.Values}
+	}
+
+	exposure := &extensionsv1alpha1.SelfHostedShootExposure{}
+	if err := c.Get(ctx, client.ObjectKey{Namespace: metav1.NamespaceSystem, Name: shoot.Name}, exposure); err != nil {
+		if apierrors.IsNotFound(err) || meta.IsNoMatchError(err) {
+			return nil
+		}
+		return fmt.Errorf("failed reading SelfHostedShootExposure %s from the shoot cluster: %w", shoot.Name, err)
+	}
+	// Keep a non-nil slice to remember that the exposure exists, even if it has no endpoints.
+	st.SelfHostedShootExposureEndpoints = append([]extensionsv1alpha1.ControlPlaneEndpoint{}, exposure.Spec.Endpoints...)
 
 	return nil
 }

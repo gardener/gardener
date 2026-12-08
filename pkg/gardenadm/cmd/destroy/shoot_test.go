@@ -10,8 +10,12 @@ import (
 	. "github.com/onsi/gomega"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
+	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
+	"github.com/gardener/gardener/pkg/client/kubernetes"
 	. "github.com/gardener/gardener/pkg/gardenadm/cmd/destroy"
 	"github.com/gardener/gardener/pkg/utils/gardener/shootstate"
 )
@@ -49,6 +53,108 @@ var _ = Describe("Shoot", func() {
 
 		It("should succeed without machine state", func() {
 			Expect(RemoveNodeLabelsFromMachineState(&gardencorev1beta1.ShootState{})).To(Succeed())
+		})
+	})
+
+	Describe("#CurrentShootFromCluster", func() {
+		var (
+			fakeShootClient client.Client
+			shoot           *gardencorev1beta1.Shoot
+		)
+
+		BeforeEach(func(ctx SpecContext) {
+			fakeShootClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.SeedScheme).Build()
+			shoot = &gardencorev1beta1.Shoot{
+				ObjectMeta: metav1.ObjectMeta{Name: "root", Namespace: "garden", Labels: map[string]string{"foo": "bar"}},
+				Spec:       gardencorev1beta1.ShootSpec{Kubernetes: gardencorev1beta1.Kubernetes{Version: "1.33.0"}},
+				Status:     gardencorev1beta1.ShootStatus{TechnicalID: "shoot--garden--root"},
+			}
+
+			Expect(fakeShootClient.Create(ctx, &extensionsv1alpha1.Cluster{
+				ObjectMeta: metav1.ObjectMeta{Name: "kube-system"},
+				Spec: extensionsv1alpha1.ClusterSpec{Shoot: runtime.RawExtension{Raw: []byte(`{
+"apiVersion":"core.gardener.cloud/v1beta1","kind":"Shoot",
+"metadata":{"name":"root","namespace":"garden-other"},
+"spec":{"kubernetes":{"version":"1.34.1"}},
+"status":{"technicalID":"other","credentials":{"rotation":{"certificateAuthorities":{"phase":"Completed"}}}}
+}`)}},
+			})).To(Succeed())
+		})
+
+		It("should return the Shoot with the spec and the credentials rotation status of the shoot cluster", func(ctx SpecContext) {
+			current, err := CurrentShootFromCluster(ctx, fakeShootClient, shoot)
+			Expect(err).NotTo(HaveOccurred())
+
+			Expect(current.ObjectMeta).To(Equal(shoot.ObjectMeta))
+			Expect(current.Spec.Kubernetes.Version).To(Equal("1.34.1"))
+			Expect(current.Status.TechnicalID).To(Equal("shoot--garden--root"))
+			Expect(current.Status.Credentials.Rotation.CertificateAuthorities.Phase).To(Equal(gardencorev1beta1.RotationCompleted))
+			// The given Shoot is not changed.
+			Expect(shoot.Spec.Kubernetes.Version).To(Equal("1.33.0"))
+		})
+
+		It("should fail if the shoot cluster belongs to another Shoot", func(ctx SpecContext) {
+			shoot.Name = "other"
+			_, err := CurrentShootFromCluster(ctx, fakeShootClient, shoot)
+			Expect(err).To(MatchError(ContainSubstring(`the shoot cluster belongs to Shoot "root", but the config directory contains Shoot "other"`)))
+		})
+
+		It("should fail if the Cluster doesn't exist", func(ctx SpecContext) {
+			_, err := CurrentShootFromCluster(ctx, fakeclient.NewClientBuilder().WithScheme(kubernetes.SeedScheme).Build(), shoot)
+			Expect(err).To(MatchError(ContainSubstring(`failed reading Cluster "kube-system" from the shoot cluster`)))
+		})
+	})
+
+	Describe("#ReadDNSRecordsAndExposure", func() {
+		var (
+			fakeShootClient client.Client
+			shoot           *gardencorev1beta1.Shoot
+		)
+
+		BeforeEach(func() {
+			fakeShootClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.SeedScheme).Build()
+			shoot = &gardencorev1beta1.Shoot{ObjectMeta: metav1.ObjectMeta{Name: "root", Namespace: "garden"}}
+		})
+
+		It("should return nothing if the objects don't exist", func(ctx SpecContext) {
+			dnsRecords, endpoints, err := ReadDNSRecordsAndExposure(ctx, fakeShootClient, shoot)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(dnsRecords).To(BeEmpty())
+			Expect(endpoints).To(BeNil())
+		})
+
+		It("should return the values of the DNSRecords and the endpoints of the exposure", func(ctx SpecContext) {
+			Expect(fakeShootClient.Create(ctx, &extensionsv1alpha1.DNSRecord{
+				ObjectMeta: metav1.ObjectMeta{Name: "root-external", Namespace: "kube-system"},
+				Spec:       extensionsv1alpha1.DNSRecordSpec{RecordType: extensionsv1alpha1.DNSRecordTypeA, Values: []string{"1.2.3.4"}},
+			})).To(Succeed())
+			Expect(fakeShootClient.Create(ctx, &extensionsv1alpha1.DNSRecord{
+				ObjectMeta: metav1.ObjectMeta{Name: "root-internal", Namespace: "kube-system"},
+				Spec:       extensionsv1alpha1.DNSRecordSpec{RecordType: extensionsv1alpha1.DNSRecordTypeA, Values: []string{"10.0.0.1"}},
+			})).To(Succeed())
+			Expect(fakeShootClient.Create(ctx, &extensionsv1alpha1.SelfHostedShootExposure{
+				ObjectMeta: metav1.ObjectMeta{Name: "root", Namespace: "kube-system"},
+				Spec:       extensionsv1alpha1.SelfHostedShootExposureSpec{Endpoints: []extensionsv1alpha1.ControlPlaneEndpoint{{NodeName: "node-1"}}},
+			})).To(Succeed())
+
+			dnsRecords, endpoints, err := ReadDNSRecordsAndExposure(ctx, fakeShootClient, shoot)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(dnsRecords).To(Equal(map[string]DNSRecordValues{
+				"root-external": {RecordType: extensionsv1alpha1.DNSRecordTypeA, Values: []string{"1.2.3.4"}},
+				"root-internal": {RecordType: extensionsv1alpha1.DNSRecordTypeA, Values: []string{"10.0.0.1"}},
+			}))
+			Expect(endpoints).To(Equal([]extensionsv1alpha1.ControlPlaneEndpoint{{NodeName: "node-1"}}))
+		})
+
+		It("should remember an exposure without endpoints", func(ctx SpecContext) {
+			Expect(fakeShootClient.Create(ctx, &extensionsv1alpha1.SelfHostedShootExposure{
+				ObjectMeta: metav1.ObjectMeta{Name: "root", Namespace: "kube-system"},
+			})).To(Succeed())
+
+			_, endpoints, err := ReadDNSRecordsAndExposure(ctx, fakeShootClient, shoot)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(endpoints).NotTo(BeNil())
+			Expect(endpoints).To(BeEmpty())
 		})
 	})
 })

@@ -14,6 +14,7 @@ import (
 	"k8s.io/utils/clock"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
 	kubeapiserverconstants "github.com/gardener/gardener/pkg/component/kubernetes/apiserver/constants"
@@ -85,8 +86,25 @@ func New(
 // Deploy creates or updates the SelfHostedShootExposure resource and triggers a reconciliation
 // by setting the gardener.cloud/operation=reconcile annotation.
 func (s *SelfHostedShootExposure) Deploy(ctx context.Context) error {
+	_, err := s.deploy(ctx, v1beta1constants.GardenerOperationReconcile)
+	return err
+}
+
+// Restore creates or updates the SelfHostedShootExposure resource, restores its state from the given ShootState, and
+// triggers a restoration by setting the gardener.cloud/operation=restore annotation.
+func (s *SelfHostedShootExposure) Restore(ctx context.Context, shootState *gardencorev1beta1.ShootState) error {
+	return extensions.RestoreExtensionWithDeployFunction(
+		ctx,
+		s.client,
+		shootState,
+		extensionsv1alpha1.SelfHostedShootExposureResource,
+		s.deploy,
+	)
+}
+
+func (s *SelfHostedShootExposure) deploy(ctx context.Context, operation string) (extensionsv1alpha1.Object, error) {
 	_, err := controllerutils.GetAndCreateOrMergePatch(ctx, s.client, s.exposure, func() error {
-		metav1.SetMetaDataAnnotation(&s.exposure.ObjectMeta, v1beta1constants.GardenerOperation, v1beta1constants.GardenerOperationReconcile)
+		metav1.SetMetaDataAnnotation(&s.exposure.ObjectMeta, v1beta1constants.GardenerOperation, operation)
 		metav1.SetMetaDataAnnotation(&s.exposure.ObjectMeta, v1beta1constants.GardenerTimestamp, s.clock.Now().UTC().Format(time.RFC3339Nano))
 
 		s.exposure.Spec = extensionsv1alpha1.SelfHostedShootExposureSpec{
@@ -101,7 +119,7 @@ func (s *SelfHostedShootExposure) Deploy(ctx context.Context) error {
 		return nil
 	})
 
-	return err
+	return s.exposure, err
 }
 
 // Destroy deletes the SelfHostedShootExposure resource.

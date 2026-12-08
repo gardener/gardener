@@ -22,6 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	logzap "sigs.k8s.io/controller-runtime/pkg/log/zap"
 
+	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
 	"github.com/gardener/gardener/pkg/client/kubernetes"
 	fakekubernetes "github.com/gardener/gardener/pkg/client/kubernetes/fake"
@@ -120,12 +121,29 @@ spec:
 			})
 
 			When("--shoot-kubeconfig is set", func() {
-				BeforeEach(func() {
+				BeforeEach(func(ctx SpecContext) {
 					Expect(command.Flags().Set("shoot-kubeconfig", "some-path-to-shoot-kubeconfig")).To(Succeed())
+
+					Expect(fakeShootClient.Create(ctx, &extensionsv1alpha1.Cluster{
+						ObjectMeta: metav1.ObjectMeta{Name: "kube-system"},
+						Spec: extensionsv1alpha1.ClusterSpec{
+							Shoot: runtime.RawExtension{Raw: []byte(`{"apiVersion":"core.gardener.cloud/v1beta1","kind":"Shoot","metadata":{"name":"root","namespace":"garden"},"spec":{"credentialsBindingName":"local"}}`)},
+						},
+					})).To(Succeed())
 				})
 
-				It("should stop cluster-autoscaler and machine-controller-manager in the shoot and compute the ShootState", func(ctx SpecContext) {
-					for _, name := range []string{"cluster-autoscaler", "machine-controller-manager"} {
+				It("should fail if the shoot cluster belongs to another Shoot", func(ctx SpecContext) {
+					cluster := &extensionsv1alpha1.Cluster{}
+					Expect(fakeShootClient.Get(ctx, client.ObjectKey{Name: "kube-system"}, cluster)).To(Succeed())
+					cluster.Spec.Shoot.Raw = []byte(`{"apiVersion":"core.gardener.cloud/v1beta1","kind":"Shoot","metadata":{"name":"other","namespace":"garden"}}`)
+					Expect(fakeShootClient.Update(ctx, cluster)).To(Succeed())
+
+					command.SetContext(ctx)
+					Expect(command.RunE(command, nil)).To(MatchError(ContainSubstring(`the shoot cluster belongs to Shoot "other", but the config directory contains Shoot "root"`)))
+				})
+
+				It("should stop gardenlet, cluster-autoscaler, and machine-controller-manager in the shoot and compute the ShootState", func(ctx SpecContext) {
+					for _, name := range []string{"gardenlet", "cluster-autoscaler", "machine-controller-manager"} {
 						Expect(fakeShootClient.Create(ctx, &appsv1.Deployment{
 							ObjectMeta: metav1.ObjectMeta{Namespace: "kube-system", Name: name},
 							Spec:       appsv1.DeploymentSpec{Replicas: new(int32(1))},
@@ -136,7 +154,7 @@ spec:
 					Expect(command.RunE(command, nil)).To(MatchError(ContainSubstring("failed computing ShootState from the shoot cluster")))
 					Eventually(stdErr).Should(Say("Computing ShootState from the shoot cluster"))
 
-					for _, name := range []string{"cluster-autoscaler", "machine-controller-manager"} {
+					for _, name := range []string{"gardenlet", "cluster-autoscaler", "machine-controller-manager"} {
 						deployment := &appsv1.Deployment{}
 						Expect(fakeShootClient.Get(ctx, client.ObjectKey{Namespace: "kube-system", Name: name}, deployment)).To(Succeed())
 						Expect(deployment.Spec.Replicas).To(HaveValue(BeZero()), name)
@@ -159,6 +177,44 @@ metadata:
 
 					Expect(command.RunE(command, nil)).To(MatchError(ContainSubstring("failed computing ShootState from the shoot cluster")))
 					Eventually(stdErr).Should(Say("Ignoring the ShootState in the config directory"))
+				})
+
+				When("a previous run has already deleted the workers", func() {
+					BeforeEach(func(ctx SpecContext) {
+						// Stop the command before it runs the flow.
+						fakeClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.SeedScheme).WithInterceptorFuncs(interceptor.Funcs{
+							Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+								if _, ok := obj.(*extensionsv1alpha1.Infrastructure); ok {
+									return fakeErr
+								}
+								return c.Get(ctx, key, obj, opts...)
+							},
+						}).Build()
+						clientSet = fakekubernetes.NewClientSetBuilder().WithClient(fakeClient).Build()
+
+						store := NewStateStore(fakeClient, "shoot--garden--root",
+							&gardencorev1beta1.Shoot{ObjectMeta: metav1.ObjectMeta{Name: "root", Namespace: "garden"}},
+							&gardencorev1beta1.ShootState{ObjectMeta: metav1.ObjectMeta{Name: "root", Namespace: "garden"}},
+						)
+						Expect(store.Save(ctx)).To(Succeed())
+						Expect(store.MarkDeleted(ctx, "Worker/root")).To(Succeed())
+
+						Expect(fakeShootClient.Create(ctx, &appsv1.Deployment{
+							ObjectMeta: metav1.ObjectMeta{Namespace: "kube-system", Name: "machine-controller-manager"},
+							Spec:       appsv1.DeploymentSpec{Replicas: new(int32(1))},
+						})).To(Succeed())
+					})
+
+					It("should continue with the stored state and not access the shoot cluster", func(ctx SpecContext) {
+						command.SetContext(ctx)
+						Expect(command.RunE(command, nil)).To(MatchError(ContainSubstring("failed reading *v1alpha1.Infrastructure shoot--garden--root/root")))
+						Eventually(stdErr).Should(Say("Continuing the previous run with its state stored in the bootstrap cluster"))
+						Eventually(stdErr).Should(Say("Skipping the shoot cluster because its machines have already been deleted"))
+
+						deployment := &appsv1.Deployment{}
+						Expect(fakeShootClient.Get(ctx, client.ObjectKey{Namespace: "kube-system", Name: "machine-controller-manager"}, deployment)).To(Succeed())
+						Expect(deployment.Spec.Replicas).To(HaveValue(BeEquivalentTo(1)))
+					})
 				})
 			})
 
