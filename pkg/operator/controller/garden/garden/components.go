@@ -1150,6 +1150,7 @@ func (r *Reconciler) newPlutono(
 		true,
 		false,
 		vpaEnabled(garden.Spec.RuntimeCluster.Settings),
+		pvcAutoscalerEnabled(garden.Spec.RuntimeCluster.Settings),
 		wildcardCertSecretName,
 		false,
 		ingressGatewayValues[0].Labels,
@@ -1772,9 +1773,10 @@ func (r *Reconciler) newPerses(garden *operatorv1alpha1.Garden, secretsManager s
 			Replicas:    1,
 			// TODO(rickardsjp): Set PriorityClassNameGardenSystem100 on the Perses pods once perses-operator supports
 			// configuring a pod priority class on the Perses resource (see github.com/perses/perses-operator/pull/456).
-			IsGardenCluster:     true,
-			VPAEnabled:          vpaEnabled(garden.Spec.RuntimeCluster.Settings),
-			VictoriaLogsEnabled: features.DefaultFeatureGate.Enabled(features.VictoriaLogsBackend),
+			IsGardenCluster:      true,
+			VPAEnabled:           vpaEnabled(garden.Spec.RuntimeCluster.Settings),
+			PVCAutoscalerEnabled: pvcAutoscalerEnabled(garden.Spec.RuntimeCluster.Settings),
+			VictoriaLogsEnabled:  features.DefaultFeatureGate.Enabled(features.VictoriaLogsBackend),
 			// The garden runtime cluster runs istio, so include its dashboards.
 			IncludeIstioDashboards: true,
 			ExternalExposure: &perses.ExposureValues{

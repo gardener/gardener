@@ -40,6 +40,8 @@ type Values struct {
 	Replicas int32
 	// VPAEnabled states whether VerticalPodAutoscaler is enabled.
 	VPAEnabled bool
+	// PVCAutoscalerEnabled states whether the PersistentVolumeClaim autoscaler is enabled.
+	PVCAutoscalerEnabled bool
 	// IsGardenCluster specifies whether the cluster is a garden cluster.
 	IsGardenCluster bool
 	// ExternalExposure contains configuration for exposing this Perses instance via a VirtualService resource.
