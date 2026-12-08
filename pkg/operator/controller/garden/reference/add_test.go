@@ -95,6 +95,36 @@ var _ = Describe("Add", func() {
 			Expect(Predicate(oldShoot, garden)).To(BeTrue())
 		})
 
+		It("should return true because the ETCD backup credentials changed to a ServiceAccountExternalIdentity", func() {
+			garden.Spec.VirtualCluster.ETCD = &operatorv1alpha1.ETCD{Main: &operatorv1alpha1.ETCDMain{Backup: &operatorv1alpha1.Backup{SecretRef: &corev1.LocalObjectReference{Name: "secret-name"}}}}
+			oldShoot := garden.DeepCopy()
+			garden.Spec.VirtualCluster.ETCD.Main.Backup.SecretRef = nil
+			garden.Spec.VirtualCluster.ETCD.Main.Backup.CredentialsRef = &autoscalingv1.CrossVersionObjectReference{APIVersion: "operator.gardener.cloud/v1alpha1", Kind: "ServiceAccountExternalIdentity", Name: "secret-name"}
+			Expect(Predicate(oldShoot, garden)).To(BeTrue())
+		})
+
+		It("should return true because the DNS credentials changed to a ServiceAccountExternalIdentity", func() {
+			oldShoot := garden.DeepCopy()
+			garden.Spec.DNS.Providers[0].SecretRef = nil
+			garden.Spec.DNS.Providers[0].CredentialsRef = &autoscalingv1.CrossVersionObjectReference{APIVersion: "operator.gardener.cloud/v1alpha1", Kind: "ServiceAccountExternalIdentity", Name: "secret-name"}
+			Expect(Predicate(oldShoot, garden)).To(BeTrue())
+		})
+
+		It("should return true because the credentials of a DNS provider with a duplicate name changed", func() {
+			garden.Spec.DNS.Providers = append(garden.Spec.DNS.Providers, operatorv1alpha1.DNSProvider{Name: "primary", Type: "test", SecretRef: &corev1.LocalObjectReference{Name: "secret-name2"}})
+			oldShoot := garden.DeepCopy()
+			garden.Spec.DNS.Providers[0].SecretRef.Name = "secret-name3"
+			Expect(Predicate(oldShoot, garden)).To(BeTrue())
+		})
+
+		It("should return false because credentialsRef was defaulted from secretRef", func() {
+			garden.Spec.VirtualCluster.ETCD = &operatorv1alpha1.ETCD{Main: &operatorv1alpha1.ETCDMain{Backup: &operatorv1alpha1.Backup{SecretRef: &corev1.LocalObjectReference{Name: "backup-secret"}}}}
+			oldShoot := garden.DeepCopy()
+			garden.Spec.VirtualCluster.ETCD.Main.Backup.CredentialsRef = &autoscalingv1.CrossVersionObjectReference{APIVersion: "v1", Kind: "Secret", Name: "backup-secret"}
+			garden.Spec.DNS.Providers[0].CredentialsRef = &autoscalingv1.CrossVersionObjectReference{APIVersion: "v1", Kind: "Secret", Name: "secret-name"}
+			Expect(Predicate(oldShoot, garden)).To(BeFalse())
+		})
+
 		It("should return true because the DNS section has been deleted", func() {
 			oldShoot := garden.DeepCopy()
 			garden.Spec.DNS = nil
