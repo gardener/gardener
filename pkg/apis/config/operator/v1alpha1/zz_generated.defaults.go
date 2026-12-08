@@ -36,4 +36,5 @@ func SetObjectDefaults_OperatorConfiguration(in *OperatorConfiguration) {
 	SetDefaults_ExtensionRequiredRuntimeControllerConfiguration(&in.Controllers.ExtensionRequiredRuntime)
 	SetDefaults_ExtensionRequiredVirtualControllerConfiguration(&in.Controllers.ExtensionRequiredVirtual)
 	SetDefaults_TokenRequestorControllerConfiguration(&in.Controllers.TokenRequestor)
+	SetDefaults_ServiceAccountExternalIdentityControllerConfiguration(&in.Controllers.ServiceAccountExternalIdentity)
 }
