@@ -464,7 +464,7 @@ func (c *validationContext) validateMachineImageOverrides(ctx context.Context, a
 			allErrs = append(allErrs, validation.ValidateMachineImage(image, capabilities, sets.Set[string]{}, sets.Set[string]{}, false, imageIndexPath)...)
 			for index, machineVersion := range image.Versions {
 				versionsPath := imageIndexPath.Child("versions").Index(index)
-				allErrs = append(allErrs, validation.ValidateMachineImageAdditionalConfig(machineVersion, versionsPath, image, capabilities)...)
+				allErrs = append(allErrs, validation.ValidateMachineImageAdditionalConfig(machineVersion, versionsPath, capabilities)...)
 			}
 		}
 	}
