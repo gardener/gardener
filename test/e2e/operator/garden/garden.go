@@ -97,13 +97,15 @@ func ItShouldCreateGarden(tc *GardenContext) {
 	GinkgoHelper()
 
 	It("Create Garden", func(ctx SpecContext) {
-		tc.Log.Info("Creating Backup Secret")
-		Eventually(ctx, func() error {
-			if err := tc.GardenClient.Create(ctx, backupSecretForGarden(tc.Garden)); !apierrors.IsAlreadyExists(err) {
-				return err
-			}
-			return StopTrying("backup secret already exists")
-		}).Should(Succeed())
+		for _, obj := range serviceAccountExternalIdentities() {
+			tc.Log.Info("Creating ServiceAccountExternalIdentity", "name", obj.GetName())
+			Eventually(ctx, func() error {
+				if err := tc.GardenClient.Create(ctx, obj); !apierrors.IsAlreadyExists(err) {
+					return err
+				}
+				return StopTrying("ServiceAccountExternalIdentity already exists")
+			}).Should(Succeed())
+		}
 
 		tc.Log.Info("Creating Garden")
 
@@ -227,10 +229,12 @@ func ItShouldDeleteGarden(tc *GardenContext) {
 			g.Expect(tc.GardenClient.Delete(ctx, tc.Garden)).To(Succeed())
 		}).Should(Succeed())
 
-		tc.Log.Info("Deleting Backup Secret")
-		Eventually(ctx, func(g Gomega) {
-			g.Expect(tc.GardenClient.Delete(ctx, backupSecretForGarden(tc.Garden))).To(Succeed())
-		}).Should(Succeed())
+		for _, obj := range serviceAccountExternalIdentities() {
+			tc.Log.Info("Deleting ServiceAccountExternalIdentity", "name", obj.GetName())
+			Eventually(ctx, func(g Gomega) {
+				g.Expect(tc.GardenClient.Delete(ctx, obj)).To(Succeed())
+			}).Should(Succeed())
+		}
 	})
 }
 

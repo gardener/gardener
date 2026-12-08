@@ -6,27 +6,33 @@ package garden
 
 import (
 	. "github.com/onsi/gomega"
-	corev1 "k8s.io/api/core/v1"
+	autoscalingv1 "k8s.io/api/autoscaling/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	operatorv1alpha1 "github.com/gardener/gardener/pkg/apis/operator/v1alpha1"
+	securityv1alpha1 "github.com/gardener/gardener/pkg/apis/security/v1alpha1"
 	"github.com/gardener/gardener/pkg/utils"
 )
 
-const backupSecretName = "virtual-garden-etcd-main-backup"
-
-// backupSecretForGarden returns the backup secret that is referenced by the main etcd backup of the given garden.
-func backupSecretForGarden(garden *operatorv1alpha1.Garden) *corev1.Secret {
-	return &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      garden.Spec.VirtualCluster.ETCD.Main.Backup.SecretRef.Name,
-			Namespace: v1beta1constants.GardenNamespace,
-		},
-		Type: corev1.SecretTypeOpaque,
-		Data: map[string][]byte{"hostPath": []byte("/etc/gardener/local-backupbuckets")},
+// serviceAccountExternalIdentities returns the ServiceAccountExternalIdentities referenced by the default garden.
+func serviceAccountExternalIdentities() []client.Object {
+	var objects []client.Object
+	for _, name := range []string{"backup-local", "dns-local"} {
+		objects = append(objects, &operatorv1alpha1.ServiceAccountExternalIdentity{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      name,
+				Namespace: v1beta1constants.GardenNamespace,
+			},
+			Spec: operatorv1alpha1.ServiceAccountExternalIdentitySpec{
+				Audiences:    []string{"provider-local"},
+				TargetSystem: securityv1alpha1.TargetSystem{Type: "local"},
+			},
+		})
 	}
+	return objects
 }
 
 func defaultGarden(specifyBackupBucket bool) *operatorv1alpha1.Garden {
@@ -48,8 +54,10 @@ func defaultGarden(specifyBackupBucket bool) *operatorv1alpha1.Garden {
 				Providers: []operatorv1alpha1.DNSProvider{{
 					Name: "primary",
 					Type: "local",
-					SecretRef: &corev1.LocalObjectReference{
-						Name: "garden-dns-local",
+					CredentialsRef: &autoscalingv1.CrossVersionObjectReference{
+						APIVersion: "operator.gardener.cloud/v1alpha1",
+						Kind:       "ServiceAccountExternalIdentity",
+						Name:       "dns-local",
 					},
 				}},
 			},
@@ -97,8 +105,10 @@ func defaultGarden(specifyBackupBucket bool) *operatorv1alpha1.Garden {
 							Provider:   "local",
 							Region:     new("local"),
 							BucketName: bucketName,
-							SecretRef: &corev1.LocalObjectReference{
-								Name: backupSecretName,
+							CredentialsRef: &autoscalingv1.CrossVersionObjectReference{
+								APIVersion: "operator.gardener.cloud/v1alpha1",
+								Kind:       "ServiceAccountExternalIdentity",
+								Name:       "backup-local",
 							},
 						},
 					},
