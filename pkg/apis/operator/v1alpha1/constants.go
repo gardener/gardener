@@ -26,6 +26,21 @@ const (
 	// to its own version after a successful operator.gardener.cloud/v1alpha1.Garden reconciliation.
 	LabelKeyGardenletAutoUpdates = "operator.gardener.cloud/auto-update-gardenlet-helm-chart-ref"
 
+	// LabelKeyPurpose is a key for a label describing the purpose of the respective object.
+	LabelKeyPurpose = "operator.gardener.cloud/purpose"
+	// LabelPurposeServiceAccountExternalIdentityTokenRequestor is a value for the `operator.gardener.cloud/purpose`
+	// label on Secrets containing tokens for ServiceAccountExternalIdentities.
+	LabelPurposeServiceAccountExternalIdentityTokenRequestor = "service-account-external-identity-token-requestor"
+	// LabelKeyServiceAccountExternalIdentityProvider is a key for a label on Secrets containing tokens for
+	// ServiceAccountExternalIdentities. Its value is the type of the target system the tokens are presented to.
+	LabelKeyServiceAccountExternalIdentityProvider = "serviceaccountexternalidentity.operator.gardener.cloud/provider"
+	// AnnotationServiceAccountExternalIdentityTokenRenewTimestamp is a key for an annotation on Secrets containing
+	// tokens for ServiceAccountExternalIdentities. Its value is the time at which the token shall be renewed.
+	AnnotationServiceAccountExternalIdentityTokenRenewTimestamp = "serviceaccountexternalidentity.operator.gardener.cloud/token-renew-timestamp"
+	// ServiceAccountExternalIdentityNamePrefix is a constant for the prefix of the names of the ServiceAccount and the
+	// Secret maintained for a ServiceAccountExternalIdentity.
+	ServiceAccountExternalIdentityNamePrefix = "service-account-external-identity-"
+
 	// OperationRotateWorkloadIdentityKeyStart is a constant for an annotation on a Garden indicating that the
 	// rotation of the workload identity signing key shall be started.
 	OperationRotateWorkloadIdentityKeyStart = "rotate-workload-identity-key-start"
