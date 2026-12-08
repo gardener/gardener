@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	autoscalingv1 "k8s.io/api/autoscaling/v1"
 	corev1 "k8s.io/api/core/v1"
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -20,6 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/apimachinery/pkg/util/sets"
+	utilvalidation "k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/component-base/featuregate"
 	"k8s.io/utils/ptr"
@@ -265,7 +267,38 @@ func validateDNS(dns *operatorv1alpha1.DNSManagement, fldPath *field.Path) field
 				allErrs = append(allErrs, field.Duplicate(fldPath.Child("providers").Index(i), provider.Name))
 			}
 			names.Insert()
+
+			allErrs = append(allErrs, validateCredentials(provider.SecretRef, provider.CredentialsRef, fldPath.Child("providers").Index(i))...)
 		}
+	}
+
+	return allErrs
+}
+
+var credentialsGVKs = sets.New(
+	corev1.SchemeGroupVersion.WithKind("Secret"),
+	operatorv1alpha1.SchemeGroupVersion.WithKind("ServiceAccountExternalIdentity"),
+)
+
+func validateCredentials(secretRef *corev1.LocalObjectReference, credentialsRef *autoscalingv1.CrossVersionObjectReference, fldPath *field.Path) field.ErrorList {
+	allErrs := field.ErrorList{}
+
+	// `credentialsRef` is defaulted from the deprecated `secretRef`, hence it is always set for valid objects.
+	if credentialsRef == nil {
+		return append(allErrs, field.Required(fldPath.Child("credentialsRef"), "must provide a reference to the credentials"))
+	}
+
+	allErrs = append(allErrs, gardencorevalidation.ValidateLocalCredentialsRef(*credentialsRef, credentialsGVKs, fldPath.Child("credentialsRef"))...)
+
+	if credentialsRef.APIVersion == operatorv1alpha1.SchemeGroupVersion.String() && credentialsRef.Kind == "ServiceAccountExternalIdentity" {
+		// The name of the ServiceAccountExternalIdentity is prefixed for the name of the Secret containing the token.
+		for _, msg := range utilvalidation.IsDNS1123Subdomain(operatorv1alpha1.ServiceAccountExternalIdentityNamePrefix + credentialsRef.Name) {
+			allErrs = append(allErrs, field.Invalid(fldPath.Child("credentialsRef", "name"), credentialsRef.Name, msg))
+		}
+	}
+
+	if secretRef != nil && (credentialsRef.APIVersion != corev1.SchemeGroupVersion.String() || credentialsRef.Kind != "Secret" || credentialsRef.Name != secretRef.Name) {
+		allErrs = append(allErrs, field.Forbidden(fldPath.Child("secretRef"), "must refer to the same secret as `credentialsRef`"))
 	}
 
 	return allErrs
@@ -416,9 +449,7 @@ func validateVirtualCluster(dns *operatorv1alpha1.DNSManagement, virtualCluster 
 				allErrs = append(allErrs, field.Required(fldPath.Child("etcd", "main", "backup", "provider"), "must provide a backup cloud provider name"))
 			}
 
-			if virtualCluster.ETCD.Main.Backup.SecretRef == nil || len(virtualCluster.ETCD.Main.Backup.SecretRef.Name) == 0 {
-				allErrs = append(allErrs, field.Required(fldPath.Child("etcd", "main", "backup", "secretRef", "name"), "must provide a backup secreref name"))
-			}
+			allErrs = append(allErrs, validateCredentials(virtualCluster.ETCD.Main.Backup.SecretRef, virtualCluster.ETCD.Main.Backup.CredentialsRef, fldPath.Child("etcd", "main", "backup"))...)
 
 			if virtualCluster.ETCD.Main.Backup.BucketName != nil && *virtualCluster.ETCD.Main.Backup.BucketName == "" {
 				allErrs = append(allErrs, field.Invalid(fldPath.Child("etcd", "main", "backup", "bucketName"), virtualCluster.ETCD.Main.Backup.BucketName, "bucketName must not be an empty string"))
