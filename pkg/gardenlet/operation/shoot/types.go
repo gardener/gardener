@@ -193,7 +193,6 @@ type Extensions struct {
 	ExternalDNSRecord               dnsrecord.Interface
 	PriorExternalDNSRecord          dnsrecord.Interface
 	InternalDNSRecord               dnsrecord.Interface
-	IngressDNSRecord                dnsrecord.Interface
 	SelfHostedShootIngressDNSRecord dnsrecord.Interface
 	Extension                       extension.Interface
 	Infrastructure                  infrastructure.Interface
@@ -222,7 +221,6 @@ type SystemComponents struct {
 // Addons contains references for the addons.
 type Addons struct {
 	KubernetesDashboard kubernetesdashboard.Interface
-	NginxIngress        component.Deployer
 }
 
 // Networks contains pre-calculated subnets and IP address for various components.

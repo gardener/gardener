@@ -212,13 +212,6 @@ var _ = Describe("quotavalidator", func() {
 					Kubernetes: core.Kubernetes{
 						Version: "1.0.1",
 					},
-					Addons: &core.Addons{
-						NginxIngress: &core.NginxIngress{
-							Addon: core.Addon{
-								Enabled: true,
-							},
-						},
-					},
 				},
 			}
 
@@ -248,13 +241,6 @@ var _ = Describe("quotavalidator", func() {
 					},
 					Kubernetes: gardencorev1beta1.Kubernetes{
 						Version: "1.0.1",
-					},
-					Addons: &gardencorev1beta1.Addons{
-						NginxIngress: &gardencorev1beta1.NginxIngress{
-							Addon: gardencorev1beta1.Addon{
-								Enabled: true,
-							},
-						},
 					},
 				},
 			}

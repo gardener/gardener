@@ -223,10 +223,6 @@ func (r *Reconciler) reconcile(
 				return r.deployOperatorServiceMonitor(ctx)
 			},
 		})
-		deployNginxIngressController = g.Add(flow.Task{
-			Name: "Deploying nginx-ingress controller",
-			Fn:   c.nginxIngressController.Deploy,
-		})
 		deployVPA = g.Add(flow.Task{
 			Name: "Reconciling Kubernetes vertical pod autoscaler",
 			Fn:   c.verticalPodAutoscaler.Deploy,
@@ -245,7 +241,6 @@ func (r *Reconciler) reconcile(
 			deployVPA,
 			deployEtcdDruid,
 			deployIstio,
-			deployNginxIngressController,
 			reconcileIstioInternalLoadBalancingConfigMap,
 		)
 

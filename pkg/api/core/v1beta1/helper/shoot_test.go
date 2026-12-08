@@ -1486,17 +1486,6 @@ var _ = Describe("Helper", func() {
 		Entry("kubernetesDashboard enabled", &gardencorev1beta1.Addons{KubernetesDashboard: &gardencorev1beta1.KubernetesDashboard{Addon: gardencorev1beta1.Addon{Enabled: true}}}, BeTrue()),
 	)
 
-	DescribeTable("#NginxIngressEnabled",
-		func(addons *gardencorev1beta1.Addons, matcher gomegatypes.GomegaMatcher) {
-			Expect(NginxIngressEnabled(addons)).To(matcher)
-		},
-
-		Entry("addons nil", nil, BeFalse()),
-		Entry("nginxIngress nil", &gardencorev1beta1.Addons{}, BeFalse()),
-		Entry("nginxIngress disabled", &gardencorev1beta1.Addons{NginxIngress: &gardencorev1beta1.NginxIngress{Addon: gardencorev1beta1.Addon{Enabled: false}}}, BeFalse()),
-		Entry("nginxIngress enabled", &gardencorev1beta1.Addons{NginxIngress: &gardencorev1beta1.NginxIngress{Addon: gardencorev1beta1.Addon{Enabled: true}}}, BeTrue()),
-	)
-
 	DescribeTable("#KubeProxyEnabled",
 		func(kubeProxy *gardencorev1beta1.KubeProxyConfig, matcher gomegatypes.GomegaMatcher) {
 			Expect(KubeProxyEnabled(kubeProxy)).To(matcher)

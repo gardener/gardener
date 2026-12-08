@@ -99,9 +99,6 @@ var _ = Describe("Shoot Conditions controller tests", func() {
 				},
 				Ingress: &gardencorev1beta1.Ingress{
 					Domain: "someingress.example.com",
-					Controller: gardencorev1beta1.IngressController{
-						Kind: "nginx",
-					},
 				},
 				DNS: gardencorev1beta1.SeedDNS{
 					Provider: &gardencorev1beta1.SeedDNSProvider{

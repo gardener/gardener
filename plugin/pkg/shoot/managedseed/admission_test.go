@@ -54,13 +54,6 @@ var _ = Describe("ManagedSeed", func() {
 					Namespace: namespace,
 				},
 				Spec: core.ShootSpec{
-					Addons: &core.Addons{
-						NginxIngress: &core.NginxIngress{
-							Addon: core.Addon{
-								Enabled: false,
-							},
-						},
-					},
 					Kubernetes: core.Kubernetes{
 						VerticalPodAutoscaler: &core.VerticalPodAutoscaler{
 							Enabled: true,
@@ -132,18 +125,6 @@ var _ = Describe("ManagedSeed", func() {
 		})
 
 		Context("update", func() {
-			It("should forbid Shoot update if the Shoot enables the nginx-ingress addon", func() {
-				seedManagementClient.AddReactor("list", "managedseeds", func(_ testing.Action) (bool, runtime.Object, error) {
-					return true, &seedmanagementv1alpha1.ManagedSeedList{Items: []seedmanagementv1alpha1.ManagedSeed{*managedSeed}}, nil
-				})
-				oldShoot := shoot.DeepCopy()
-				shoot.Spec.Addons.NginxIngress.Enabled = true
-				attrs := getShootAttributes(shoot, oldShoot, admission.Update, &metav1.UpdateOptions{})
-				err := admissionHandler.Validate(context.TODO(), attrs, nil)
-				Expect(err).To(BeInvalidError())
-				Expect(err.Error()).To(ContainSubstring("shoot ingress addon is not supported for managed seeds - use the managed seed ingress controller"))
-			})
-
 			It("should forbid Shoot update if the Shoot does not enable VPA", func() {
 				seedManagementClient.AddReactor("list", "managedseeds", func(_ testing.Action) (bool, runtime.Object, error) {
 					return true, &seedmanagementv1alpha1.ManagedSeedList{Items: []seedmanagementv1alpha1.ManagedSeed{*managedSeed}}, nil

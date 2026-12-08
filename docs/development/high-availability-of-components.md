@@ -36,7 +36,6 @@ Concretely, all seed system components should respect the following conventions:
   Apart from the above, there might be special cases where these rules do not apply, for example:
 
   - `istio-ingressgateway` is scaled horizontally, hence the above numbers are the minimum values.
-  - `nginx-ingress-controller` in the seed cluster is used to advertise all shoot observability endpoints, so due to performance reasons it runs with `2` replicas at all times. In the future, this component might disappear in favor of the `istio-ingressgateway` anyways.
 
 - **Topology Spread Constraints**
 
@@ -172,7 +171,7 @@ All system components should respect the following conventions:
   Apart from the above, there might be special cases where these rules do not apply, for example:
 
   - `coredns` is scaled horizontally (today), hence the above numbers are the minimum values (possibly, scaling these components vertically may be more appropriate, but that's unrelated to the HA subject matter).
-  - Optional addons like `nginx-ingress` or `kubernetes-dashboard` are only provided on best-effort basis for evaluation purposes, hence they run with `1` replica at all times.
+  - Optional addons like `kubernetes-dashboard` are only provided on best-effort basis for evaluation purposes, hence they run with `1` replica at all times.
 
 - **Topology Spread Constraints**
 

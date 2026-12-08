@@ -67,9 +67,6 @@ var _ = Describe("Seed Reference controller tests", func() {
 				},
 				Ingress: &gardencorev1beta1.Ingress{
 					Domain: "example.com",
-					Controller: gardencorev1beta1.IngressController{
-						Kind: "nginx",
-					},
 				},
 				Networks: gardencorev1beta1.SeedNetworks{
 					Pods:     "10.0.0.0/16",

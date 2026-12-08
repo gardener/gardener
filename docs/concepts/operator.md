@@ -803,7 +803,6 @@ As of today, this applies to:
 - `vpa-{admission-controller,recommender,updater}`
 - `etcd-druid`
 - `istio` control-plane
-- `nginx-ingress-controller`
 
 Those components are so-called "seed system components".
 In addition, there are a few observability components:

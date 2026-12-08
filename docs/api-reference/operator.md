@@ -2827,7 +2827,8 @@ Ingress configures the Ingress specific settings of the runtime cluster.
 </em>
 </td>
 <td>
-<p>Controller configures a Gardener managed Ingress Controller listening on the ingressDomain.</p>
+<em>(Optional)</em>
+<p>Controller configures a Gardener managed Ingress Controller listening on the ingressDomain.<br />Deprecated: This field has no effect as the nginx ingress controller has been retired.</p>
 </td>
 </tr>
 

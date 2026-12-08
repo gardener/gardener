@@ -73,8 +73,6 @@ const (
 	ContainerImageNameGardenlet = "gardenlet"
 	// ContainerImageNameHyperkube is a constant for an image in the image vector with name 'hyperkube'.
 	ContainerImageNameHyperkube = "hyperkube"
-	// ContainerImageNameIngressDefaultBackend is a constant for an image in the image vector with name 'ingress-default-backend'.
-	ContainerImageNameIngressDefaultBackend = "ingress-default-backend"
 	// ContainerImageNameIstioBasicAuthServer is a constant for an image in the image vector with name 'istio-basic-auth-server'.
 	ContainerImageNameIstioBasicAuthServer = "istio-basic-auth-server"
 	// ContainerImageNameIstioIstiod is a constant for an image in the image vector with name 'istio-istiod'.
@@ -101,8 +99,6 @@ const (
 	ContainerImageNameMachineControllerManager = "machine-controller-manager"
 	// ContainerImageNameMetricsServer is a constant for an image in the image vector with name 'metrics-server'.
 	ContainerImageNameMetricsServer = "metrics-server"
-	// ContainerImageNameNginxIngressController is a constant for an image in the image vector with name 'nginx-ingress-controller'.
-	ContainerImageNameNginxIngressController = "nginx-ingress-controller"
 	// ContainerImageNameNodeExporter is a constant for an image in the image vector with name 'node-exporter'.
 	ContainerImageNameNodeExporter = "node-exporter"
 	// ContainerImageNameNodeLocalDns is a constant for an image in the image vector with name 'node-local-dns'.

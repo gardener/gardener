@@ -6,7 +6,6 @@ package garden
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -115,7 +114,6 @@ type components struct {
 	verticalPodAutoscaler   component.DeployWaiter
 	etcdDruid               component.DeployWaiter
 	istio                   istio.Interface
-	nginxIngressController  component.DeployWaiter
 	istioBasicAuthServer    component.DeployWaiter
 
 	extensions extension.Interface
@@ -242,10 +240,6 @@ func (r *Reconciler) instantiateComponents(
 		return
 	}
 	c.istio, err = r.newIstio(ctx, garden)
-	if err != nil {
-		return
-	}
-	c.nginxIngressController, err = r.newNginxIngressController(garden, c.istio.GetValues().IngressGateway)
 	if err != nil {
 		return
 	}
@@ -1065,39 +1059,6 @@ func getAPIServerDomains(domains []operatorv1alpha1.DNSDomain) []operatorv1alpha
 	return apiServerDomains
 }
 
-func (r *Reconciler) newNginxIngressController(garden *operatorv1alpha1.Garden, ingressGatewayValues []istio.IngressGatewayValues) (component.DeployWaiter, error) {
-	providerConfig, err := getNginxIngressConfig(garden)
-	if err != nil {
-		return nil, err
-	}
-
-	if len(ingressGatewayValues) != 1 {
-		return nil, fmt.Errorf("exactly one Istio Ingress Gateway is required for the SNI config")
-	}
-
-	ingressDomains := toDomainNames(helper.GetIngressWildcardDomains(garden))
-
-	return sharedcomponent.NewNginxIngress(
-		r.RuntimeClientSet.Client(),
-		r.GardenNamespace,
-		r.GardenNamespace,
-		r.RuntimeVersion,
-		providerConfig,
-		getLoadBalancerServiceAnnotations(garden),
-		nil,
-		v1beta1constants.PriorityClassNameGardenSystem300,
-		true,
-		component.ClusterTypeSeed,
-		"",
-		v1beta1constants.SeedNginxIngressClass,
-		ingressDomains,
-		ingressGatewayValues[0].Labels,
-		ingressGatewayValues[0].Namespace,
-		false,
-		true,
-	)
-}
-
 func (r *Reconciler) newIstioBasicAuthServer(secretsManager secretsmanager.Interface, ingressGatewayValues []istio.IngressGatewayValues) (component.DeployWaiter, error) {
 	return sharedcomponent.NewIstioBasicAuthServer(
 		r.RuntimeClientSet.Client(),
@@ -1155,32 +1116,6 @@ func (r *Reconciler) newPlutono(
 		ingressGatewayValues[0].Labels,
 		ingressGatewayValues[0].Namespace,
 	)
-}
-
-func getNginxIngressConfig(garden *operatorv1alpha1.Garden) (map[string]string, error) {
-	var (
-		defaultConfig = map[string]any{
-			"enable-vts-status":            "false",
-			"server-name-hash-bucket-size": "256",
-			"use-proxy-protocol":           "false",
-			"worker-processes":             "2",
-			"allow-snippet-annotations":    "false",
-			// This is needed to override the default which is "High" starting from nginx-ingress-controller v1.12.0
-			// and we use the nginx.ingress.kubernetes.io/server-snippet annotation in our plutono and alertmanager ingresses.
-			// This is acceptable for the seed as we control the ingress resources solely and no malicious configuration can be injected by users.
-			// See https://github.com/gardener/gardener/pull/11087 for more details.
-			"annotations-risk-level": "Critical",
-		}
-		providerConfig = map[string]any{}
-	)
-
-	if garden.Spec.RuntimeCluster.Ingress.Controller.ProviderConfig != nil {
-		if err := json.Unmarshal(garden.Spec.RuntimeCluster.Ingress.Controller.ProviderConfig.Raw, &providerConfig); err != nil {
-			return nil, err
-		}
-	}
-
-	return utils.InterfaceMapToStringMap(utils.MergeMaps(defaultConfig, providerConfig)), nil
 }
 
 // getLoadBalancerServiceExternalTrafficPolicy returns the external traffic policy for the garden's load balancer services.

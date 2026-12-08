@@ -37,7 +37,7 @@ type IngressValues struct {
 	// ServiceNamespace is the namespace of the service the ingress is using.
 	ServiceNamespace string
 	// TLSSecretName is the name of the TLS secret.
-	// If no secret is provided TLS is not terminated by nginx.
+	// If no secret is provided TLS is not terminated by the ingress controller.
 	TLSSecretName *string
 }
 

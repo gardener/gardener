@@ -19,7 +19,7 @@ The following enlists the differences in the way the shoot clusters are set up b
 
 * `testing` shoot clusters **do not** get a monitoring or a logging stack as part of their control planes.
 * for `production` and `infrastructure` shoot clusters auto-scaling scale down of the main ETCD is disabled.
-* shoot addons like `nginxIngress` and `kubernetesDashboard` can only be enabled for `evaluation` shoot clusters.
+* shoot addons like `kubernetesDashboard` can only be enabled for `evaluation` shoot clusters.
 
 > [!NOTE]
 > Shoot addons are deprecated and will be forbidden starting with Kubernetes version 1.35.

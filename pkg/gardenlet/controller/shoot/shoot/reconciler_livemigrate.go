@@ -671,7 +671,6 @@ const taskGroupDestinationCompletion flow.TaskID = "TaskGroupDestinationCompleti
 func destinationCompletionTaskGroup(b *botanistpkg.Botanist) flow.TaskGroup {
 	var (
 		kubeProxyEnabled = v1beta1helper.KubeProxyEnabled(b.Shoot.GetInfo().Spec.Kubernetes.KubeProxy)
-		nginxDisabled    = b.Shoot.IsWorkerless || !v1beta1helper.NginxIngressEnabled(b.Shoot.GetInfo().Spec.Addons)
 		g                = flow.NewTaskGroup(taskGroupDestinationCompletion)
 	)
 
@@ -843,19 +842,6 @@ func destinationCompletionTaskGroup(b *botanistpkg.Botanist) flow.TaskGroup {
 	})
 	reconcileObservabilityComponents := b.ReconcileObservabilityTaskGroup()
 	g = g.AddAll(reconcileObservabilityComponents.TasksWithDependencies(deployLogging)...)
-
-	waitNginx := g.Add(flow.Task{
-		Name:         "Waiting until nginx ingress LoadBalancer is ready",
-		Fn:           b.WaitUntilNginxIngressServiceIsReady,
-		SkipIf:       nginxDisabled,
-		Dependencies: flow.NewTaskIDs(reconcileObservabilityComponents),
-	})
-	_ = g.Add(flow.Task{
-		Name:         "Deploying nginx ingress DNS record",
-		Fn:           b.DeployOrDestroyIngressDNSRecord,
-		SkipIf:       nginxDisabled,
-		Dependencies: flow.NewTaskIDs(waitNginx),
-	})
 
 	return g
 }

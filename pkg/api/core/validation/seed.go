@@ -24,9 +24,6 @@ import (
 )
 
 var (
-	availableIngressKinds = sets.New(
-		v1beta1constants.IngressKindNginx,
-	)
 	availableExternalTrafficPolicies = sets.New(
 		string(corev1.ServiceExternalTrafficPolicyCluster),
 		string(corev1.ServiceExternalTrafficPolicyLocal),
@@ -221,13 +218,6 @@ func ValidateSeedSpec(seedSpec *core.SeedSpec, fldPath *field.Path, inTemplate b
 			allErrs = append(allErrs, field.Required(fldPath.Child("ingress", "domain"), "cannot be empty"))
 		} else {
 			allErrs = append(allErrs, ValidateDNS1123Subdomain(seedSpec.Ingress.Domain, fldPath.Child("ingress", "domain"))...)
-		}
-		if !availableIngressKinds.Has(seedSpec.Ingress.Controller.Kind) {
-			allErrs = append(allErrs, field.NotSupported(
-				fldPath.Child("ingress", "controller", "kind"),
-				seedSpec.Ingress.Controller.Kind,
-				availableIngressKinds.UnsortedList()),
-			)
 		}
 		if seedSpec.DNS.Provider == nil {
 			allErrs = append(allErrs, field.Required(fldPath.Child("dns", "provider"),

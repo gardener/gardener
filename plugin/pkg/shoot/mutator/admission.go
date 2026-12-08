@@ -294,7 +294,6 @@ func addDNSRecordDeploymentTasks(shoot *core.Shoot) {
 	addDeploymentTasks(shoot,
 		v1beta1constants.ShootTaskDeployDNSRecordInternal,
 		v1beta1constants.ShootTaskDeployDNSRecordExternal,
-		v1beta1constants.ShootTaskDeployDNSRecordIngress,
 	)
 }
 

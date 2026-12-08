@@ -168,7 +168,6 @@ build:
             - pkg/component/networking/coredns/constants
             - pkg/component/networking/istio
             - pkg/component/networking/istiobasicauthserver
-            - pkg/component/networking/nginxingress
             - pkg/component/networking/nodelocaldns
             - pkg/component/networking/nodelocaldns/constants
             - pkg/component/networking/vpn/envoy
@@ -775,7 +774,6 @@ build:
             - pkg/component/networking/coredns/constants
             - pkg/component/networking/istio
             - pkg/component/networking/istiobasicauthserver
-            - pkg/component/networking/nginxingress
             - pkg/component/networking/nodelocaldns
             - pkg/component/networking/nodelocaldns/constants
             - pkg/component/networking/vpn/envoy

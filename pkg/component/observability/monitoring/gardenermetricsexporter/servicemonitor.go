@@ -36,7 +36,6 @@ func (g *gardenerMetricsExporter) serviceMonitor() *monitoringv1.ServiceMonitor 
 					"garden_shoots_hibernation_schedule_total",
 					"garden_shoot_hibernated",
 					"garden_shoots_custom_addon_kubedashboard_total",
-					"garden_shoots_custom_addon_nginxingress_total",
 					"garden_shoots_custom_apiserver_auditpolicy_total",
 					"garden_shoots_custom_apiserver_basicauth_total",
 					"garden_shoots_custom_apiserver_featuregates_total",
