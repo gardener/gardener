@@ -150,6 +150,15 @@ config.yaml: |
       concurrentSyncs: {{ .Values.config.controllers.tokenRequestor.concurrentSyncs }}
       {{- end }}
     {{- end }}
+    {{- if .Values.config.controllers.serviceAccountExternalIdentity }}
+    serviceAccountExternalIdentity:
+      {{- if .Values.config.controllers.serviceAccountExternalIdentity.concurrentSyncs }}
+      concurrentSyncs: {{ .Values.config.controllers.serviceAccountExternalIdentity.concurrentSyncs }}
+      {{- end }}
+      {{- if .Values.config.controllers.serviceAccountExternalIdentity.tokenExpirationDuration }}
+      tokenExpirationDuration: {{ .Values.config.controllers.serviceAccountExternalIdentity.tokenExpirationDuration }}
+      {{- end }}
+    {{- end }}
   {{- if .Values.nodeToleration }}
   nodeToleration:
 {{ toYaml .Values.nodeToleration | indent 4 }}
