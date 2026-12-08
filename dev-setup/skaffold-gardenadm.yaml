@@ -1246,6 +1246,7 @@ build:
             - pkg/apis/security
             - pkg/apis/security/install
             - pkg/apis/security/v1alpha1
+            - pkg/apis/security/v1alpha1/constants
             - pkg/apis/seedmanagement
             - pkg/apis/seedmanagement/encoding
             - pkg/apis/seedmanagement/install
@@ -1255,6 +1256,7 @@ build:
             - pkg/chartrenderer
             - pkg/client/kubernetes
             - pkg/client/kubernetes/cache
+            - pkg/controllerutils
             - pkg/logger
             - pkg/provider-local/apis/local/v1alpha1
             - pkg/provider-local/local
@@ -1272,6 +1274,7 @@ build:
             - pkg/utils/signals
             - pkg/utils/validation/kubernetesversion
             - pkg/utils/version
+            - pkg/utils/workloadidentity
             - VERSION
         ldflags:
           - '{{.LD_FLAGS}}'
