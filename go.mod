@@ -26,7 +26,7 @@ require (
 	github.com/bramvdbogaerde/go-scp v1.6.1
 	github.com/containerd/containerd/v2 v2.4.3
 	github.com/containerd/errdefs v1.0.0
-	github.com/coreos/go-systemd/v22 v22.7.0
+	github.com/coreos/go-systemd/v22 v22.8.0
 	github.com/distribution/distribution/v3 v3.1.3
 	github.com/distribution/reference v0.6.0
 	github.com/docker/cli v29.10.1+incompatible
