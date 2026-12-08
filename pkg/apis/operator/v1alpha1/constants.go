@@ -34,6 +34,12 @@ const (
 	// LabelKeyServiceAccountExternalIdentityProvider is a key for a label on Secrets containing tokens for
 	// ServiceAccountExternalIdentities. Its value is the type of the target system the tokens are presented to.
 	LabelKeyServiceAccountExternalIdentityProvider = "serviceaccountexternalidentity.operator.gardener.cloud/provider"
+	// AnnotationServiceAccountExternalIdentityName is a key for an annotation on Secrets containing tokens for
+	// ServiceAccountExternalIdentities. Its value is the name of the ServiceAccountExternalIdentity.
+	AnnotationServiceAccountExternalIdentityName = "serviceaccountexternalidentity.operator.gardener.cloud/name"
+	// AnnotationServiceAccountExternalIdentityNamespace is a key for an annotation on Secrets containing tokens for
+	// ServiceAccountExternalIdentities. Its value is the namespace of the ServiceAccountExternalIdentity.
+	AnnotationServiceAccountExternalIdentityNamespace = "serviceaccountexternalidentity.operator.gardener.cloud/namespace"
 	// AnnotationServiceAccountExternalIdentityTokenRenewTimestamp is a key for an annotation on Secrets containing
 	// tokens for ServiceAccountExternalIdentities. Its value is the time at which the token shall be renewed.
 	AnnotationServiceAccountExternalIdentityTokenRenewTimestamp = "serviceaccountexternalidentity.operator.gardener.cloud/token-renew-timestamp"
