@@ -20,6 +20,7 @@ import (
 	"github.com/gardener/gardener/pkg/api/core/validation"
 	"github.com/gardener/gardener/pkg/apis/core"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
+	"github.com/gardener/gardener/pkg/utils"
 	versionutils "github.com/gardener/gardener/pkg/utils/version"
 )
 
@@ -34,6 +35,13 @@ func GetWarnings(_ context.Context, shoot, oldShoot *core.Shoot, credentialsRota
 	if oldShoot != nil {
 		warnings = append(warnings, getWarningsForDueCredentialsRotations(shoot, credentialsRotationInterval)...)
 		warnings = append(warnings, getWarningsForIncompleteCredentialsRotation(shoot, credentialsRotationInterval)...)
+	}
+
+	for _, annotation := range []string{v1beta1constants.GardenerOperation, v1beta1constants.GardenerMaintenanceOperation} {
+		if slices.Contains(utils.SplitAndTrimString(shoot.Annotations[annotation], v1beta1constants.GardenerOperationsSeparator), v1beta1constants.ShootOperationRotateSSHKeypair) {
+			warnings = append(warnings, "Operation rotate-ssh-keypair is deprecated. Use rotate-ssh-keypair-start to start SSH keypair rotation and rotate-ssh-keypair-complete to complete it. The legacy operation starts rotation when the SSH rotation phase is unset or Completed, and completes it when the phase is Prepared.")
+			break
+		}
 	}
 
 	// TODO(AleksandarSavchev): Remove this after support for Kubernetes v1.33 is dropped.

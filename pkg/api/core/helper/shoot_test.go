@@ -224,6 +224,18 @@ var _ = Describe("Helper", func() {
 		Entry("phase set", &core.ShootCredentials{Rotation: &core.ShootCredentialsRotation{CertificateAuthorities: &core.CARotation{Phase: core.RotationCompleting}}}, core.RotationCompleting),
 	)
 
+	DescribeTable("#GetShootSSHKeypairRotationPhase",
+		func(credentials *core.ShootCredentials, expectedPhase core.CredentialsRotationPhase) {
+			Expect(GetShootSSHKeypairRotationPhase(credentials)).To(Equal(expectedPhase))
+		},
+		Entry("credentials nil", nil, core.CredentialsRotationPhase("")),
+		Entry("rotation nil", &core.ShootCredentials{}, core.CredentialsRotationPhase("")),
+		Entry("sshKeypair nil", &core.ShootCredentials{Rotation: &core.ShootCredentialsRotation{}}, core.CredentialsRotationPhase("")),
+		Entry("phase nil", &core.ShootCredentials{Rotation: &core.ShootCredentialsRotation{SSHKeypair: &core.ShootSSHKeypairRotation{}}}, core.CredentialsRotationPhase("")),
+		Entry("phase empty", &core.ShootCredentials{Rotation: &core.ShootCredentialsRotation{SSHKeypair: &core.ShootSSHKeypairRotation{Phase: new(core.CredentialsRotationPhase(""))}}}, core.CredentialsRotationPhase("")),
+		Entry("phase set", &core.ShootCredentials{Rotation: &core.ShootCredentialsRotation{SSHKeypair: &core.ShootSSHKeypairRotation{Phase: new(core.RotationPrepared)}}}, core.RotationPrepared),
+	)
+
 	DescribeTable("#GetShootServiceAccountKeyRotationPhase",
 		func(credentials *core.ShootCredentials, expectedPhase core.CredentialsRotationPhase) {
 			Expect(GetShootServiceAccountKeyRotationPhase(credentials)).To(Equal(expectedPhase))
