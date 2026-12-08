@@ -202,6 +202,7 @@ build:
             - pkg/operator/webhook/validation/extension
             - pkg/operator/webhook/validation/garden
             - pkg/operator/webhook/validation/namespace
+            - pkg/operator/webhook/validation/serviceaccountexternalidentity
             - pkg/resourcemanager/controller/garbagecollector/references
             - pkg/resourcemanager/webhook/crddeletionprotection
             - pkg/resourcemanager/webhook/extensionvalidation
