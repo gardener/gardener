@@ -108,7 +108,7 @@ func NewGardenadmBotanistFromManifests(
 	}
 
 	if !runsControlPlane {
-		if BastionSupported(resources.Shoot.Spec.Provider.Type, resources.ControllerRegistrations) {
+		if !BastionSupported(resources.Shoot.Spec.Provider.Type, resources.ControllerRegistrations) {
 			return nil, fmt.Errorf("bastion resource not supported by any controller registration")
 		}
 	}
