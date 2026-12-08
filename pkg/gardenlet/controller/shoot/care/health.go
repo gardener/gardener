@@ -551,7 +551,7 @@ func (h *Health) checkObservabilityComponents(
 		if exitCondition, err := h.healthChecker.CheckLoggingControlPlane(
 			ctx,
 			h.shoot.ControlPlaneNamespace,
-			gardenlethelper.IsLoggingEnabled(h.gardenletConfiguration),
+			gardenlethelper.IsEventLoggingEnabled(h.gardenletConfiguration),
 			condition,
 		); err != nil || exitCondition != nil {
 			return exitCondition, err
