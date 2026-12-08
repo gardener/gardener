@@ -277,18 +277,19 @@ metadata:
 	})
 
 	DescribeTable("#BastionSupported",
-		func(registrations []*gardencorev1beta1.ControllerRegistration, result bool) {
-			Expect(BastionSupported(registrations)).To(Equal(result))
+		func(providerType string, registrations []*gardencorev1beta1.ControllerRegistration, result bool) {
+			Expect(BastionSupported(providerType, registrations)).To(Equal(result))
 		},
 
-		Entry("should return false for empty slice", []*gardencorev1beta1.ControllerRegistration{}, false),
-		Entry("should return false if slice contains nil entry", []*gardencorev1beta1.ControllerRegistration{nil}, false),
-		Entry("should return false if no entry supports bastion", []*gardencorev1beta1.ControllerRegistration{
+		Entry("should return false for empty slice", "", []*gardencorev1beta1.ControllerRegistration{}, false),
+		Entry("should return false if slice contains nil entry", "", []*gardencorev1beta1.ControllerRegistration{nil}, false),
+		Entry("should return false if no entry supports bastion", "provider", []*gardencorev1beta1.ControllerRegistration{
 			{
 				Spec: gardencorev1beta1.ControllerRegistrationSpec{
 					Resources: []gardencorev1beta1.ControllerResource{
 						{
 							Kind: "Worker",
+							Type: "provider",
 						},
 					},
 				},
@@ -298,20 +299,23 @@ metadata:
 					Resources: []gardencorev1beta1.ControllerResource{
 						{
 							Kind: "DNSRecord",
+							Type: "provider",
 						},
 						{
 							Kind: "Infrastructure",
+							Type: "provider",
 						},
 					},
 				},
 			},
 		}, false),
-		Entry("should return true if an entry supports bastion", []*gardencorev1beta1.ControllerRegistration{
+		Entry("should return false if an entry supports bastion, but the provider type is incorrect", "provider", []*gardencorev1beta1.ControllerRegistration{
 			{
 				Spec: gardencorev1beta1.ControllerRegistrationSpec{
 					Resources: []gardencorev1beta1.ControllerResource{
 						{
 							Kind: "Worker",
+							Type: "provider",
 						},
 					},
 				},
@@ -321,9 +325,37 @@ metadata:
 					Resources: []gardencorev1beta1.ControllerResource{
 						{
 							Kind: "DNSRecord",
+							Type: "provider",
 						},
 						{
 							Kind: "Bastion",
+							Type: "other-provider",
+						},
+					},
+				},
+			},
+		}, false),
+		Entry("should return true if an entry supports bastion", "provider", []*gardencorev1beta1.ControllerRegistration{
+			{
+				Spec: gardencorev1beta1.ControllerRegistrationSpec{
+					Resources: []gardencorev1beta1.ControllerResource{
+						{
+							Kind: "Worker",
+							Type: "provider",
+						},
+					},
+				},
+			},
+			{
+				Spec: gardencorev1beta1.ControllerRegistrationSpec{
+					Resources: []gardencorev1beta1.ControllerResource{
+						{
+							Kind: "DNSRecord",
+							Type: "provider",
+						},
+						{
+							Kind: "Bastion",
+							Type: "provider",
 						},
 					},
 				},
