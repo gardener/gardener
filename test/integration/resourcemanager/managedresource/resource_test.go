@@ -545,6 +545,29 @@ var _ = Describe("ManagedResource controller tests", func() {
 					return configMap.UID
 				}).ShouldNot(Equal(originalUID), "ConfigMap should get deleted and recreated")
 			})
+
+			It("should recreate the resource and recover to ApplySucceeded after deletion on invalid update", func() {
+				configMap.Data = map[string]string{"invalid": "update"}
+
+				patch := client.MergeFrom(secretForManagedResource.DeepCopy())
+				secretForManagedResource.Data = secretDataForObject(configMap, dataKey)
+				Expect(testClient.Patch(ctx, secretForManagedResource, patch)).To(Succeed())
+
+				By("Ensure the ConfigMap gets deleted and recreated via the requeue after deletion")
+				Eventually(func(g Gomega) types.UID {
+					// also accept transient NotFoundError because the controller needs to delete the ConfigMap first before recreating it
+					g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(configMap), configMap)).To(Or(Succeed(), BeNotFoundError()))
+					return configMap.UID
+				}).ShouldNot(Equal(originalUID), "ConfigMap should get deleted and recreated")
+
+				By("Ensure the ResourcesApplied condition recovers to ApplySucceeded after the requeue-driven recreation")
+				Eventually(func(g Gomega) []gardencorev1beta1.Condition {
+					g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(managedResource), managedResource)).To(Succeed())
+					return managedResource.Status.Conditions
+				}).Should(
+					ContainCondition(OfType(resourcesv1alpha1.ResourcesApplied), WithStatus(gardencorev1beta1.ConditionTrue), WithReason(resourcesv1alpha1.ConditionApplySucceeded)),
+				)
+			})
 		})
 
 		Describe("Keep Object", func() {
