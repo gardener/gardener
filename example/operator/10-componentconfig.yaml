@@ -83,6 +83,9 @@ controllers:
     concurrentSyncs: 5
   tokenRequestor:
     concurrentSyncs: 5
+  serviceAccountExternalIdentity:
+    concurrentSyncs: 5
+    tokenExpirationDuration: 6h
 nodeToleration:
   defaultNotReadyTolerationSeconds: 60
   defaultUnreachableTolerationSeconds: 60

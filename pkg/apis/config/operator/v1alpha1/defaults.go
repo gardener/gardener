@@ -149,3 +149,15 @@ func SetDefaults_TokenRequestorControllerConfiguration(obj *TokenRequestorContro
 		obj.ConcurrentSyncs = new(int32(5))
 	}
 }
+
+// SetDefaults_ServiceAccountExternalIdentityControllerConfiguration sets defaults for the
+// ServiceAccountExternalIdentityControllerConfiguration object.
+func SetDefaults_ServiceAccountExternalIdentityControllerConfiguration(obj *ServiceAccountExternalIdentityControllerConfiguration) {
+	if obj.ConcurrentSyncs == nil {
+		obj.ConcurrentSyncs = new(int32(5))
+	}
+
+	if obj.TokenExpirationDuration == nil {
+		obj.TokenExpirationDuration = &metav1.Duration{Duration: 6 * time.Hour}
+	}
+}

@@ -48,6 +48,7 @@ func validateControllerConfiguration(conf operatorconfigv1alpha1.ControllerConfi
 	allErrs = append(allErrs, validateGardenCareControllerConfiguration(conf.GardenCare, fldPath.Child("gardenCare"))...)
 	allErrs = append(allErrs, validateGardenletDeployerControllerConfig(conf.GardenletDeployer, fldPath.Child("gardenletDeployer"))...)
 	allErrs = append(allErrs, validateNetworkPolicyControllerConfiguration(conf.NetworkPolicy, fldPath.Child("networkPolicy"))...)
+	allErrs = append(allErrs, validateServiceAccountExternalIdentityControllerConfiguration(conf.ServiceAccountExternalIdentity, fldPath.Child("serviceAccountExternalIdentity"))...)
 
 	return allErrs
 }
@@ -85,6 +86,20 @@ func validateNetworkPolicyControllerConfiguration(conf operatorconfigv1alpha1.Ne
 	for i, l := range conf.AdditionalNamespaceSelectors {
 		labelSelector := l
 		allErrs = append(allErrs, metav1validation.ValidateLabelSelector(&labelSelector, metav1validation.LabelSelectorValidationOptions{}, fldPath.Child("additionalNamespaceSelectors").Index(i))...)
+	}
+
+	return allErrs
+}
+
+func validateServiceAccountExternalIdentityControllerConfiguration(conf operatorconfigv1alpha1.ServiceAccountExternalIdentityControllerConfiguration, fldPath *field.Path) field.ErrorList {
+	allErrs := field.ErrorList{}
+
+	allErrs = append(allErrs, validateConcurrentSyncs(conf.ConcurrentSyncs, fldPath)...)
+
+	// The `TokenRequest` API rejects expiration durations shorter than 10 minutes. The upper bound is the default maximum
+	// expiration duration of tokens for `WorkloadIdentity`s issued by gardener-apiserver.
+	if conf.TokenExpirationDuration == nil || conf.TokenExpirationDuration.Duration < 10*time.Minute || conf.TokenExpirationDuration.Duration > 48*time.Hour {
+		allErrs = append(allErrs, field.Invalid(fldPath.Child("tokenExpirationDuration"), conf.TokenExpirationDuration, "must be between 10m and 48h"))
 	}
 
 	return allErrs
