@@ -121,6 +121,7 @@ When a `ServiceAccountExternalIdentity` is referenced, `gardener-operator` only 
 Workload identity for `Shoot`s and `Seed`s is provided by the `gardener-apiserver` (see [GEP-26](https://github.com/gardener/enhancements/tree/main/geps/0026-workload-identity)).
 Components of the `Garden` (e.g., the backup of the virtual cluster's ETCD) cannot use it since the `gardener-apiserver` itself depends on them.
 Instead, the runtime cluster acts as trusted issuer: its `kube-apiserver` issues `ServiceAccount` tokens which are presented to the infrastructure provider.
+Please find an exemplary `ServiceAccountExternalIdentity` resource [here](../../example/operator/18-serviceaccountexternalidentity.yaml).
 
 ```yaml
 apiVersion: operator.gardener.cloud/v1alpha1
