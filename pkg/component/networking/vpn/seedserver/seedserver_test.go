@@ -502,7 +502,6 @@ var _ = Describe("VpnSeedServer", func() {
 					"networking.resources.gardener.cloud/namespace-selectors":                   `[{"matchLabels":{"gardener.cloud/role":"istio-ingress"}},{"matchExpressions":[{"key":"handler.exposureclass.gardener.cloud/name","operator":"Exists"}]},{"matchLabels":{"kubernetes.io/metadata.name":"garden"}}]`,
 					"networking.resources.gardener.cloud/pod-label-selector-namespace-alias":    "all-shoots",
 					"networking.resources.gardener.cloud/from-all-scrape-targets-allowed-ports": `[{"protocol":"TCP","port":15000}]`,
-					"networking.resources.gardener.cloud/from-gardenlet-allowed-ports":          `[{"protocol":"TCP","port":15000}]`,
 				},
 				ResourceVersion: "1",
 			},

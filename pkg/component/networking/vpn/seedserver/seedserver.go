@@ -659,8 +659,6 @@ func (v *vpnSeedServer) deployService(ctx context.Context, idx *int) error {
 			metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{{Key: v1beta1constants.LabelExposureClassHandlerName, Operator: metav1.LabelSelectorOpExists}}},
 			metav1.LabelSelector{MatchLabels: map[string]string{corev1.LabelMetadataName: v1beta1constants.GardenNamespace}}))
 		utilruntime.Must(gardenerutils.InjectNetworkPolicyAnnotationsForScrapeTargets(service, networkingv1.NetworkPolicyPort{Port: new(intstr.FromInt32(MetricsPort)), Protocol: new(corev1.ProtocolTCP)}))
-		// gardenlet scrapes the exporter directly to verify that the expected VPN clients are connected.
-		utilruntime.Must(gardenerutils.InjectNetworkPolicyAnnotationsForGardenlet(service, networkingv1.NetworkPolicyPort{Port: new(intstr.FromInt32(MetricsPort)), Protocol: new(corev1.ProtocolTCP)}))
 
 		service.Spec.Type = corev1.ServiceTypeClusterIP
 		service.Spec.Ports = []corev1.ServicePort{

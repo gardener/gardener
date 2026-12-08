@@ -642,9 +642,6 @@ const (
 	// garden or shoot components which serve a webhook endpoint that must be reachable by the kube-apiserver.
 	// See https://github.com/gardener/gardener/blob/master/docs/concepts/resource-manager.md#overwriting-the-pod-selector-label.
 	LabelNetworkPolicyWebhookTargets = "all-webhook-targets"
-	// LabelNetworkPolicyGardenlet is a constant for a pod selector label which can be used on Services for seed
-	// components (e.g. the vpn-seed-server exporter) whose ports must be reachable directly by gardenlet.
-	LabelNetworkPolicyGardenlet = "gardenlet"
 	// LabelNetworkPolicyShootNamespaceAlias is a constant for the alias for shoot namespaces used in NetworkPolicy
 	// labels.
 	LabelNetworkPolicyShootNamespaceAlias = "all-shoots"
