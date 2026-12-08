@@ -51,6 +51,8 @@ const (
 	// CustomVerbShootMarkSelfHosted is a constant for the custom verb that allows setting the
 	// `.spec.provider.workers[].controlPlane` field in the `Shoot` spec which marks it as 'self-hosted shoot cluster'.
 	CustomVerbShootMarkSelfHosted = "mark-self-hosted"
+	// CustomVerbShootForceRestore allows requesting same-Seed control plane recovery.
+	CustomVerbShootForceRestore = "force-restore"
 )
 
 // Register registers a plugin.
@@ -246,31 +248,16 @@ func (c *CustomVerbAuthorizer) admitShoots(ctx context.Context, a admission.Attr
 		}
 	}
 
-	// Require binding permission to initiate restore, but let gardenlet resume an accepted restore
-	// without binding privileges. Retaining the annotation before Restore starts still requires permission.
-	restoreInProgress := oldObj.Annotations[v1beta1constants.GardenerOperation] == v1beta1constants.GardenerOperationForceRestore &&
+	// Protect restore requests independently of Seed assignment. Gardenlet must still be able to
+	// resume accepted restores and finish deletion without this permission.
+	retainsRestoreRequest := oldObj.Annotations[v1beta1constants.GardenerOperation] == v1beta1constants.GardenerOperationForceRestore &&
 		obj.Annotations[v1beta1constants.GardenerOperation] == v1beta1constants.GardenerOperationForceRestore &&
-		apiequality.Semantic.DeepEqual(oldObj.Spec, obj.Spec) &&
-		oldObj.Status.LastOperation != nil && oldObj.Status.LastOperation.Type == core.LastOperationTypeRestore &&
-		oldObj.Status.LastOperation.State != core.LastOperationStateSucceeded
-	if a.GetSubresource() == "" && !restoreInProgress && sets.New(v1beta1helper.GetShootGardenerOperations(obj.Annotations)...).Has(v1beta1constants.GardenerOperationForceRestore) {
-		decision, _, err := c.authorizer.Authorize(ctx, authorizer.AttributesRecord{
-			User:            a.GetUserInfo(),
-			APIGroup:        core.GroupName,
-			APIVersion:      a.GetResource().Version,
-			Resource:        "shoots",
-			Subresource:     "binding",
-			Namespace:       a.GetNamespace(),
-			Name:            a.GetName(),
-			Verb:            "update",
-			ResourceRequest: true,
-		})
-		if err != nil {
-			return err
-		}
-		if decision != authorizer.DecisionAllow {
-			return admission.NewForbidden(a, fmt.Errorf("user %q is not allowed to request force-restore: update permission on shoots/binding is required", a.GetUserInfo().GetName()))
-		}
+		apiequality.Semantic.DeepEqual(oldObj.Spec, obj.Spec)
+	restoreInProgress := retainsRestoreRequest && oldObj.Status.LastOperation != nil &&
+		oldObj.Status.LastOperation.Type == core.LastOperationTypeRestore && oldObj.Status.LastOperation.State != core.LastOperationStateSucceeded
+	deletionCleanup := retainsRestoreRequest && obj.DeletionTimestamp != nil
+	if a.GetSubresource() != "status" && !restoreInProgress && !deletionCleanup && sets.New(v1beta1helper.GetShootGardenerOperations(obj.Annotations)...).Has(v1beta1constants.GardenerOperationForceRestore) {
+		return c.authorize(ctx, a, CustomVerbShootForceRestore, "request force-restore")
 	}
 
 	return nil

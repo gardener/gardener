@@ -30,8 +30,14 @@ func (r *Reconciler) AddToManager(mgr manager.Manager, gardenCluster, seedCluste
 	if r.GardenClient == nil {
 		r.GardenClient = gardenCluster.GetClient()
 	}
+	if r.GardenAPIReader == nil {
+		r.GardenAPIReader = gardenCluster.GetAPIReader()
+	}
 	if r.SeedClient == nil {
 		r.SeedClient = seedCluster.GetClient()
+	}
+	if r.SeedAPIReader == nil {
+		r.SeedAPIReader = seedCluster.GetAPIReader()
 	}
 	if r.Clock == nil {
 		r.Clock = clock.RealClock{}

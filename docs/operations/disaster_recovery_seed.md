@@ -9,9 +9,7 @@ categories:
 
 This document describes how to recover Shoot control planes after an etcd disaster on a Seed cluster, when the Seed itself is recovered in place (i.e., reusing the same backup bucket rather than migrating to a different Seed).
 
-This applies to unmanaged Seeds (i.e., Seeds that are not backed by a `ManagedSeed` resource).
-
-Ordinary Shoots are supported when their hosting Seed has pre-disaster ShootState backups. Gardener disables periodic ShootState backups on ManagedSeeds regardless of `concurrentSyncs`, to limit landscape-wide costs. Shoots hosted there, or without pre-disaster backups, are outside this procedure's scope.
+This procedure supports only Shoots for which a pre-disaster `ShootState` resource is available in the garden cluster. Gardener disables periodic `ShootState` backups on ManagedSeeds regardless of `concurrentSyncs`, to limit landscape-wide costs. For Shoots hosted there, verify that a suitable `ShootState` resource is available; enabling periodic backups in the gardenlet configuration alone does not provide one.
 
 ## Background
 
@@ -23,8 +21,8 @@ The standard Gardener [control plane migration](./control_plane_migration.md) fl
 - Each affected Shoot's `.spec.seedName` and `.status.seedName` refer to the recovered Seed. Do not change the Shoot's Seed assignment during this procedure.
 - The Seed cluster can be recovered in place (same backup bucket), and its gardenlet can be brought back up.
 - Each Shoot's etcd data was backed up by `etcd-backup-restore` to the backup bucket before the disaster, and the backup bucket is still intact and reachable.
-- A current `ShootState` exists in the garden cluster for each affected Shoot. Enable the gardenlet's periodic ShootState backups (`controllers.shootState.concurrentSyncs > 0`) before the disaster. The restore uses the saved credentials and extension state, including infrastructure and machines.
-- The operator requesting `force-restore` has permission to update both the Shoot and its `shoots/binding` subresource, as required for control plane migration.
+- A current pre-disaster `ShootState` exists in the garden cluster for each affected Shoot. On unmanaged Seeds, enable the gardenlet's periodic `ShootState` backups (`controllers.shootState.concurrentSyncs > 0`) before the disaster. The restore uses the saved credentials and extension state, including infrastructure and machines.
+- The operator requesting `force-restore` has permission to update the Shoot and the custom `force-restore` verb on `shoots`. This permission is independent of `shoots/binding`, since recovery does not change the Shoot's Seed assignment.
 - The affected Shoot's control plane namespace is absent from the recovered Seed. Gardenlet verifies this before starting a new restore; incomplete restores can resume after recreating it.
 
 > [!IMPORTANT]
@@ -46,6 +44,7 @@ kubectl annotate seed <seed-name> shoot.gardener.cloud/emergency-stop-reconcilia
 ```
 
 This blocks gardenlet from picking up any Shoot reconciliation until you lift the annotation, so it cannot start an ordinary reconcile against the freshly recovered (empty) etcd.
+It also pauses periodic `ShootState` backups, preserving the pre-disaster credentials and extension state while the Seed is empty.
 
 ### 2. Recover the Seed Cluster
 
@@ -106,7 +105,7 @@ Gardenlet will now start reconciling the annotated Shoots. For each one, it:
 
 1. Detects the `force-restore` annotation and maps it to a Restore operation.
 2. Skips the backup copy step (the backup bucket is unchanged).
-3. Restores credentials and extension state from the ShootState, including the BackupEntry extension that recreates the `etcd-backup` Secret.
+3. Restores credentials and extension state from the `ShootState`, including the BackupEntry extension that recreates the `etcd-backup` Secret.
 4. Deploys ETCD, recovering its data from the existing snapshots and delta snapshots.
 5. Removes the `force-restore` annotation once ETCD is ready.
 6. Continues restoring the remaining control plane and system components.
@@ -123,7 +122,7 @@ A Shoot in restore phase will have `status.lastOperation.type: Restore`.
 
 ## Notes
 
-- **Authorization during restore**: status updates, annotation removal, and retaining the annotation during an incomplete Restore need no additional binding permission.
+- **Authorization during restore**: status updates, annotation removal, retaining the annotation during an incomplete Restore, and deletion cleanup need no additional `force-restore` permission. New requests, including requests through `shoots/binding`, require the custom verb.
 - **Generation bump on annotation**: the Gardener API server bumps the Shoot generation when `force-restore` is set, including when the previous operation is `Failed`. This triggers reconciliation without a spec change. The Shoot must already have a `status.lastOperation`.
 - **Annotation removal**: gardenlet removes the `force-restore` annotation automatically once etcd is ready. No manual cleanup is needed.
 - **Self-hosted Shoots**: the Gardener API server rejects `force-restore` for self-hosted Shoots. These follow a different recovery path.
