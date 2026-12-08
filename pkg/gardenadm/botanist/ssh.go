@@ -166,6 +166,10 @@ func (b *GardenadmBotanist) CopyManifests(ctx context.Context, configDir fs.FS) 
 		return err
 	}
 
+	if err := b.copyShootUID(ctx); err != nil {
+		return err
+	}
+
 	return b.copyShootState(ctx)
 }
 
@@ -209,6 +213,15 @@ func copyImageVectorOverrides(ctx context.Context, conn *sshutils.Connection) er
 	}
 
 	return nil
+}
+
+func (b *GardenadmBotanist) copyShootUID(ctx context.Context) error {
+	var (
+		targetPath  = filepath.Join(string(filepath.Separator), GardenadmBaseDir, shootUIDFileName)
+		content     = []byte(b.Shoot.GetInfo().Status.UID)
+		permissions = "0600"
+	)
+	return b.sshConnection.Copy(ctx, targetPath, permissions, content)
 }
 
 func (b *GardenadmBotanist) copyShootState(ctx context.Context) error {
