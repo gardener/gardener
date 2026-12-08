@@ -597,6 +597,7 @@ Furthermore, it doesn't respect the `serviceaccount.resources.gardener.cloud/nam
 ### [`TokenRequestor` Controller For `WorkloadIdentity`s](../../pkg/gardenlet/controller/tokenrequestor/workloadidentity)
 
 The `TokenRequestorWorkloadIdentity` controller in the `gardenlet` reconciles `Secret`s labeled with `security.gardener.cloud/purpose=workload-identity-token-requestor`.
+`Secret`s additionally labeled with `operator.gardener.cloud/purpose=service-account-external-identity-token-requestor` are ignored since their tokens are maintained by `gardener-operator` (relevant when the garden runtime cluster is also a seed cluster).
 When it encounters such `Secret`, it associates the `Secret` with a specific `WorkloadIdentity` using the annotations `workloadidentity.security.gardener.cloud/name` and `workloadidentity.security.gardener.cloud/namespace`.
 Any workload creating such `Secret`s is responsible to label and annotate the `Secret`s accordingly.
 After the association is made, the `gardenlet` requests a token for the specific `WorkloadIdentity` from the Gardener API Server and writes it back in the `Secret`'s data against the `token` key.
