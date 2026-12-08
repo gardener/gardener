@@ -454,15 +454,13 @@ var _ = Describe("Add", func() {
 
 			oldSeed = &gardencorev1beta1.Seed{
 				ObjectMeta: metav1.ObjectMeta{
-					Name:      name + "0",
-					Namespace: namespace,
+					Name: name + "0",
 				},
 			}
 
 			newSeed = &gardencorev1beta1.Seed{
 				ObjectMeta: metav1.ObjectMeta{
-					Name:      name + "0",
-					Namespace: namespace,
+					Name: name + "0",
 				},
 			}
 		})
