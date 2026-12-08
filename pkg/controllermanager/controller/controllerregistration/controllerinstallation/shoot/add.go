@@ -20,10 +20,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	v1beta1helper "github.com/gardener/gardener/pkg/api/core/v1beta1/helper"
 	controllermanagerconfigv1alpha1 "github.com/gardener/gardener/pkg/apis/config/controllermanager/v1alpha1"
 	gardencorev1 "github.com/gardener/gardener/pkg/apis/core/v1"
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
+	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	"github.com/gardener/gardener/pkg/controllermanager/controller/controllerregistration/controllerinstallation"
 	"github.com/gardener/gardener/pkg/controllerutils"
 	"github.com/gardener/gardener/pkg/controllerutils/mapper"
@@ -101,15 +101,12 @@ func MapToAllSelfHostedShoots(log logr.Logger, r *controllerinstallation.Reconci
 	return func(ctx context.Context, _ client.Object) []reconcile.Request {
 		shootList := &metav1.PartialObjectMetadataList{}
 		shootList.SetGroupVersionKind(gardencorev1beta1.SchemeGroupVersion.WithKind("ShootList"))
-		if err := r.Client.List(ctx, shootList); err != nil {
+		if err := r.Client.List(ctx, shootList, client.MatchingLabels{v1beta1constants.ShootIsSelfHosted: "true"}); err != nil {
 			log.Error(err, "Failed to list shoots")
 			return nil
 		}
 
-		return mapper.ObjectListToRequests(shootList, func(obj client.Object) bool {
-			shoot, ok := obj.(*gardencorev1beta1.Shoot)
-			return ok && v1beta1helper.IsShootSelfHosted(shoot.Spec.Provider.Workers)
-		})
+		return mapper.ObjectListToRequests(shootList)
 	}
 }
 
