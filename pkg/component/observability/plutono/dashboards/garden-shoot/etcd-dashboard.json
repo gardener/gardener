@@ -34,7 +34,7 @@
     },
     {
       "datasource": null,
-      "description": "Whether a majority of the desired etcd members currently see a leader. Compares the number of members reporting a leader against the majority of the StatefulSet's desired replicas, so it works for single-member and HA clusters. A single member being down does not turn this red as long as quorum is intact. Select a single role for a meaningful result.",
+      "description": "Whether a majority of the desired etcd members currently see a leader. Compares the number of members reporting a leader against the majority of the StatefulSet's desired replicas, so it works for single-member and HA clusters. A single member being down does not turn this red as long as quorum is intact.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -546,7 +546,7 @@
       "targets": [
         {
           "exemplar": true,
-          "expr": "clamp_min(\n  max(\n    100 * (1 - sum by (pod) (container_memory_mapped_file{container=\"etcd\", pod=~\"(${role:pipe})-.*\"})\n    / sum by (pod) (etcd_mvcc_db_total_size_in_use_in_bytes{container=\"etcd\", pod=~\"(${role:pipe})-.*\"}))\n), 0)",
+          "expr": "clamp_min(\n  max(\n    100 * (1 - sum by (pod) (container_memory_mapped_file{container=\"etcd\", pod=~\"${role}-.*\"})\n    / sum by (pod) (etcd_mvcc_db_total_size_in_use_in_bytes{container=\"etcd\", pod=~\"${role}-.*\"}))\n), 0)",
           "interval": "",
           "legendFormat": "",
           "refId": "A"
@@ -1288,7 +1288,7 @@
       "targets": [
         {
           "exemplar": true,
-          "expr": "clamp_min(\n  100 * (1 - sum by (pod) (container_memory_mapped_file{container=\"etcd\", pod=~\"(${role:pipe})-.*\"})\n  / sum by (pod) (etcd_mvcc_db_total_size_in_use_in_bytes{container=\"etcd\", pod=~\"(${role:pipe})-.*\"})),\n0)",
+          "expr": "clamp_min(\n  100 * (1 - sum by (pod) (container_memory_mapped_file{container=\"etcd\", pod=~\"${role}-.*\"})\n  / sum by (pod) (etcd_mvcc_db_total_size_in_use_in_bytes{container=\"etcd\", pod=~\"${role}-.*\"})),\n0)",
           "interval": "",
           "legendFormat": "{{pod}}",
           "refId": "A"
@@ -1383,14 +1383,14 @@
       "targets": [
         {
           "exemplar": true,
-          "expr": "sum by (pod) (container_memory_mapped_file{container=\"etcd\", pod=~\"(${role:pipe})-.*\"})",
+          "expr": "sum by (pod) (container_memory_mapped_file{container=\"etcd\", pod=~\"${role}-.*\"})",
           "interval": "",
           "legendFormat": "{{pod}} Mapped File Memory",
           "refId": "A"
         },
         {
           "exemplar": true,
-          "expr": "sum by (pod) (etcd_mvcc_db_total_size_in_use_in_bytes{container=\"etcd\", pod=~\"(${role:pipe})-.*\"})",
+          "expr": "sum by (pod) (etcd_mvcc_db_total_size_in_use_in_bytes{container=\"etcd\", pod=~\"${role}-.*\"})",
           "interval": "",
           "legendFormat": "{{pod}} DB Size (in use)",
           "refId": "B"
@@ -1933,7 +1933,7 @@
       "targets": [
         {
           "exemplar": true,
-          "expr": "sum(rate(container_fs_reads_bytes_total{pod=~\"(${role:pipe})-.*\"}[$__rate_interval])) by(pod, container)",
+          "expr": "sum(rate(container_fs_reads_bytes_total{pod=~\"${role}-.*\"}[$__rate_interval])) by(pod, container)",
           "format": "time_series",
           "interval": "",
           "intervalFactor": 1,
@@ -2033,7 +2033,7 @@
       "targets": [
         {
           "exemplar": true,
-          "expr": "sum(rate(container_fs_writes_bytes_total{pod=~\"(${role:pipe})-.*\"}[$__rate_interval])) by(pod, container)",
+          "expr": "sum(rate(container_fs_writes_bytes_total{pod=~\"${role}-.*\"}[$__rate_interval])) by(pod, container)",
           "format": "time_series",
           "interval": "",
           "intervalFactor": 1,
@@ -2131,7 +2131,7 @@
       "targets": [
         {
           "exemplar": true,
-          "expr": "sum(rate(container_fs_reads_total{pod=~\"(${role:pipe})-.*\"}[$__rate_interval])) by(pod, container)",
+          "expr": "sum(rate(container_fs_reads_total{pod=~\"${role}-.*\"}[$__rate_interval])) by(pod, container)",
           "interval": "",
           "legendFormat": "{{pod}} / {{container}}",
           "refId": "A"
@@ -2226,7 +2226,7 @@
       "targets": [
         {
           "exemplar": true,
-          "expr": "sum(rate(container_fs_writes_total{pod=~\"(${role:pipe})-.*\"}[$__rate_interval])) by(pod, container)",
+          "expr": "sum(rate(container_fs_writes_total{pod=~\"${role}-.*\"}[$__rate_interval])) by(pod, container)",
           "interval": "",
           "legendFormat": "{{pod}} / {{container}}",
           "refId": "A"
@@ -2350,7 +2350,7 @@
         },
         {
           "exemplar": true,
-          "expr": "kube_pod_container_resource_requests{resource=\"memory\", pod=~\"(${role:pipe})-.*\", container=\"etcd\"}",
+          "expr": "kube_pod_container_resource_requests{resource=\"memory\", pod=~\"${role}-.*\", container=\"etcd\"}",
           "interval": "",
           "intervalFactor": 2,
           "legendFormat": "{{pod}} Requests",
@@ -2464,7 +2464,7 @@
         },
         {
           "exemplar": true,
-          "expr": "kube_pod_container_resource_requests{resource=\"cpu\", unit=\"core\", pod=~\"(${role:pipe})-.*\", container=\"etcd\"}",
+          "expr": "kube_pod_container_resource_requests{resource=\"cpu\", unit=\"core\", pod=~\"${role}-.*\", container=\"etcd\"}",
           "interval": "",
           "intervalFactor": 2,
           "legendFormat": "{{pod}} Requests",

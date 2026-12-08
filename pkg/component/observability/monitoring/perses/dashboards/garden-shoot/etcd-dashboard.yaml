@@ -26,7 +26,7 @@ spec:
       spec:
         display:
           name: Quorum
-          description: Whether a majority of the desired etcd members currently see a leader. Compares the number of members reporting a leader against the majority of the StatefulSet's desired replicas, so it works for single-member and HA clusters. A single member being down does not turn this red as long as quorum is intact. Select a single role for a meaningful result.
+          description: Whether a majority of the desired etcd members currently see a leader. Compares the number of members reporting a leader against the majority of the StatefulSet's desired replicas, so it works for single-member and HA clusters. A single member being down does not turn this red as long as quorum is intact.
         plugin:
           kind: StatChart
           spec:
@@ -288,8 +288,8 @@ spec:
                   query: |-
                     clamp_min(
                       max(
-                        100 * (1 - sum by (pod) (container_memory_mapped_file{container="etcd", pod=~"(${role:pipe})-.*"})
-                        / sum by (pod) (etcd_mvcc_db_total_size_in_use_in_bytes{container="etcd", pod=~"(${role:pipe})-.*"}))
+                        100 * (1 - sum by (pod) (container_memory_mapped_file{container="etcd", pod=~"${role}-.*"})
+                        / sum by (pod) (etcd_mvcc_db_total_size_in_use_in_bytes{container="etcd", pod=~"${role}-.*"}))
                     ), 0)
                   seriesNameFormat: ""
     "1_0":
@@ -563,8 +563,8 @@ spec:
                   minStep: ""
                   query: |-
                     clamp_min(
-                      100 * (1 - sum by (pod) (container_memory_mapped_file{container="etcd", pod=~"(${role:pipe})-.*"})
-                      / sum by (pod) (etcd_mvcc_db_total_size_in_use_in_bytes{container="etcd", pod=~"(${role:pipe})-.*"})),
+                      100 * (1 - sum by (pod) (container_memory_mapped_file{container="etcd", pod=~"${role}-.*"})
+                      / sum by (pod) (etcd_mvcc_db_total_size_in_use_in_bytes{container="etcd", pod=~"${role}-.*"})),
                     0)
                   seriesNameFormat: '{{pod}}'
     "2_2":
@@ -597,7 +597,7 @@ spec:
                   datasource:
                     kind: PrometheusDatasource
                   minStep: ""
-                  query: sum by (pod) (container_memory_mapped_file{container="etcd", pod=~"(${role:pipe})-.*"})
+                  query: sum by (pod) (container_memory_mapped_file{container="etcd", pod=~"${role}-.*"})
                   seriesNameFormat: '{{pod}} Mapped File Memory'
           - kind: TimeSeriesQuery
             spec:
@@ -607,7 +607,7 @@ spec:
                   datasource:
                     kind: PrometheusDatasource
                   minStep: ""
-                  query: sum by (pod) (etcd_mvcc_db_total_size_in_use_in_bytes{container="etcd", pod=~"(${role:pipe})-.*"})
+                  query: sum by (pod) (etcd_mvcc_db_total_size_in_use_in_bytes{container="etcd", pod=~"${role}-.*"})
                   seriesNameFormat: '{{pod}} DB Size (in use)'
     "3_0":
       kind: Panel
@@ -807,7 +807,7 @@ spec:
                   datasource:
                     kind: PrometheusDatasource
                   minStep: ""
-                  query: sum(rate(container_fs_reads_bytes_total{pod=~"(${role:pipe})-.*"}[$__rate_interval])) by(pod, container)
+                  query: sum(rate(container_fs_reads_bytes_total{pod=~"${role}-.*"}[$__rate_interval])) by(pod, container)
                   seriesNameFormat: '{{pod}} / {{container}}'
     "3_5":
       kind: Panel
@@ -839,7 +839,7 @@ spec:
                   datasource:
                     kind: PrometheusDatasource
                   minStep: ""
-                  query: sum(rate(container_fs_writes_bytes_total{pod=~"(${role:pipe})-.*"}[$__rate_interval])) by(pod, container)
+                  query: sum(rate(container_fs_writes_bytes_total{pod=~"${role}-.*"}[$__rate_interval])) by(pod, container)
                   seriesNameFormat: '{{pod}} / {{container}}'
     "3_6":
       kind: Panel
@@ -871,7 +871,7 @@ spec:
                   datasource:
                     kind: PrometheusDatasource
                   minStep: ""
-                  query: sum(rate(container_fs_reads_total{pod=~"(${role:pipe})-.*"}[$__rate_interval])) by(pod, container)
+                  query: sum(rate(container_fs_reads_total{pod=~"${role}-.*"}[$__rate_interval])) by(pod, container)
                   seriesNameFormat: '{{pod}} / {{container}}'
     "3_7":
       kind: Panel
@@ -903,7 +903,7 @@ spec:
                   datasource:
                     kind: PrometheusDatasource
                   minStep: ""
-                  query: sum(rate(container_fs_writes_total{pod=~"(${role:pipe})-.*"}[$__rate_interval])) by(pod, container)
+                  query: sum(rate(container_fs_writes_total{pod=~"${role}-.*"}[$__rate_interval])) by(pod, container)
                   seriesNameFormat: '{{pod}} / {{container}}'
     "4_0":
       kind: Panel
@@ -945,7 +945,7 @@ spec:
                   datasource:
                     kind: PrometheusDatasource
                   minStep: ""
-                  query: kube_pod_container_resource_requests{resource="memory", pod=~"(${role:pipe})-.*", container="etcd"}
+                  query: kube_pod_container_resource_requests{resource="memory", pod=~"${role}-.*", container="etcd"}
                   seriesNameFormat: '{{pod}} Requests'
     "4_1":
       kind: Panel
@@ -984,7 +984,7 @@ spec:
                   datasource:
                     kind: PrometheusDatasource
                   minStep: ""
-                  query: kube_pod_container_resource_requests{resource="cpu", unit="core", pod=~"(${role:pipe})-.*", container="etcd"}
+                  query: kube_pod_container_resource_requests{resource="cpu", unit="core", pod=~"${role}-.*", container="etcd"}
                   seriesNameFormat: '{{pod}} Requests'
   layouts:
     - kind: Grid
