@@ -668,7 +668,7 @@ var _ = Describe("CloudProfile Validation Tests ", func() {
 						}))))
 					})
 
-					It("allow multiple supported version per minor version if their lifecycle start times do not overlap", func() {
+					It("should allow multiple supported versions per minor version with adjacent lifecycle periods", func() {
 						time1 := metav1.Now()
 						time3 := metav1.Time{Time: metav1.Now().Add(2 * time.Hour)}
 						cloudProfile.Spec.Kubernetes.Versions = []core.ExpirableVersion{
