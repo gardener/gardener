@@ -56,6 +56,7 @@ type webhookTestCase struct {
 	namespaceSelector *metav1.LabelSelector
 	objectSelector    *metav1.LabelSelector
 	timeoutSeconds    *int32
+	matchConditions   []admissionregistrationv1.MatchCondition
 }
 
 func (w *webhookTestCase) build() (
@@ -64,11 +65,13 @@ func (w *webhookTestCase) build() (
 	nsSelector *metav1.LabelSelector,
 	rules []admissionregistrationv1.RuleWithOperations,
 	timeoutSeconds *int32,
+	matchConditions []admissionregistrationv1.MatchCondition,
 ) {
 	failurePolicy = w.failurePolicy
 	nsSelector = w.namespaceSelector
 	objSelector = w.objectSelector
 	timeoutSeconds = w.timeoutSeconds
+	matchConditions = w.matchConditions
 	rules = []admissionregistrationv1.RuleWithOperations{{
 		Rule: admissionregistrationv1.Rule{
 			APIGroups:   []string{w.gvr.Group},
@@ -335,6 +338,44 @@ var _ = Describe("Constraints", func() {
 				commonTests(gvr, kubeSystemNamespaceProblematic, kubeSystemNamespaceNotProblematic)
 			}
 
+			// configMapsTestTables is a dedicated split of kubeSystemNamespaceTables for the configmaps
+			// resource. The new matcher entry {GVR: configmaps, ObjectNames: ["kube-root-ca.crt"]} has nil
+			// NamespaceLabels, so it matches configmaps webhooks in EVERY namespace regardless of the
+			// namespaceSelector (name-blind detection; remediation is name-scoped via CEL matchConditions).
+			// Therefore the two namespaceSelector-based entries that are NOT problematic for other
+			// kube-system-scoped resources (secrets/serviceaccounts/controllerrevisions/...) ARE problematic
+			// for configmaps. This split keeps the shared kubeSystemNamespaceNotProblematic list untouched
+			// for all other resources while documenting the deliberately extended configmaps behavior
+			// (orchestrator decision 1).
+			configMapsNamespaceProblematic = append(append([]TableEntry{}, kubeSystemNamespaceProblematic...),
+				Entry("not matching namespaceSelector", webhookTestCase{
+					namespaceSelector: &metav1.LabelSelector{
+						MatchLabels: map[string]string{"foo": "bar"},
+					},
+				}),
+				Entry("namespaceSelector excluding name label", webhookTestCase{
+					namespaceSelector: &metav1.LabelSelector{
+						MatchExpressions: []metav1.LabelSelectorRequirement{
+							{
+								Key:      "kubernetes.io/metadata.name",
+								Operator: metav1.LabelSelectorOpNotIn,
+								Values:   []string{"kube-system"},
+							},
+						},
+					},
+				}),
+				Entry("configmaps CREATE with failurePolicy 'Fail' is problematic across all namespaces", webhookTestCase{
+					failurePolicy: &failurePolicyFail,
+					operationType: &operationCreate,
+				}),
+			)
+
+			configMapsTestTables = func(gvr schema.GroupVersionResource) {
+				// configmaps has NO non-problematic namespaceSelector-based entries anymore: the
+				// name-scoped matcher makes any configmaps CREATE/UPDATE webhook problematic.
+				commonTests(gvr, configMapsNamespaceProblematic, nil)
+			}
+
 			withoutSelectorsTables = func(gvr schema.GroupVersionResource) {
 				commonTests(gvr, []TableEntry{}, []TableEntry{})
 			}
@@ -342,7 +383,7 @@ var _ = Describe("Constraints", func() {
 
 		podsTestTables(corev1.SchemeGroupVersion.WithResource("pods"))
 		podsTestTables(corev1.SchemeGroupVersion.WithResource("pods/status"))
-		kubeSystemNamespaceTables(corev1.SchemeGroupVersion.WithResource("configmaps"))
+		configMapsTestTables(corev1.SchemeGroupVersion.WithResource("configmaps"))
 		withoutSelectorsTables(corev1.SchemeGroupVersion.WithResource("endpoints"))
 		kubeSystemNamespaceTables(corev1.SchemeGroupVersion.WithResource("secrets"))
 		kubeSystemNamespaceTables(corev1.SchemeGroupVersion.WithResource("serviceaccounts"))
@@ -460,6 +501,88 @@ var _ = Describe("Constraints", func() {
 			}
 
 			Expect(IsProblematicWebhook(wh.build())).To(BeFalse())
+		})
+
+		Context("name-scoped CEL exclusion (kube-root-ca.crt)", func() {
+			var (
+				configMapsGVR     = corev1.SchemeGroupVersion.WithResource("configmaps")
+				excludeKubeRootCA = []admissionregistrationv1.MatchCondition{{
+					Name:       "gardener-exclude-kube-root-ca.crt",
+					Expression: `!(request.resource.group == "" && request.resource.resource == "configmaps" && object != null && has(object.metadata.name) && object.metadata.name == "kube-root-ca.crt")`,
+				}}
+				// Excludes kube-system so the kube-system configmaps matcher does NOT match; only the
+				// name-blind kube-root-ca.crt matcher remains.
+				excludeKubeSystemNS = &metav1.LabelSelector{
+					MatchExpressions: []metav1.LabelSelectorRequirement{{
+						Key:      "kubernetes.io/metadata.name",
+						Operator: metav1.LabelSelectorOpNotIn,
+						Values:   []string{"kube-system"},
+					}},
+				}
+			)
+
+			It("(a) broad configmaps Fail without the matchCondition is problematic", func() {
+				wh := webhookTestCase{
+					failurePolicy: &failurePolicyFail,
+					gvr:           configMapsGVR,
+					operationType: &operationCreate,
+				}
+				Expect(IsProblematicWebhook(wh.build())).To(BeTrue())
+			})
+
+			It("(b) broad configmaps Fail WITH the matchCondition is STILL problematic (kube-system matcher)", func() {
+				// The CEL exclusion discounts only the kube-root-ca.crt matcher; the kube-system
+				// configmaps matcher still matches because no namespaceSelector excludes it. This is the
+				// intermediate state where only the matchConditions have been remediated - it proves the
+				// discount does not clear a webhook that is still a kube-system hazard. (In the full care
+				// flow the remediator also extends the namespaceSelector in the same cycle, so a broad
+				// webhook does not stay in this state - see the selector-remediation path.)
+				wh := webhookTestCase{
+					failurePolicy:   &failurePolicyFail,
+					gvr:             configMapsGVR,
+					operationType:   &operationCreate,
+					matchConditions: excludeKubeRootCA,
+				}
+				Expect(IsProblematicWebhook(wh.build())).To(BeTrue())
+			})
+
+			It("(c) configmaps Fail excluding kube-system WITH the matchCondition is not problematic", func() {
+				wh := webhookTestCase{
+					failurePolicy:     &failurePolicyFail,
+					gvr:               configMapsGVR,
+					operationType:     &operationCreate,
+					namespaceSelector: excludeKubeSystemNS,
+					matchConditions:   excludeKubeRootCA,
+				}
+				Expect(IsProblematicWebhook(wh.build())).To(BeFalse())
+			})
+
+			It("(c-control) configmaps Fail excluding kube-system WITHOUT the matchCondition is problematic", func() {
+				wh := webhookTestCase{
+					failurePolicy:     &failurePolicyFail,
+					gvr:               configMapsGVR,
+					operationType:     &operationCreate,
+					namespaceSelector: excludeKubeSystemNS,
+				}
+				Expect(IsProblematicWebhook(wh.build())).To(BeTrue())
+			})
+
+			It("(d) is problematic when a matchCondition reuses the gardener-exclude name but has a different expression", func() {
+				// Provenance guard: trusting the name alone would let a hand-written condition masquerade
+				// as Gardener's remediation. The check verifies the expression too, so a forged/broken
+				// condition does not discount the matcher.
+				wh := webhookTestCase{
+					failurePolicy:     &failurePolicyFail,
+					gvr:               configMapsGVR,
+					operationType:     &operationCreate,
+					namespaceSelector: excludeKubeSystemNS,
+					matchConditions: []admissionregistrationv1.MatchCondition{{
+						Name:       "gardener-exclude-kube-root-ca.crt",
+						Expression: "true", // not the real exclusion expression
+					}},
+				}
+				Expect(IsProblematicWebhook(wh.build())).To(BeTrue())
+			})
 		})
 	})
 
@@ -585,6 +708,129 @@ var _ = Describe("Constraints", func() {
 					WithStatus(gardencorev1beta1.ConditionProgressing),
 					WithReason("CRDsWithProblematicConversionWebhooks"),
 					WithMessage(fmt.Sprintf("Some CRDs in your cluster have multiple stored versions present and have a conversion webhook configured: %s.", crd1.Name)),
+				))
+			})
+
+			It("should surface a configmaps-catching webhook via the MaintenancePreconditionsSatisfied and HibernationPossible constraints", func() {
+				// A failurePolicy=Fail webhook on configmaps blocks writes to kube-root-ca.crt during CA
+				// rotation. The {GVR: configmaps, ObjectNames: ["kube-root-ca.crt"]} matcher makes such a
+				// webhook problematic in every namespace, so the operator-facing signal is the existing
+				// MaintenancePreconditionsSatisfied / HibernationPossible constraints naming the webhook -
+				// no dedicated KubeRootCACertificatesUpToDate constraint is needed.
+				failurePolicyFail := admissionregistrationv1.Fail
+				webhookConfig := &admissionregistrationv1.ValidatingWebhookConfiguration{
+					ObjectMeta: metav1.ObjectMeta{Name: "block-kube-root-ca"},
+					Webhooks: []admissionregistrationv1.ValidatingWebhook{{
+						Name:          "block-kube-root-ca.example.com",
+						FailurePolicy: &failurePolicyFail,
+						Rules: []admissionregistrationv1.RuleWithOperations{{
+							Operations: []admissionregistrationv1.OperationType{admissionregistrationv1.Create, admissionregistrationv1.Update},
+							Rule: admissionregistrationv1.Rule{
+								APIGroups:   []string{""},
+								APIVersions: []string{"v1"},
+								Resources:   []string{"configmaps"},
+							},
+						}},
+					}},
+				}
+				Expect(shootClient.Create(ctx, webhookConfig)).To(Succeed())
+
+				result := constraint.Check(ctx, constraints)
+				Expect(result).To(ContainCondition(
+					OfType(gardencorev1beta1.ShootMaintenancePreconditionsSatisfied),
+					WithStatus(gardencorev1beta1.ConditionProgressing),
+					WithReason("ProblematicWebhooks"),
+					WithMessage(`ValidatingWebhookConfiguration "block-kube-root-ca" is problematic: webhook "block-kube-root-ca.example.com"`),
+				))
+				Expect(result).To(ContainCondition(
+					OfType(gardencorev1beta1.ShootHibernationPossible),
+					WithStatus(gardencorev1beta1.ConditionProgressing),
+					WithReason("ProblematicWebhooks"),
+				))
+			})
+
+			It("should report `RemediatedWebhooks` once the kube-root-ca.crt webhook is CEL-excluded and no longer otherwise problematic", func() {
+				// The webhook excludes kube-system (so the kube-system configmaps matcher does not match),
+				// carries the gardener-exclude-kube-root-ca.crt CEL exclusion (so the name-scoped matcher is
+				// discounted) and the remediation annotation. It is therefore no longer problematic, and the
+				// constraint falls through to the RemediatedWebhooks branch.
+				failurePolicyFail := admissionregistrationv1.Fail
+				webhookConfig := &admissionregistrationv1.ValidatingWebhookConfiguration{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:        "block-kube-root-ca",
+						Annotations: map[string]string{"gardener.cloud/warning": "remediated by Gardener"},
+					},
+					Webhooks: []admissionregistrationv1.ValidatingWebhook{{
+						Name:          "block-kube-root-ca.example.com",
+						FailurePolicy: &failurePolicyFail,
+						NamespaceSelector: &metav1.LabelSelector{
+							MatchExpressions: []metav1.LabelSelectorRequirement{{
+								Key:      "kubernetes.io/metadata.name",
+								Operator: metav1.LabelSelectorOpNotIn,
+								Values:   []string{"kube-system"},
+							}},
+						},
+						MatchConditions: []admissionregistrationv1.MatchCondition{{
+							Name:       "gardener-exclude-kube-root-ca.crt",
+							Expression: `!(request.resource.group == "" && request.resource.resource == "configmaps" && object != null && has(object.metadata.name) && object.metadata.name == "kube-root-ca.crt")`,
+						}},
+						Rules: []admissionregistrationv1.RuleWithOperations{{
+							Operations: []admissionregistrationv1.OperationType{admissionregistrationv1.Create, admissionregistrationv1.Update},
+							Rule: admissionregistrationv1.Rule{
+								APIGroups:   []string{""},
+								APIVersions: []string{"v1"},
+								Resources:   []string{"configmaps"},
+							},
+						}},
+					}},
+				}
+				Expect(shootClient.Create(ctx, webhookConfig)).To(Succeed())
+
+				Expect(constraint.Check(ctx, constraints)).To(ContainCondition(
+					OfType(gardencorev1beta1.ShootMaintenancePreconditionsSatisfied),
+					WithStatus(gardencorev1beta1.ConditionProgressing),
+					WithReason("RemediatedWebhooks"),
+				))
+			})
+
+			It("should stay `ProblematicWebhooks` when the webhook carries the CEL exclusion but still matches kube-system configmaps", func() {
+				// Models the intermediate state where only the matchConditions have been remediated but the
+				// namespaceSelector has not yet been extended to exclude kube-system (e.g. mid-remediation,
+				// or if selector remediation is disabled). The CEL exclusion discounts only the
+				// kube-root-ca.crt matcher; the kube-system configmaps matcher still matches, so the webhook
+				// stays problematic even with the remediation annotation present. This proves the discount
+				// does not mask the kube-system hazard. In the normal care flow the remediator also extends
+				// the namespaceSelector in the same cycle (see the RemediatedWebhooks test below), so a broad
+				// webhook does not remain in this state.
+				failurePolicyFail := admissionregistrationv1.Fail
+				webhookConfig := &admissionregistrationv1.ValidatingWebhookConfiguration{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:        "block-kube-root-ca",
+						Annotations: map[string]string{"gardener.cloud/warning": "remediated by Gardener"},
+					},
+					Webhooks: []admissionregistrationv1.ValidatingWebhook{{
+						Name:          "block-kube-root-ca.example.com",
+						FailurePolicy: &failurePolicyFail,
+						MatchConditions: []admissionregistrationv1.MatchCondition{{
+							Name:       "gardener-exclude-kube-root-ca.crt",
+							Expression: `!(request.resource.group == "" && request.resource.resource == "configmaps" && object != null && has(object.metadata.name) && object.metadata.name == "kube-root-ca.crt")`,
+						}},
+						Rules: []admissionregistrationv1.RuleWithOperations{{
+							Operations: []admissionregistrationv1.OperationType{admissionregistrationv1.Create, admissionregistrationv1.Update},
+							Rule: admissionregistrationv1.Rule{
+								APIGroups:   []string{""},
+								APIVersions: []string{"v1"},
+								Resources:   []string{"configmaps"},
+							},
+						}},
+					}},
+				}
+				Expect(shootClient.Create(ctx, webhookConfig)).To(Succeed())
+
+				Expect(constraint.Check(ctx, constraints)).To(ContainCondition(
+					OfType(gardencorev1beta1.ShootMaintenancePreconditionsSatisfied),
+					WithStatus(gardencorev1beta1.ConditionProgressing),
+					WithReason("ProblematicWebhooks"),
 				))
 			})
 
