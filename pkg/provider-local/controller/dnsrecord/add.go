@@ -10,6 +10,7 @@ import (
 
 	"github.com/miekg/dns"
 	"k8s.io/apimachinery/pkg/util/sets"
+	"k8s.io/utils/clock"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
@@ -49,6 +50,8 @@ func AddToManagerWithOptions(ctx context.Context, mgr manager.Manager, opts AddO
 
 	return dnsrecord.Add(mgr, dnsrecord.AddArgs{
 		Actuator: &Actuator{
+			Client:    mgr.GetClient(),
+			Clock:     clock.RealClock{},
 			DNSClient: &dns.Client{},
 		},
 		ControllerOptions: opts.Controller,

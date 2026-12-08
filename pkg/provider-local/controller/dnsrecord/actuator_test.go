@@ -12,7 +12,11 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/onsi/gomega/gstruct"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	testclock "k8s.io/utils/clock/testing"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 
 	extensionscontroller "github.com/gardener/gardener/extensions/pkg/controller"
@@ -25,8 +29,9 @@ import (
 
 var _ = Describe("Actuator", func() {
 	var (
-		log       logr.Logger
-		dnsClient *fakeDNSClient
+		log        logr.Logger
+		fakeClient client.Client
+		dnsClient  *fakeDNSClient
 
 		actuator extensionsdnsrecordcontroller.Actuator
 
@@ -38,7 +43,11 @@ var _ = Describe("Actuator", func() {
 		log = logger.MustNewZapLogger(logger.DebugLevel, logger.FormatJSON, zap.WriteTo(GinkgoWriter))
 		dnsClient = &fakeDNSClient{resp: successResponse()}
 
+		fakeClient = fakeclient.NewClientBuilder().WithObjects(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "dns-secret", Namespace: "foo"}}).Build()
+
 		actuator = &Actuator{
+			Client:    fakeClient,
+			Clock:     testclock.NewFakeClock(time.Now()),
 			DNSClient: dnsClient,
 		}
 
@@ -52,6 +61,7 @@ var _ = Describe("Actuator", func() {
 				Namespace: "foo",
 			},
 			Spec: extensionsv1alpha1.DNSRecordSpec{
+				SecretRef:  corev1.SecretReference{Name: "dns-secret", Namespace: "foo"},
 				Name:       "api.something.local.gardener.cloud",
 				RecordType: extensionsv1alpha1.DNSRecordTypeA,
 				Values:     []string{"1.2.3.4", "5.6.7.8"},
@@ -61,6 +71,17 @@ var _ = Describe("Actuator", func() {
 	})
 
 	Describe("Reconcile", func() {
+		It("should fail if the credentials are invalid", func(ctx SpecContext) {
+			Expect(fakeClient.Update(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
+				Name:      "dns-secret",
+				Namespace: "foo",
+				Labels:    map[string]string{"security.gardener.cloud/purpose": "workload-identity-token-requestor"},
+			}})).To(Succeed())
+
+			Expect(actuator.Reconcile(ctx, log, dnsRecord, cluster)).To(MatchError(ContainSubstring("does not contain a token yet")))
+			Expect(dnsClient.messages).To(BeEmpty())
+		})
+
 		It("should send DNS UPDATE for A records", func(ctx SpecContext) {
 			Expect(actuator.Reconcile(ctx, log, dnsRecord, cluster)).To(Succeed())
 
