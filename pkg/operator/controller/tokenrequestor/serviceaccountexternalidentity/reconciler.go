@@ -5,6 +5,7 @@
 package serviceaccountexternalidentity
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"slices"
@@ -24,6 +25,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	operatorconfigv1alpha1 "github.com/gardener/gardener/pkg/apis/config/operator/v1alpha1"
+	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	operatorv1alpha1 "github.com/gardener/gardener/pkg/apis/operator/v1alpha1"
 	securityv1alpha1constants "github.com/gardener/gardener/pkg/apis/security/v1alpha1/constants"
 	"github.com/gardener/gardener/pkg/controllerutils"
@@ -83,6 +85,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 		// Provider extensions use these labels to detect Secrets containing workload identity tokens.
 		metav1.SetMetaDataLabel(&secret.ObjectMeta, securityv1alpha1constants.LabelPurpose, securityv1alpha1constants.LabelPurposeWorkloadIdentityTokenRequestor)
 		metav1.SetMetaDataLabel(&secret.ObjectMeta, securityv1alpha1constants.LabelWorkloadIdentityProvider, providerType)
+		metav1.SetMetaDataAnnotation(&secret.ObjectMeta, operatorv1alpha1.AnnotationServiceAccountExternalIdentityName, serviceAccountExternalIdentity.Name)
+		metav1.SetMetaDataAnnotation(&secret.ObjectMeta, operatorv1alpha1.AnnotationServiceAccountExternalIdentityNamespace, serviceAccountExternalIdentity.Namespace)
 
 		secret.Type = corev1.SecretTypeOpaque
 		if secret.Data == nil {
@@ -100,7 +104,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 
 	if requeueAfter := r.requeueAfter(log, secret, serviceAccountExternalIdentity.Spec.Audiences); requeueAfter > 0 {
 		log.V(1).Info("No need to request new token, renewal is scheduled", "after", requeueAfter)
-		return reconcile.Result{RequeueAfter: requeueAfter}, nil
+		return reconcile.Result{RequeueAfter: requeueAfter}, r.syncTokenToReferencingSecrets(ctx, log, serviceAccountExternalIdentity, secret)
 	}
 
 	log.Info("Requesting new token")
@@ -139,7 +143,38 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 	}
 
 	log.Info("Successfully requested token and scheduled renewal", "after", renewDuration)
-	return reconcile.Result{RequeueAfter: renewDuration}, nil
+	return reconcile.Result{RequeueAfter: renewDuration}, r.syncTokenToReferencingSecrets(ctx, log, serviceAccountExternalIdentity, secret)
+}
+
+// syncTokenToReferencingSecrets writes the token to the Secrets referencing the ServiceAccountExternalIdentity. These are
+// only the `etcd-backup` Secrets which the generic `BackupEntry` actuator of provider extensions derives from the Secret
+// of the ServiceAccountExternalIdentity, but it only copies the `config`.
+func (r *Reconciler) syncTokenToReferencingSecrets(ctx context.Context, log logr.Logger, serviceAccountExternalIdentity *operatorv1alpha1.ServiceAccountExternalIdentity, secret *corev1.Secret) error {
+	secretList := &corev1.SecretList{}
+	if err := r.Client.List(ctx, secretList, client.InNamespace(serviceAccountExternalIdentity.Namespace), client.MatchingLabels{operatorv1alpha1.LabelKeyPurpose: operatorv1alpha1.LabelPurposeServiceAccountExternalIdentityTokenRequestor}); err != nil {
+		return fmt.Errorf("failed listing Secrets referencing ServiceAccountExternalIdentity: %w", err)
+	}
+
+	for _, referencingSecret := range secretList.Items {
+		if (referencingSecret.Name != v1beta1constants.BackupSecretName && referencingSecret.Name != v1beta1constants.BackupSourcePrefix+"-"+v1beta1constants.BackupSecretName) ||
+			referencingSecret.Annotations[operatorv1alpha1.AnnotationServiceAccountExternalIdentityName] != serviceAccountExternalIdentity.Name ||
+			bytes.Equal(referencingSecret.Data[securityv1alpha1constants.DataKeyToken], secret.Data[securityv1alpha1constants.DataKeyToken]) {
+			continue
+		}
+
+		log.Info("Writing token to referencing Secret", "secret", client.ObjectKeyFromObject(&referencingSecret))
+		patch := client.MergeFrom(referencingSecret.DeepCopy())
+		metav1.SetMetaDataAnnotation(&referencingSecret.ObjectMeta, operatorv1alpha1.AnnotationServiceAccountExternalIdentityTokenRenewTimestamp, secret.Annotations[operatorv1alpha1.AnnotationServiceAccountExternalIdentityTokenRenewTimestamp])
+		if referencingSecret.Data == nil {
+			referencingSecret.Data = make(map[string][]byte)
+		}
+		referencingSecret.Data[securityv1alpha1constants.DataKeyToken] = secret.Data[securityv1alpha1constants.DataKeyToken]
+		if err := r.Client.Patch(ctx, &referencingSecret, patch); err != nil {
+			return fmt.Errorf("failed writing token to Secret %s: %w", client.ObjectKeyFromObject(&referencingSecret), err)
+		}
+	}
+
+	return nil
 }
 
 // reconcileControlledObject creates or updates the given object and makes the ServiceAccountExternalIdentity its
