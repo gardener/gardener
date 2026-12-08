@@ -14,11 +14,13 @@ import (
 
 	"github.com/go-logr/logr"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apiserver/pkg/authentication/serviceaccount"
 	"k8s.io/client-go/tools/events"
 	"k8s.io/client-go/util/workqueue"
 	"k8s.io/utils/ptr"
@@ -315,6 +317,13 @@ func (r *Reconciler) delete(ctx context.Context, log logr.Logger, project *garde
 	if namespace := project.Spec.Namespace; namespace != nil {
 		log = log.WithValues("namespaceName", *namespace)
 
+		// The namespace of this project can be reused by a future project once it is released. Hence, remove any
+		// ServiceAccount members residing in it from all other projects so that no stale memberships referencing
+		// this namespace are left behind.
+		if err := r.removeServiceAccountMembersReferencingNamespace(ctx, log, project, *namespace); err != nil {
+			return reconcile.Result{}, fmt.Errorf("failed to remove ServiceAccount members referencing the project namespace from other projects: %w", err)
+		}
+
 		inUse, err := kubernetesutils.ResourcesExist(ctx, r.Client, &gardencorev1beta1.ShootList{}, r.Client.Scheme(), client.InNamespace(*namespace))
 		if err != nil {
 			return reconcile.Result{}, fmt.Errorf("failed to check if namespace is empty: %w", err)
@@ -348,6 +357,90 @@ func (r *Reconciler) delete(ctx context.Context, log logr.Logger, project *garde
 	}
 
 	return reconcile.Result{}, nil
+}
+
+// removeServiceAccountMembersReferencingNamespace removes all ServiceAccount members residing in the given namespace
+// from all projects other than the given project. It is used to clean up stale memberships when the namespace is
+// released on project deletion and can be reused by a future project. If a project's owner resides in the namespace,
+// the ownership is reassigned to the first remaining member, or to a placeholder owner if no members are left.
+func (r *Reconciler) removeServiceAccountMembersReferencingNamespace(ctx context.Context, log logr.Logger, project *gardencorev1beta1.Project, namespaceName string) error {
+	log.Info("Removing ServiceAccount members referencing the project namespace from all other projects")
+
+	projectList := &gardencorev1beta1.ProjectList{}
+	if err := r.Client.List(ctx, projectList); err != nil {
+		return err
+	}
+
+	for _, otherProject := range projectList.Items {
+		if otherProject.Name == project.Name {
+			continue
+		}
+
+		patch := client.StrategicMergeFrom(otherProject.DeepCopy())
+
+		originalMemberCount := len(otherProject.Spec.Members)
+		otherProject.Spec.Members = slices.DeleteFunc(otherProject.Spec.Members, func(member gardencorev1beta1.ProjectMember) bool {
+			return serviceAccountMemberNamespace(member.Subject) == namespaceName
+		})
+
+		ownerReassigned := false
+		if owner := otherProject.Spec.Owner; owner != nil && serviceAccountMemberNamespace(*owner) == namespaceName {
+			reassignOwner(&otherProject)
+			ownerReassigned = true
+		}
+
+		if len(otherProject.Spec.Members) == originalMemberCount && !ownerReassigned {
+			continue
+		}
+
+		log.Info("Removing ServiceAccount members referencing the project namespace from other project", "otherProject", client.ObjectKeyFromObject(&otherProject))
+		if err := r.Client.Patch(ctx, &otherProject, patch); err != nil {
+			return fmt.Errorf("failed to patch project %q: %w", otherProject.Name, err)
+		}
+	}
+
+	return nil
+}
+
+// previousOwnerAnnotation is the key of an annotation on a Project resource that records the previous owner subject
+// after its ownership was reassigned because the owner resided in a released project namespace.
+const previousOwnerAnnotation = "project.gardener.cloud/previous-owner"
+
+// placeholderOwner is assigned as owner to a project whose previous owner resided in a released project namespace and
+// which has no members left to take over the ownership. It flags the project for manual intervention.
+var placeholderOwner = rbacv1.Subject{
+	APIGroup: rbacv1.GroupName,
+	Kind:     rbacv1.UserKind,
+	Name:     "system:gardener:project-owner-removed",
+}
+
+// reassignOwner reassigns the ownership of the given project to the first remaining member, or to the placeholder owner
+// if no members are left. The previous owner is recorded in an annotation.
+func reassignOwner(project *gardencorev1beta1.Project) {
+	kubernetesutils.SetMetaDataAnnotation(&project.ObjectMeta, previousOwnerAnnotation, project.Spec.Owner.Name)
+
+	if len(project.Spec.Members) > 0 {
+		project.Spec.Owner = project.Spec.Members[0].Subject.DeepCopy()
+		return
+	}
+
+	project.Spec.Owner = placeholderOwner.DeepCopy()
+}
+
+// serviceAccountMemberNamespace returns the namespace of the ServiceAccount referenced by the given subject. It returns
+// an empty string if the subject does not reference a ServiceAccount.
+func serviceAccountMemberNamespace(subject rbacv1.Subject) string {
+	if subject.Kind == rbacv1.ServiceAccountKind {
+		return subject.Namespace
+	}
+
+	if subject.Kind == rbacv1.UserKind {
+		if namespace, _, err := serviceaccount.SplitUsername(subject.Name); err == nil {
+			return namespace
+		}
+	}
+
+	return ""
 }
 
 func (r *Reconciler) releaseNamespace(ctx context.Context, log logr.Logger, project *gardencorev1beta1.Project, namespaceName string) (bool, error) {

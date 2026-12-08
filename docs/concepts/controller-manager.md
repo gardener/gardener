@@ -305,6 +305,8 @@ Also, it generates `Event`s to provide further information about its operations.
 
 When a `Project` is marked for deletion, the controller ensures that there are no `Shoots` left in the project namespace.
 Once all `Shoots` are gone, the `Namespace` and `Project` are released.
+As the released namespace can be reused by a future `Project`, the controller also removes any `ServiceAccount` members residing in this namespace from the `.spec.members` of all other `Project`s.
+If such a `ServiceAccount` is also the `.spec.owner` of another `Project`, the ownership is reassigned to the first remaining member (or to a placeholder owner flagging the `Project` for manual intervention if no members are left), and the previous owner is recorded in the `project.gardener.cloud/previous-owner` annotation.
 
 #### ["Stale Projects" Reconciler](../../pkg/controllermanager/controller/project/stale)
 
