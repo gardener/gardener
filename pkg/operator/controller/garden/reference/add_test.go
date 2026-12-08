@@ -27,7 +27,7 @@ var _ = Describe("Add", func() {
 							{
 								Name: "primary",
 								Type: "test",
-								SecretRef: corev1.LocalObjectReference{
+								SecretRef: &corev1.LocalObjectReference{
 									Name: "secret-name",
 								},
 							},
@@ -85,7 +85,7 @@ var _ = Describe("Add", func() {
 
 		It("should return true because the ETCD backup secret field changed", func() {
 			oldShoot := garden.DeepCopy()
-			garden.Spec.VirtualCluster.ETCD = &operatorv1alpha1.ETCD{Main: &operatorv1alpha1.ETCDMain{Backup: &operatorv1alpha1.Backup{SecretRef: corev1.LocalObjectReference{Name: "secret-name"}}}}
+			garden.Spec.VirtualCluster.ETCD = &operatorv1alpha1.ETCD{Main: &operatorv1alpha1.ETCDMain{Backup: &operatorv1alpha1.Backup{SecretRef: &corev1.LocalObjectReference{Name: "secret-name"}}}}
 			Expect(Predicate(oldShoot, garden)).To(BeTrue())
 		})
 

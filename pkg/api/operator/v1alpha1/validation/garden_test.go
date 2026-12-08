@@ -66,7 +66,7 @@ var _ = Describe("Validation Tests", func() {
 							{
 								Name: "primary",
 								Type: "test",
-								SecretRef: corev1.LocalObjectReference{
+								SecretRef: &corev1.LocalObjectReference{
 									Name: "test-secret",
 								},
 							},
@@ -1570,7 +1570,7 @@ var _ = Describe("Validation Tests", func() {
 							Backup: &operatorv1alpha1.Backup{
 								BucketName: new("foo"),
 								Provider:   "foo-provider",
-								SecretRef:  corev1.LocalObjectReference{Name: "backup-secret"},
+								SecretRef:  &corev1.LocalObjectReference{Name: "backup-secret"},
 								ProviderConfig: &runtime.RawExtension{
 									Raw: []byte(`{"foo":"bar"}`),
 								},
@@ -2983,7 +2983,7 @@ var _ = Describe("Validation Tests", func() {
 								Backup: &operatorv1alpha1.Backup{
 									Provider:   "foo-provider",
 									BucketName: oldBucketName,
-									SecretRef:  corev1.LocalObjectReference{Name: "backup-secret"},
+									SecretRef:  &corev1.LocalObjectReference{Name: "backup-secret"},
 								},
 							},
 						}
@@ -3126,7 +3126,7 @@ var _ = Describe("Validation Tests", func() {
 								Provider:   "foo-provider",
 								BucketName: new("foo-bucket"),
 								Region:     new("foo-region"),
-								SecretRef:  corev1.LocalObjectReference{Name: "backup-secret"},
+								SecretRef:  &corev1.LocalObjectReference{Name: "backup-secret"},
 							},
 						},
 					}
@@ -3136,7 +3136,7 @@ var _ = Describe("Validation Tests", func() {
 								Provider:   "bar-provider",
 								BucketName: new("bar-bucket"),
 								Region:     new("bar-region"),
-								SecretRef:  corev1.LocalObjectReference{Name: "backup-secret"},
+								SecretRef:  &corev1.LocalObjectReference{Name: "backup-secret"},
 							},
 						},
 					}
