@@ -257,7 +257,10 @@ func (p *projectRBAC) reconcileResources(
 		clusterRole.OwnerReferences = []metav1.OwnerReference{*ownerRef}
 		clusterRole.Labels = labels
 		clusterRole.AggregationRule = aggregationRule
-		clusterRole.Rules = rules
+		// The rules of aggregated `ClusterRole`s are managed by the aggregation controller of `kube-controller-manager`.
+		if aggregationRule == nil {
+			clusterRole.Rules = rules
+		}
 		return nil
 	}); err != nil {
 		return err
@@ -361,15 +364,20 @@ func (p *projectRBAC) DeleteStaleExtensionRolesResources(ctx context.Context) er
 }
 
 func (p *projectRBAC) deleteExtensionRolesResources(ctx context.Context, wantedExtensionRolesNames sets.Set[string]) error {
-	for _, list := range []client.ObjectList{
-		&rbacv1.RoleBindingList{},
-		&rbacv1.ClusterRoleList{},
+	labels := client.MatchingLabels(p.getExtensionRolesResourceLabels())
+
+	for _, item := range []struct {
+		list        client.ObjectList
+		listOptions []client.ListOption
+	}{
+		{list: &rbacv1.RoleBindingList{}, listOptions: []client.ListOption{labels, client.InNamespace(*p.project.Spec.Namespace)}},
+		{list: &rbacv1.ClusterRoleList{}, listOptions: []client.ListOption{labels}},
 	} {
-		if err := p.client.List(ctx, list, client.InNamespace(*p.project.Spec.Namespace), client.MatchingLabels(p.getExtensionRolesResourceLabels())); err != nil {
+		if err := p.client.List(ctx, item.list, item.listOptions...); err != nil {
 			return err
 		}
 
-		if err := meta.EachListItem(list, func(obj runtime.Object) error {
+		if err := meta.EachListItem(item.list, func(obj runtime.Object) error {
 			o := obj.(client.Object)
 			if wantedExtensionRolesNames.Has(getExtensionRoleNameFromRBAC(o.GetName(), p.project.Name)) {
 				return nil

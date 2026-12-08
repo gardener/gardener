@@ -46,19 +46,30 @@ var _ = Describe("Add", func() {
 			reconciler.Client = fakeClient
 		})
 
+		createShoots := func() {
+			GinkgoHelper()
+
+			Expect(fakeClient.Create(ctx, &gardencorev1beta1.Shoot{ObjectMeta: metav1.ObjectMeta{Name: "regular", Namespace: "garden"}})).To(Succeed())
+			Expect(fakeClient.Create(ctx, &gardencorev1beta1.Shoot{
+				ObjectMeta: metav1.ObjectMeta{Name: "self-hosted", Namespace: "garden", Labels: map[string]string{"shoot.gardener.cloud/self-hosted": "true"}},
+				Spec: gardencorev1beta1.ShootSpec{Provider: gardencorev1beta1.Provider{Workers: []gardencorev1beta1.Worker{{
+					Name:         "control-plane",
+					ControlPlane: &gardencorev1beta1.WorkerControlPlane{},
+				}}}},
+			})).To(Succeed())
+		}
+
+		selfHostedShootRequest := reconcile.Request{NamespacedName: types.NamespacedName{Name: "self-hosted", Namespace: "garden"}}
+
 		Describe("#MapToAllSelfHostedShoots", func() {
 			It("should return empty when no shoots exist", func() {
 				Expect(MapToAllSelfHostedShoots(log, reconciler)(ctx, nil)).To(BeEmpty())
 			})
 
-			It("should return empty because shoots listed as PartialObjectMetadata cannot be type-asserted to Shoot for self-hosted filtering", func() {
-				shoot1 := &gardencorev1beta1.Shoot{ObjectMeta: metav1.ObjectMeta{Name: "shoot1", Namespace: "garden"}}
-				shoot2 := &gardencorev1beta1.Shoot{ObjectMeta: metav1.ObjectMeta{Name: "shoot2", Namespace: "garden"}}
+			It("should return requests for self-hosted shoots only", func() {
+				createShoots()
 
-				Expect(fakeClient.Create(ctx, shoot1)).To(Succeed())
-				Expect(fakeClient.Create(ctx, shoot2)).To(Succeed())
-
-				Expect(MapToAllSelfHostedShoots(log, reconciler)(ctx, nil)).To(BeEmpty())
+				Expect(MapToAllSelfHostedShoots(log, reconciler)(ctx, nil)).To(ConsistOf(selfHostedShootRequest))
 			})
 		})
 
@@ -167,15 +178,11 @@ var _ = Describe("Add", func() {
 				Expect(MapControllerDeploymentToAllSelfHostedShoots(log, reconciler)(ctx, controllerDeployment)).To(BeEmpty())
 			})
 
-			It("should return empty because even when a ControllerRegistration references the deployment, shoots listed as PartialObjectMetadata cannot pass the self-hosted filter", func() {
-				shoot1 := &gardencorev1beta1.Shoot{ObjectMeta: metav1.ObjectMeta{Name: "shoot1", Namespace: "garden"}}
-				shoot2 := &gardencorev1beta1.Shoot{ObjectMeta: metav1.ObjectMeta{Name: "shoot2", Namespace: "garden"}}
-
-				Expect(fakeClient.Create(ctx, shoot1)).To(Succeed())
-				Expect(fakeClient.Create(ctx, shoot2)).To(Succeed())
+			It("should return requests for self-hosted shoots because a ControllerRegistration references the deployment", func() {
+				createShoots()
 				Expect(fakeClient.Create(ctx, controllerRegistration)).To(Succeed())
 
-				Expect(MapControllerDeploymentToAllSelfHostedShoots(log, reconciler)(ctx, controllerDeployment)).To(BeEmpty())
+				Expect(MapControllerDeploymentToAllSelfHostedShoots(log, reconciler)(ctx, controllerDeployment)).To(ConsistOf(selfHostedShootRequest))
 			})
 		})
 
@@ -215,22 +222,20 @@ var _ = Describe("Add", func() {
 				Expect(MapResourceReferenceToAllSelfHostedShoots(log, reconciler)(ctx, configMap)).To(BeEmpty())
 			})
 
-			It("should return empty when ControllerDeployment matches a referenced ConfigMap (chain ends in self-hosted filter that drops PartialObjectMetadata-listed shoots)", func() {
-				shoot := &gardencorev1beta1.Shoot{ObjectMeta: metav1.ObjectMeta{Name: "shoot", Namespace: "garden"}}
-				Expect(fakeClient.Create(ctx, shoot)).To(Succeed())
+			It("should return requests for self-hosted shoots when ControllerDeployment matches a referenced ConfigMap", func() {
+				createShoots()
 				Expect(fakeClient.Create(ctx, controllerDeployment)).To(Succeed())
 				Expect(fakeClient.Create(ctx, controllerRegistration)).To(Succeed())
 
-				Expect(MapResourceReferenceToAllSelfHostedShoots(log, reconciler)(ctx, configMap)).To(BeEmpty())
+				Expect(MapResourceReferenceToAllSelfHostedShoots(log, reconciler)(ctx, configMap)).To(ConsistOf(selfHostedShootRequest))
 			})
 
-			It("should return empty when ControllerDeployment matches a referenced Secret (chain ends in self-hosted filter that drops PartialObjectMetadata-listed shoots)", func() {
-				shoot := &gardencorev1beta1.Shoot{ObjectMeta: metav1.ObjectMeta{Name: "shoot", Namespace: "garden"}}
-				Expect(fakeClient.Create(ctx, shoot)).To(Succeed())
+			It("should return requests for self-hosted shoots when ControllerDeployment matches a referenced Secret", func() {
+				createShoots()
 				Expect(fakeClient.Create(ctx, controllerDeployment)).To(Succeed())
 				Expect(fakeClient.Create(ctx, controllerRegistration)).To(Succeed())
 
-				Expect(MapResourceReferenceToAllSelfHostedShoots(log, reconciler)(ctx, secret)).To(BeEmpty())
+				Expect(MapResourceReferenceToAllSelfHostedShoots(log, reconciler)(ctx, secret)).To(ConsistOf(selfHostedShootRequest))
 			})
 
 			It("should return nil when the resource name does not match any reference", func() {
