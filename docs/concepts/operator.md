@@ -864,6 +864,9 @@ This prevents users from accidental/undesired deletions.
 Another validation is to check that there is only one `Garden` resource at a time.
 It prevents creating a second `Garden` when there is already one in the system.
 
+When the backup of the virtual cluster's ETCD references a `ServiceAccountExternalIdentity` via `.spec.virtualCluster.etcd.main.backup.credentialsRef`, its `.spec.targetSystem.type` must match `.spec.virtualCluster.etcd.main.backup.provider`.
+This check is skipped if the `ServiceAccountExternalIdentity` does not exist (yet).
+
 #### `Extension`
 
 This webhook handler validates `UPDATE` and `DELETE` operations on `Extension` resources.
