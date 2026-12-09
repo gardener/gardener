@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/go-logr/logr"
 	"github.com/spf13/afero"
@@ -113,6 +114,12 @@ func NewGardenadmBotanistFromManifests(
 
 	if err := gardenadmadmission.RunAdmissionChain(ctx, log, &resources); err != nil {
 		return nil, fmt.Errorf("admission chain rejected the configuration: %w", err)
+	}
+
+	if !runsControlPlane {
+		if !BastionSupported(resources.Shoot.Spec.Provider.Type, resources.ControllerRegistrations) {
+			return nil, fmt.Errorf("bastion resource not supported by any controller registration")
+		}
 	}
 
 	return NewGardenadmBotanistFromResources(ctx, log, clientSet, resources, runsControlPlane)
@@ -460,4 +467,14 @@ func shootUID(fs afero.Afero) (types.UID, error) {
 	}
 
 	return types.UID(content), nil
+}
+
+// BastionSupported indicates whether any of the given controller registrations supports the bastion resource kind.
+// Exposed for testing.
+func BastionSupported(providerType string, registrations []*gardencorev1beta1.ControllerRegistration) bool {
+	return slices.ContainsFunc(registrations, func(r *gardencorev1beta1.ControllerRegistration) bool {
+		return r != nil && slices.ContainsFunc(r.Spec.Resources, func(resource gardencorev1beta1.ControllerResource) bool {
+			return resource.Type == providerType && resource.Kind == "Bastion"
+		})
+	})
 }
