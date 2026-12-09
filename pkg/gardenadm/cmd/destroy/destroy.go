@@ -37,17 +37,17 @@ func NewCommand(globalOpts *cmd.Options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "destroy",
 		Short: "Destroy the infrastructure of a Self-Hosted Shoot Cluster",
-		Long: `Destroy a Self-Hosted Shoot Cluster with managed infrastructure that was created with ` + "`gardenadm bootstrap`" + `.
+		Long: `Destroy a Self-Hosted Shoot Cluster with managed infrastructure that was created with "gardenadm bootstrap".
 
-Like ` + "`gardenadm bootstrap`" + `, this command deploys the provider extensions and ` + "`machine-controller-manager`" + ` to a
-temporary bootstrap cluster. There, it restores the ` + "`Infrastructure`" + `, ` + "`Worker`" + `, ` + "`DNSRecord`" + `, and
-` + "`SelfHostedShootExposure`" + ` resources from the ` + "`ShootState`" + ` and deletes them. This deletes the machines, the
+Like "gardenadm bootstrap", this command deploys the provider extensions and machine-controller-manager to a
+temporary bootstrap cluster. There, it restores the Infrastructure, Worker, DNSRecord, and
+SelfHostedShootExposure resources from the ShootState and deletes them. This deletes the machines, the
 infrastructure, the DNS records of the API server, and the load balancer exposing the API server.
 
-Passing the kubeconfig of the running shoot cluster with ` + "`--shoot-kubeconfig`" + ` is recommended: the command then
-stops ` + "`gardenlet`" + `, ` + "`cluster-autoscaler`" + `, and ` + "`machine-controller-manager`" + ` in the shoot cluster, reads the current
-` + "`Shoot`" + ` and ` + "`ShootState`" + ` from it, and cleans up the resources created by workloads (e.g., load balancers of
-` + "`Service`" + `s and volumes of ` + "`PersistentVolumeClaim`" + `s) on a best-effort basis before deleting the machines.
+Passing the kubeconfig of the running shoot cluster with --shoot-kubeconfig is recommended: the command then
+stops gardenlet, cluster-autoscaler, and machine-controller-manager in the shoot cluster, reads the current
+Shoot and ShootState from it, and cleans up the resources created by workloads (e.g., load balancers of
+Services and volumes of PersistentVolumeClaims) on a best-effort basis before deleting the machines.
 
 The command stores its state in the bootstrap cluster, so that a re-run with the same bootstrap cluster continues
 where the previous run stopped.
