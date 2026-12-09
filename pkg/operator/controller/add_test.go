@@ -52,7 +52,6 @@ var _ = Describe("#MapToCAInjectionSecrets", func() {
 		gardenClass := resourcesv1alpha1.ResourceManagerClassGarden
 		c := fakeclient.NewClientBuilder().WithObjects(
 			newSecret("eligible", purpose, gardenClass, "true"),
-			newSecret("transitional", purpose, resourcesv1alpha1.ResourceManagerClassGardenTransitional, "true"),
 			newSecret("other-class", purpose, resourcesv1alpha1.ResourceManagerClassShoot, "true"),
 			newSecret("unclassified", purpose, "", "true"),
 			newSecret("disabled", purpose, gardenClass, "false"),
@@ -63,7 +62,7 @@ var _ = Describe("#MapToCAInjectionSecrets", func() {
 		expectedRequest := func(name string) reconcile.Request {
 			return reconcile.Request{NamespacedName: client.ObjectKey{Namespace: "default", Name: name}}
 		}
-		Expect(MapToCAInjectionSecrets(log, c)(context.Background(), nil)).To(ConsistOf(expectedRequest("eligible"), expectedRequest("transitional")))
+		Expect(MapToCAInjectionSecrets(log, c)(context.Background(), nil)).To(ConsistOf(expectedRequest("eligible")))
 	})
 
 	It("should return no requests when listing Secrets fails", func() {
