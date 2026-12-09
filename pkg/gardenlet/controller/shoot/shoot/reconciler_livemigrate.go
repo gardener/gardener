@@ -1106,3 +1106,14 @@ func liveMigratePeer(shoot *gardencorev1beta1.Shoot, ownSeedName string) (seedNa
 		return "", v1beta1helper.LiveMigrationRoleNone
 	}
 }
+
+// finalizeAbortLiveMigration reverts spec.seedName back to the source seed (status.seedName) and removes the
+// live-migrate and abort-live-migrate annotations, returning the shoot to normal reconciliation on the source seed.
+func (r *Reconciler) finalizeAbortLiveMigration(ctx context.Context, shoot *gardencorev1beta1.Shoot) error {
+	patch := client.MergeFrom(shoot.DeepCopy())
+	// Revert spec.seedName to the source seed so the shoot is no longer considered to be migrating.
+	shoot.Spec.SeedName = shoot.Status.SeedName
+	delete(shoot.Annotations, v1beta1constants.AnnotationMigrationLiveMigrate)
+	delete(shoot.Annotations, v1beta1constants.AnnotationMigrationAbortLiveMigrate)
+	return r.GardenClient.Patch(ctx, shoot, patch)
+}
