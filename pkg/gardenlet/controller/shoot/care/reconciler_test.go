@@ -589,6 +589,7 @@ func constraintCheckFunc(fn resultingConstraintFunc) NewConstraintCheckFunc {
 	return func(_ logr.Logger,
 		_ *shootpkg.Shoot,
 		_ client.Client,
+		_ client.Client,
 		_ ShootClientInit,
 		_ clock.Clock,
 	) ConstraintCheck {

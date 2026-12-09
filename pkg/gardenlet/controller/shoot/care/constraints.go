@@ -31,6 +31,7 @@ import (
 	"github.com/gardener/gardener/pkg/gardenlet/operation/botanist/matchers"
 	"github.com/gardener/gardener/pkg/gardenlet/operation/shoot"
 	"github.com/gardener/gardener/pkg/utils"
+	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
 	kuberneteshealth "github.com/gardener/gardener/pkg/utils/kubernetes/health"
 	secretsutils "github.com/gardener/gardener/pkg/utils/secrets"
 	secretsmanager "github.com/gardener/gardener/pkg/utils/secrets/manager"
@@ -105,6 +106,7 @@ func shootControlPlaneNotRunningConstraints(clock clock.Clock, conditions ...gar
 type Constraint struct {
 	shoot *shoot.Shoot
 
+	gardenClient           client.Client
 	seedClient             client.Client
 	initializeShootClients ShootClientInit
 	shootClient            client.Client
@@ -117,6 +119,7 @@ type Constraint struct {
 func NewConstraint(
 	log logr.Logger,
 	shoot *shoot.Shoot,
+	gardenClient client.Client,
 	seedClient client.Client,
 	shootClientInit ShootClientInit,
 	clock clock.Clock,
@@ -124,6 +127,7 @@ func NewConstraint(
 	return &Constraint{
 		clock:                  clock,
 		shoot:                  shoot,
+		gardenClient:           gardenClient,
 		seedClient:             seedClient,
 		initializeShootClients: shootClientInit,
 		log:                    log,
@@ -162,14 +166,14 @@ func (c *Constraint) constraintsChecks(
 		constraints.preservedFailedMachinesAbsent = v1beta1helper.UpdatedConditionWithClock(c.clock, constraints.preservedFailedMachinesAbsent, status, reason, message)
 	}
 
-	status, reason, message, err = c.CheckIfKubernetesVersionIsSupported()
+	status, reason, message, err = c.CheckIfKubernetesVersionIsSupported(ctx, c.gardenClient)
 	if err != nil {
 		constraints.kubernetesVersionSupported = v1beta1helper.UpdatedConditionUnknownErrorWithClock(c.clock, constraints.kubernetesVersionSupported, err)
 	} else {
 		constraints.kubernetesVersionSupported = v1beta1helper.UpdatedConditionWithClock(c.clock, constraints.kubernetesVersionSupported, status, reason, message)
 	}
 
-	status, reason, message, err = c.CheckIfMachineImageVersionIsSupported()
+	status, reason, message, err = c.CheckIfMachineImageVersionIsSupported(ctx, c.gardenClient)
 	if err != nil {
 		constraints.machineImagesVersionSupported = v1beta1helper.UpdatedConditionUnknownErrorWithClock(c.clock, constraints.machineImagesVersionSupported, err)
 	} else {
@@ -371,10 +375,10 @@ func formatLifecycleClassification(name, classification string) string {
 }
 
 // CheckIfKubernetesVersionIsSupported checks if the Shoot's Kubernetes version is classified as supported in the CloudProfile.
-func (c *Constraint) CheckIfKubernetesVersionIsSupported() (gardencorev1beta1.ConditionStatus, string, string, error) {
-	cloudProfile := c.shoot.CloudProfile
-	if cloudProfile == nil {
-		return "", "", "", fmt.Errorf("could not get CloudProfile of shoot to check for supported kubernetes version")
+func (c *Constraint) CheckIfKubernetesVersionIsSupported(ctx context.Context, client client.Client) (gardencorev1beta1.ConditionStatus, string, string, error) {
+	cloudProfile, err := gardenerutils.GetCloudProfile(ctx, client, c.shoot.GetInfo())
+	if err != nil {
+		return "", "", "", fmt.Errorf("could not get CloudProfile of shoot to check for supported kubernetes versions: %w", err)
 	}
 
 	versionFromShoot := c.shoot.GetInfo().Spec.Kubernetes.Version
@@ -429,10 +433,10 @@ func classificationToUrgencyScore(classification gardencorev1beta1.VersionClassi
 }
 
 // CheckIfMachineImageVersionIsSupported checks if all machine image versions in the worker pool of the shoot are classified as supported in the CloudProfile.
-func (c *Constraint) CheckIfMachineImageVersionIsSupported() (gardencorev1beta1.ConditionStatus, string, string, error) {
-	cloudProfile := c.shoot.CloudProfile
-	if cloudProfile == nil {
-		return "", "", "", fmt.Errorf("could not get CloudProfile of shoot to check for supported kubernetes version")
+func (c *Constraint) CheckIfMachineImageVersionIsSupported(ctx context.Context, client client.Client) (gardencorev1beta1.ConditionStatus, string, string, error) {
+	cloudProfile, err := gardenerutils.GetCloudProfile(ctx, client, c.shoot.GetInfo())
+	if err != nil {
+		return "", "", "", fmt.Errorf("could not get CloudProfile of shoot to check for supported machine image versions: %w", err)
 	}
 
 	// Convert CloudProfile MachineImageVersions to a map so we don't have to iterate the whole structure for every worker.

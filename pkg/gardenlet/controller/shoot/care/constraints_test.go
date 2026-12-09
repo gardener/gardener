@@ -467,6 +467,7 @@ var _ = Describe("Constraints", func() {
 		var (
 			ctx                   = context.Background()
 			controlPlaneNamespace = "shoot--foo--bar"
+			gardenClient          client.Client
 			seedClient            client.Client
 			shootClient           client.Client
 
@@ -490,6 +491,7 @@ var _ = Describe("Constraints", func() {
 		)
 
 		BeforeEach(func() {
+			gardenClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.GardenScheme).Build()
 			seedClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.SeedScheme).Build()
 			shootClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.ShootScheme).Build()
 
@@ -501,6 +503,7 @@ var _ = Describe("Constraints", func() {
 			constraint = NewConstraint(
 				GinkgoLogr,
 				shoot,
+				gardenClient,
 				seedClient,
 				func() (kubernetes.Interface, bool, error) {
 					return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), true, nil
@@ -611,6 +614,7 @@ var _ = Describe("Constraints", func() {
 					constraint = NewConstraint(
 						GinkgoLogr,
 						shootPkg,
+						gardenClient,
 						seedClient,
 						func() (kubernetes.Interface, bool, error) {
 							return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), true, nil
@@ -630,6 +634,7 @@ var _ = Describe("Constraints", func() {
 					constraint = NewConstraint(
 						GinkgoLogr,
 						shootPkg,
+						gardenClient,
 						seedClient,
 						func() (kubernetes.Interface, bool, error) {
 							return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), true, nil
@@ -653,6 +658,7 @@ var _ = Describe("Constraints", func() {
 					constraint = NewConstraint(
 						GinkgoLogr,
 						shootPkg,
+						gardenClient,
 						seedClient,
 						func() (kubernetes.Interface, bool, error) {
 							return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), true, nil
@@ -688,6 +694,7 @@ var _ = Describe("Constraints", func() {
 					constraint = NewConstraint(
 						GinkgoLogr,
 						shootPkg,
+						gardenClient,
 						seedClient,
 						func() (kubernetes.Interface, bool, error) {
 							return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), true, nil
@@ -727,7 +734,7 @@ var _ = Describe("Constraints", func() {
 				JustBeforeEach(func() {
 					shootPkg := &shootpkg.Shoot{ControlPlaneNamespace: controlPlaneNamespace}
 					shootPkg.SetInfo(shoot)
-					constraint = NewConstraint(GinkgoLogr, shootPkg, seedClient,
+					constraint = NewConstraint(GinkgoLogr, shootPkg, gardenClient, seedClient,
 						func() (kubernetes.Interface, bool, error) {
 							return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), true, nil
 						}, clock)
@@ -783,7 +790,7 @@ var _ = Describe("Constraints", func() {
 						}
 						shoot.Status.IsHibernated = true
 						shootPkg.SetInfo(shoot)
-						constraint = NewConstraint(GinkgoLogr, shootPkg, seedClient,
+						constraint = NewConstraint(GinkgoLogr, shootPkg, gardenClient, seedClient,
 							func() (kubernetes.Interface, bool, error) {
 								return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), true, nil
 							}, clock)
@@ -878,6 +885,7 @@ var _ = Describe("Constraints", func() {
 						hibernatedConstraint = NewConstraint(
 							GinkgoLogr,
 							shootPkg,
+							gardenClient,
 							seedClient,
 							func() (kubernetes.Interface, bool, error) {
 								return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), true, nil
@@ -936,6 +944,7 @@ var _ = Describe("Constraints", func() {
 						constraint = NewConstraint(
 							GinkgoLogr,
 							shootPkg,
+							gardenClient,
 							seedClient,
 							func() (kubernetes.Interface, bool, error) {
 								return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), true, nil
@@ -1106,15 +1115,19 @@ var _ = Describe("Constraints", func() {
 					}
 					shoot.SetInfo(&gardencorev1beta1.Shoot{
 						Spec: gardencorev1beta1.ShootSpec{
+							CloudProfile: &gardencorev1beta1.CloudProfileReference{Name: "test-profile", Kind: "CloudProfile"},
 							Kubernetes: gardencorev1beta1.Kubernetes{
 								Version: kubernetesVersion,
 							},
 						},
 					})
+					shoot.CloudProfile.Name = "test-profile"
+					Expect(gardenClient.Create(ctx, shoot.CloudProfile)).To(Succeed())
 
 					return NewConstraint(
 						GinkgoLogr,
 						shoot,
+						gardenClient,
 						seedClient,
 						func() (kubernetes.Interface, bool, error) {
 							return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), true, nil
@@ -1126,48 +1139,48 @@ var _ = Describe("Constraints", func() {
 
 			It("should return a 'true' condition when the Kubernetes version is supported", func() {
 				constraint = createConstraint(-24, 24, 24, 24, "0.42")
-				status, reason, message, err := constraint.CheckIfKubernetesVersionIsSupported()
+				status, reason, message, err := constraint.CheckIfKubernetesVersionIsSupported(ctx, gardenClient)
 				Expect(err).NotTo(HaveOccurred())
 				expectTrueCondition(status, reason, message)
 			})
 
 			It("should return a 'false' condition when the Kubernetes version is deprecated", func() {
 				constraint = createConstraint(24, -24, 24, 24, "0.42")
-				status, reason, message, err := constraint.CheckIfKubernetesVersionIsSupported()
+				status, reason, message, err := constraint.CheckIfKubernetesVersionIsSupported(ctx, gardenClient)
 				Expect(err).NotTo(HaveOccurred())
 				expectFalseCondition(status, reason, message, gardencorev1beta1.ClassificationDeprecated, "KubernetesVersionLifecycleClassificationDeprecated")
 			})
 
 			It("should return a 'false' condition when the Kubernetes version is expired", func() {
 				constraint = createConstraint(24, 24, -24, 24, "0.42")
-				status, reason, message, err := constraint.CheckIfKubernetesVersionIsSupported()
+				status, reason, message, err := constraint.CheckIfKubernetesVersionIsSupported(ctx, gardenClient)
 				Expect(err).NotTo(HaveOccurred())
 				expectFalseCondition(status, reason, message, gardencorev1beta1.ClassificationExpired, "KubernetesVersionLifecycleClassificationExpired")
 			})
 
 			It("should return a 'false' condition when the Kubernetes version is in preview", func() {
 				constraint = createConstraint(24, 24, 24, -24, "0.42")
-				status, reason, message, err := constraint.CheckIfKubernetesVersionIsSupported()
+				status, reason, message, err := constraint.CheckIfKubernetesVersionIsSupported(ctx, gardenClient)
 				Expect(err).NotTo(HaveOccurred())
 				expectFalseCondition(status, reason, message, gardencorev1beta1.ClassificationPreview, "KubernetesVersionLifecycleClassificationPreview")
 			})
 
 			It("should return a 'false' condition when the Kubernetes version is unavailable", func() {
 				constraint = createConstraint(24, 24, 24, 24, "0.42")
-				status, reason, message, err := constraint.CheckIfKubernetesVersionIsSupported()
+				status, reason, message, err := constraint.CheckIfKubernetesVersionIsSupported(ctx, gardenClient)
 				Expect(err).NotTo(HaveOccurred())
 				expectFalseCondition(status, reason, message, gardencorev1beta1.ClassificationUnavailable, "KubernetesVersionLifecycleClassificationUnavailable")
 			})
 
 			It("should return a 'false' condition when the Kubernetes version is not found in the lifecycle classification of the CloudProfile", func() {
 				constraint = createConstraint(-24, 24, 24, 24, "0.43")
-				status, reason, message, err := constraint.CheckIfKubernetesVersionIsSupported()
+				status, reason, message, err := constraint.CheckIfKubernetesVersionIsSupported(ctx, gardenClient)
 				Expect(err).NotTo(HaveOccurred())
 				expectUnknownCondition(status, reason, message, "0.43")
 			})
 
 			It("should not panic when the CloudProfile* is nil", func() {
-				_, _, _, err := constraint.CheckIfKubernetesVersionIsSupported()
+				_, _, _, err := constraint.CheckIfKubernetesVersionIsSupported(ctx, gardenClient)
 				Expect(err).To(HaveOccurred())
 			})
 
@@ -1267,6 +1280,7 @@ var _ = Describe("Constraints", func() {
 					}
 					shoot.SetInfo(&gardencorev1beta1.Shoot{
 						Spec: gardencorev1beta1.ShootSpec{
+							CloudProfile: &gardencorev1beta1.CloudProfileReference{Name: "test-profile", Kind: "CloudProfile"},
 							Provider: gardencorev1beta1.Provider{
 								Workers: []gardencorev1beta1.Worker{
 									{
@@ -1289,10 +1303,13 @@ var _ = Describe("Constraints", func() {
 							},
 						},
 					})
+					shoot.CloudProfile.Name = "test-profile"
+					Expect(gardenClient.Create(ctx, shoot.CloudProfile)).To(Succeed())
 
 					return NewConstraint(
 						GinkgoLogr,
 						shoot,
+						gardenClient,
 						seedClient,
 						func() (kubernetes.Interface, bool, error) {
 							return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), true, nil
@@ -1304,55 +1321,55 @@ var _ = Describe("Constraints", func() {
 
 			It("should return a 'true' condition when all MachineImage versions are supported", func() {
 				constraint = createConstraint(-24, 24, 24, 24, "gardenlinux2", "0.43")
-				status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported()
+				status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
 				Expect(err).NotTo(HaveOccurred())
 				expectTrueCondition(status, reason, message)
 			})
 
 			It("should return a 'false' condition when one MachineImage version is deprecated", func() {
 				constraint = createConstraint(24, -24, 24, 24, "gardenlinux2", "0.43")
-				status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported()
+				status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
 				Expect(err).NotTo(HaveOccurred())
 				expectFalseCondition(status, reason, message, gardencorev1beta1.ClassificationDeprecated, "MachineImageVersionsLifecycleClassificationDeprecated")
 			})
 
 			It("should return a 'false' condition when one MachineImage version is expired", func() {
 				constraint = createConstraint(24, 24, -24, 24, "gardenlinux2", "0.43")
-				status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported()
+				status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
 				Expect(err).NotTo(HaveOccurred())
 				expectFalseCondition(status, reason, message, gardencorev1beta1.ClassificationExpired, "MachineImageVersionsLifecycleClassificationExpired")
 			})
 
 			It("should return a 'false' condition when one MachineImage version is in preview", func() {
 				constraint = createConstraint(24, 24, 24, -24, "gardenlinux2", "0.43")
-				status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported()
+				status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
 				Expect(err).NotTo(HaveOccurred())
 				expectFalseCondition(status, reason, message, gardencorev1beta1.ClassificationPreview, "MachineImageVersionsLifecycleClassificationPreview")
 			})
 
 			It("should return a 'false' condition when one MachineImage version is unavailable", func() {
 				constraint = createConstraint(24, 24, 24, 24, "gardenlinux2", "0.43")
-				status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported()
+				status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
 				Expect(err).NotTo(HaveOccurred())
 				expectFalseCondition(status, reason, message, gardencorev1beta1.ClassificationUnavailable, "MachineImageVersionsLifecycleClassificationUnavailable")
 			})
 
 			It("should return a 'false' condition when one MachineImage is not found in the lifecycle classification of the CloudProfile", func() {
 				constraint = createConstraint(24, 24, 24, 24, "gardenlinux3", "0.43")
-				status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported()
+				status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
 				Expect(err).NotTo(HaveOccurred())
 				expectUnknownMachineImageCondition(status, reason, message, "gardenlinux3")
 			})
 
 			It("should return a 'false' condition when the MachineImage version is not found in the lifecycle classification of the CloudProfile", func() {
 				constraint = createConstraint(-24, 24, 24, 24, "gardenlinux2", "0.44")
-				status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported()
+				status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
 				Expect(err).NotTo(HaveOccurred())
 				expectUnknownMachineImageVersionCondition(status, reason, message, "gardenlinux2", "0.44")
 			})
 
 			It("should not panic when the CloudProfile* is nil", func() {
-				_, _, _, err := constraint.CheckIfMachineImageVersionIsSupported()
+				_, _, _, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
 				Expect(err).To(HaveOccurred())
 			})
 
@@ -1387,7 +1404,11 @@ var _ = Describe("Constraints", func() {
 						})
 					}
 
-					shootInfo := &gardencorev1beta1.Shoot{}
+					shootInfo := &gardencorev1beta1.Shoot{
+						Spec: gardencorev1beta1.ShootSpec{
+							CloudProfile: &gardencorev1beta1.CloudProfileReference{Name: "test-profile", Kind: "CloudProfile"},
+						},
+					}
 					for _, classification := range classifications {
 						image := &gardencorev1beta1.ShootMachineImage{Name: machineImage.Name, Version: new(string(classification))}
 						switch classification {
@@ -1407,7 +1428,9 @@ var _ = Describe("Constraints", func() {
 						},
 					}
 					shoot.SetInfo(shootInfo)
-					return NewConstraint(GinkgoLogr, shoot, seedClient,
+					shoot.CloudProfile.Name = "test-profile"
+					Expect(gardenClient.Create(ctx, shoot.CloudProfile)).To(Succeed())
+					return NewConstraint(GinkgoLogr, shoot, gardenClient, seedClient,
 						func() (kubernetes.Interface, bool, error) {
 							return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), true, nil
 						}, clock)
@@ -1428,7 +1451,7 @@ var _ = Describe("Constraints", func() {
 				DescribeTable("should report the most urgent classification regardless of worker order",
 					func(first, second, expectedClassification gardencorev1beta1.VersionClassification, expectedReasonSuffix string) {
 						constraint = createConstraintForClassifications(first, second)
-						status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported()
+						status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
 						Expect(err).NotTo(HaveOccurred())
 
 						switch expectedClassification {
@@ -1449,14 +1472,14 @@ var _ = Describe("Constraints", func() {
 
 				It("should return a 'true' condition when there are no workers", func() {
 					constraint = createConstraintForClassifications()
-					status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported()
+					status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
 					Expect(err).NotTo(HaveOccurred())
 					expectTrueCondition(status, reason, message)
 				})
 
 				It("should handle a nil MachineImage version without panicking", func() {
 					constraint = createConstraintForClassifications("nil-version")
-					status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported()
+					status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
 					Expect(err).NotTo(HaveOccurred())
 					expectUnknownMachineImageCondition(status, reason, message, "gardenlinux")
 				})

@@ -196,6 +196,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (reco
 			updatedConstraints = NewConstraintCheck(
 				log,
 				o.Shoot,
+				r.GardenClient,
 				r.SeedClientSet.Client(),
 				initializeShootClients,
 				clock.RealClock{},
