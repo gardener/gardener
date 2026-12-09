@@ -363,7 +363,10 @@ lIwEl8tStnO9u1JUK4w1e+lC37zI2v5k4WMQmJcolUEMwmZjnCR/
 		)
 
 		DescribeTable("should use the prior internal domain for the internal context during an internal domain migration",
-			func(migrationAddresses []gardencore.ShootAdvertisedAddress, expectedServers map[string]string) {
+			func(caRotationPhase gardencore.CredentialsRotationPhase, migrationAddresses []gardencore.ShootAdvertisedAddress, expectedServers map[string]string) {
+				shoot.Status.Credentials = &gardencore.ShootCredentials{Rotation: &gardencore.ShootCredentialsRotation{
+					CertificateAuthorities: &gardencore.CARotation{Phase: caRotationPhase},
+				}}
 				shoot.Status.AdvertisedAddresses = append([]gardencore.ShootAdvertisedAddress{
 					{Name: "external", URL: "https://foo.bar.external:9443"},
 					{Name: "service-account-issuer", URL: "https://foo.bar.issuer:9443"},
@@ -388,7 +391,7 @@ lIwEl8tStnO9u1JUK4w1e+lC37zI2v5k4WMQmJcolUEMwmZjnCR/
 				Expect(contextNames).To(ConsistOf(slices.Collect(maps.Keys(expectedServers))))
 			},
 
-			Entry("no migration",
+			Entry("no migration", gardencore.CredentialsRotationPhase(""),
 				[]gardencore.ShootAdvertisedAddress{
 					{Name: "internal", URL: "https://foo.bar.internal:9443"},
 				},
@@ -397,7 +400,7 @@ lIwEl8tStnO9u1JUK4w1e+lC37zI2v5k4WMQmJcolUEMwmZjnCR/
 					"baz--test-internal": "https://foo.bar.internal:9443",
 				},
 			),
-			Entry("migration to a new internal domain",
+			Entry("migration to a new internal domain in Preparing", gardencore.RotationPreparing,
 				[]gardencore.ShootAdvertisedAddress{
 					{Name: "internal", URL: "https://foo.bar.internal-new:9443"},
 					{Name: "prior-internal", URL: "https://foo.bar.internal:9443"},
@@ -407,7 +410,27 @@ lIwEl8tStnO9u1JUK4w1e+lC37zI2v5k4WMQmJcolUEMwmZjnCR/
 					"baz--test-internal": "https://foo.bar.internal:9443",
 				},
 			),
-			Entry("migration which disables the internal domain",
+			Entry("migration to a new internal domain in Prepared", gardencore.RotationPrepared,
+				[]gardencore.ShootAdvertisedAddress{
+					{Name: "internal", URL: "https://foo.bar.internal-new:9443"},
+					{Name: "prior-internal", URL: "https://foo.bar.internal:9443"},
+				},
+				map[string]string{
+					"baz--test-external": "https://foo.bar.external:9443",
+					"baz--test-internal": "https://foo.bar.internal-new:9443",
+				},
+			),
+			Entry("migration to a new internal domain in Completing", gardencore.RotationCompleting,
+				[]gardencore.ShootAdvertisedAddress{
+					{Name: "internal", URL: "https://foo.bar.internal-new:9443"},
+					{Name: "prior-internal", URL: "https://foo.bar.internal:9443"},
+				},
+				map[string]string{
+					"baz--test-external": "https://foo.bar.external:9443",
+					"baz--test-internal": "https://foo.bar.internal:9443",
+				},
+			),
+			Entry("migration which disables the internal domain in Preparing", gardencore.RotationPreparing,
 				[]gardencore.ShootAdvertisedAddress{
 					{Name: "prior-internal", URL: "https://foo.bar.internal:9443"},
 				},
@@ -416,13 +439,32 @@ lIwEl8tStnO9u1JUK4w1e+lC37zI2v5k4WMQmJcolUEMwmZjnCR/
 					"baz--test-internal": "https://foo.bar.internal:9443",
 				},
 			),
-			Entry("migration which enables the internal domain",
+			Entry("migration which disables the internal domain in Prepared", gardencore.RotationPrepared,
+				[]gardencore.ShootAdvertisedAddress{
+					{Name: "prior-internal", URL: "https://foo.bar.internal:9443"},
+				},
+				map[string]string{
+					"baz--test-external": "https://foo.bar.external:9443",
+					"baz--test-internal": "https://foo.bar.internal:9443",
+				},
+			),
+			Entry("migration which enables the internal domain in Preparing", gardencore.RotationPreparing,
 				[]gardencore.ShootAdvertisedAddress{
 					{Name: "internal", URL: "https://foo.bar.internal-new:9443"},
 					{Name: "prior-service-account-issuer", URL: "https://foo.bar.external:9443"},
 				},
 				map[string]string{
 					"baz--test-external": "https://foo.bar.external:9443",
+				},
+			),
+			Entry("migration which enables the internal domain in Prepared", gardencore.RotationPrepared,
+				[]gardencore.ShootAdvertisedAddress{
+					{Name: "internal", URL: "https://foo.bar.internal-new:9443"},
+					{Name: "prior-service-account-issuer", URL: "https://foo.bar.external:9443"},
+				},
+				map[string]string{
+					"baz--test-external": "https://foo.bar.external:9443",
+					"baz--test-internal": "https://foo.bar.internal-new:9443",
 				},
 			),
 		)
