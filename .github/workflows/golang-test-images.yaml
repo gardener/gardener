@@ -25,11 +25,11 @@ jobs:
             "images": [
               {
                 "version": "1.26",
-                "image": "golang:1.26.11-bookworm"
+                "image": "golang:1.26.12-bookworm"
               },
               {
                 "version": "1.27",
-                "image": "golang:1.27.4-bookworm"
+                "image": "golang:1.27.5-bookworm"
               }
             ]
           }
