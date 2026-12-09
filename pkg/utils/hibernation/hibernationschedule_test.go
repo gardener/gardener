@@ -76,7 +76,7 @@ var _ = Describe("hibernationschedule", func() {
 
 	Describe("#Next", func() {
 		DescribeTable("should return the correct next occurrence in UTC",
-			func(spec, location string, from, want time.Time) {
+			func(spec, location string, from time.Time, want *time.Time) {
 				var loc *string
 				if location != "" {
 					loc = new(location)
@@ -88,17 +88,17 @@ var _ = Describe("hibernationschedule", func() {
 			Entry("daily 20:00 UTC from midnight → same day 20:00",
 				"0 20 * * *", "",
 				ref,
-				time.Date(2006, 1, 2, 20, 0, 0, 0, time.UTC),
+				new(time.Date(2006, 1, 2, 20, 0, 0, 0, time.UTC)),
 			),
 			Entry("daily 20:00 Europe/Berlin (CET=UTC+1) from midnight UTC → 19:00 UTC",
 				"0 20 * * *", "Europe/Berlin",
 				ref,
-				time.Date(2006, 1, 2, 19, 0, 0, 0, time.UTC),
+				new(time.Date(2006, 1, 2, 19, 0, 0, 0, time.UTC)),
 			),
-			Entry("schedule that never fires → zero time",
+			Entry("schedule that never fires → nil",
 				"35 15 30 2 *", "",
 				ref,
-				time.Time{},
+				nil,
 			),
 		)
 	})

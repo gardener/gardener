@@ -118,8 +118,8 @@ func (r *Reconciler) hibernateOrWakeUpShootBasedOnSchedule(ctx context.Context, 
 func nextHibernationTimeDuration(schedules []hibernationutils.ParsedSchedule, now time.Time) time.Duration {
 	timeStamps := make([]time.Time, 0, len(schedules))
 	for _, schedule := range schedules {
-		if next := schedule.Next(now); !next.IsZero() {
-			timeStamps = append(timeStamps, next)
+		if next := schedule.Next(now); next != nil {
+			timeStamps = append(timeStamps, *next)
 		}
 	}
 

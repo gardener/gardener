@@ -70,17 +70,17 @@ func parseNextHibernationEvents(shoot *gardencorev1beta1.Shoot, now time.Time) (
 
 	for _, s := range schedules {
 		t := s.Next(now)
-		if t.IsZero() {
+		if t == nil {
 			continue
 		}
 		switch s.Operation {
 		case hibernationutils.Hibernate:
 			if nextHibernateTime == nil || t.Before(*nextHibernateTime) {
-				nextHibernateTime = &t
+				nextHibernateTime = t
 			}
 		case hibernationutils.WakeUp:
 			if nextWakeUpTime == nil || t.Before(*nextWakeUpTime) {
-				nextWakeUpTime = &t
+				nextWakeUpTime = t
 			}
 		}
 	}
