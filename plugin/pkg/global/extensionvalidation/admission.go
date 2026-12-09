@@ -257,7 +257,7 @@ func (e *ExtensionValidator) Validate(_ context.Context, a admission.Attributes,
 		}
 
 		if !apiequality.Semantic.DeepEqual(shoot.Spec, oldShoot.Spec) {
-			validationError = e.validateShoot(kindToExtensions, computeWorkerlessSupportedExtensionTypes(controllerRegistrationList), shoot.Spec, gardencorehelper.IsWorkerless(shoot))
+			validationError = e.validateShoot(kindToExtensions, computeWorkerlessSupportedExtensionTypes(controllerRegistrationList), shoot.Spec, gardencorehelper.IsWorkerless(shoot), "Shoot", field.NewPath("spec"))
 		}
 	}
 
@@ -322,23 +322,25 @@ func (e *ExtensionValidator) validateSeed(kindToExtensions map[string][]extensio
 	return requiredExtensions.areRegistered(kindToExtensions, gardencorev1beta1.ClusterTypeSeed)
 }
 
-func (e *ExtensionValidator) validateShoot(kindToExtensions map[string][]extension, workerlessSupportedExtensionTypes sets.Set[string], spec core.ShootSpec, workerless bool) error {
+// validateShoot validates the extension types used by the given shoot spec, which belongs to an object of the given kind
+// and is found at the given field path within it.
+func (e *ExtensionValidator) validateShoot(kindToExtensions map[string][]extension, workerlessSupportedExtensionTypes sets.Set[string], spec core.ShootSpec, workerless bool, kind string, fldPath *field.Path) error {
 	var (
-		message            = "given Shoot uses non-registered"
+		message            = fmt.Sprintf("given %s uses non-registered", kind)
 		providerTypeMsg    = fmt.Sprintf("%s provider type", message)
-		fldPath            = field.NewPath("spec", "provider", "type")
+		providerTypePath   = fldPath.Child("provider", "type")
 		requiredExtensions = requiredExtensions{}
 		result             error
 	)
 
 	if !workerless {
 		requiredExtensions = append(requiredExtensions,
-			requiredExtension{extensionsv1alpha1.ControlPlaneResource, spec.Provider.Type, providerTypeMsg, fldPath},
-			requiredExtension{extensionsv1alpha1.InfrastructureResource, spec.Provider.Type, providerTypeMsg, fldPath},
-			requiredExtension{extensionsv1alpha1.WorkerResource, spec.Provider.Type, providerTypeMsg, fldPath},
+			requiredExtension{extensionsv1alpha1.ControlPlaneResource, spec.Provider.Type, providerTypeMsg, providerTypePath},
+			requiredExtension{extensionsv1alpha1.InfrastructureResource, spec.Provider.Type, providerTypeMsg, providerTypePath},
+			requiredExtension{extensionsv1alpha1.WorkerResource, spec.Provider.Type, providerTypeMsg, providerTypePath},
 		)
 		if spec.Networking != nil && spec.Networking.Type != nil {
-			requiredExtensions = append(requiredExtensions, requiredExtension{extensionsv1alpha1.NetworkResource, *spec.Networking.Type, fmt.Sprintf("%s networking type", message), field.NewPath("spec", "networking", "type")})
+			requiredExtensions = append(requiredExtensions, requiredExtension{extensionsv1alpha1.NetworkResource, *spec.Networking.Type, fmt.Sprintf("%s networking type", message), fldPath.Child("networking", "type")})
 		}
 	}
 
@@ -349,19 +351,19 @@ func (e *ExtensionValidator) validateShoot(kindToExtensions map[string][]extensi
 			}
 
 			if provider.Primary != nil && *provider.Primary {
-				requiredExtensions = append(requiredExtensions, requiredExtension{extensionsv1alpha1.DNSRecordResource, *provider.Type, fmt.Sprintf("%s extension type", message), field.NewPath("spec", "dns", "providers").Index(i).Child("type")})
+				requiredExtensions = append(requiredExtensions, requiredExtension{extensionsv1alpha1.DNSRecordResource, *provider.Type, fmt.Sprintf("%s extension type", message), fldPath.Child("dns", "providers").Index(i).Child("type")})
 			}
 		}
 	}
 
 	for i, ext := range spec.Extensions {
-		requiredExtensions = append(requiredExtensions, requiredExtension{extensionsv1alpha1.ExtensionResource, ext.Type, fmt.Sprintf("%s extension type", message), field.NewPath("spec", "extensions").Index(i).Child("type")})
+		requiredExtensions = append(requiredExtensions, requiredExtension{extensionsv1alpha1.ExtensionResource, ext.Type, fmt.Sprintf("%s extension type", message), fldPath.Child("extensions").Index(i).Child("type")})
 	}
 
 	for i, worker := range spec.Provider.Workers {
 		if worker.CRI != nil {
 			for j, cr := range worker.CRI.ContainerRuntimes {
-				requiredExtensions = append(requiredExtensions, requiredExtension{extensionsv1alpha1.ContainerRuntimeResource, cr.Type, fmt.Sprintf("%s container runtime type", message), field.NewPath("spec", "provider", "workers").Index(i).Child("cri", "containerRuntimes").Index(j).Child("type")})
+				requiredExtensions = append(requiredExtensions, requiredExtension{extensionsv1alpha1.ContainerRuntimeResource, cr.Type, fmt.Sprintf("%s container runtime type", message), fldPath.Child("provider", "workers").Index(i).Child("cri", "containerRuntimes").Index(j).Child("type")})
 			}
 		}
 
@@ -369,10 +371,10 @@ func (e *ExtensionValidator) validateShoot(kindToExtensions map[string][]extensi
 			continue
 		}
 
-		requiredExtensions = append(requiredExtensions, requiredExtension{extensionsv1alpha1.OperatingSystemConfigResource, worker.Machine.Image.Name, fmt.Sprintf("%s operating system type", message), field.NewPath("spec", "provider", "workers").Index(i).Child("machine", "image", "name")})
+		requiredExtensions = append(requiredExtensions, requiredExtension{extensionsv1alpha1.OperatingSystemConfigResource, worker.Machine.Image.Name, fmt.Sprintf("%s operating system type", message), fldPath.Child("provider", "workers").Index(i).Child("machine", "image", "name")})
 
 		if worker.ControlPlane != nil && worker.ControlPlane.Exposure != nil && worker.ControlPlane.Exposure.Extension != nil {
-			requiredExtensions = append(requiredExtensions, requiredExtension{extensionsv1alpha1.SelfHostedShootExposureResource, *worker.ControlPlane.Exposure.Extension.Type, fmt.Sprintf("%s self hosted shoot exposure type", message), field.NewPath("spec", "provider", "workers").Index(i).Child("controlPlane", "exposure", "type")})
+			requiredExtensions = append(requiredExtensions, requiredExtension{extensionsv1alpha1.SelfHostedShootExposureResource, *worker.ControlPlane.Exposure.Extension.Type, fmt.Sprintf("%s self hosted shoot exposure type", message), fldPath.Child("provider", "workers").Index(i).Child("controlPlane", "exposure", "type")})
 		}
 	}
 
