@@ -203,15 +203,16 @@ func (g *gardenerAPIServer) Deploy(ctx context.Context) error {
 		return err
 	}
 
-	// When the virtual resources already exist, update them only after the runtime rollout is healthy and no longer
+	// Once the virtual ManagedResource has been reconciled at least once (best-effort check via non-empty
+	// .status.resources), update the virtual resources only after the runtime rollout is healthy and no longer
 	// progressing. During garden CA rotation, all gardener-apiserver pods must serve the new server certificate before
-	// the APIService CA bundles drop the previous CA. On the first deployment, the pods cannot become ready before the
-	// virtual resources (RBAC, Service, EndpointSlice) exist, so waiting here would block the rollout forever.
-	virtualResourcesExist, err := g.virtualManagedResourceExists(ctx)
+	// the APIService CA bundles drop the previous CA. Before the virtual resources (RBAC, Service, EndpointSlice) have
+	// been reconciled, the pods cannot become ready, so waiting here would block the rollout forever.
+	virtualResourcesDeployed, err := g.virtualResourcesDeployed(ctx)
 	if err != nil {
 		return err
 	}
-	if virtualResourcesExist {
+	if virtualResourcesDeployed {
 		timeoutCtx, cancel := context.WithTimeout(ctx, TimeoutWaitForManagedResource)
 		defer cancel()
 		if err := managedresources.WaitUntilHealthyAndNotProgressing(timeoutCtx, g.apiReader, g.namespace, ManagedResourceNameRuntime); err != nil {
@@ -219,8 +220,9 @@ func (g *gardenerAPIServer) Deploy(ctx context.Context) error {
 		}
 	}
 
-	// The runtime Service's cluster IP is needed for the virtual Endpoints/EndpointSlice. On the first deployment
-	// nothing above waits for the runtime ManagedResource, so the Service may not have been created yet.
+	// The runtime Service's cluster IP is needed for the virtual Endpoints/EndpointSlice. Before the virtual
+	// ManagedResource has been reconciled, nothing above waits for the runtime ManagedResource, so the Service may not
+	// have been created yet.
 	serviceRuntime := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: serviceName, Namespace: g.namespace}}
 	if err := retry.UntilTimeout(ctx, intervalWaitServiceRuntime, timeoutWaitServiceRuntime, func(ctx context.Context) (bool, error) {
 		if err := g.client.Get(ctx, client.ObjectKeyFromObject(serviceRuntime), serviceRuntime); err != nil {
@@ -268,14 +270,15 @@ func (g *gardenerAPIServer) Deploy(ctx context.Context) error {
 	return managedresources.CreateForShootWithLabels(ctx, g.client, g.namespace, ManagedResourceNameVirtual, managedresources.LabelValueGardener, false, managedResourceLabels, virtualResources)
 }
 
-func (g *gardenerAPIServer) virtualManagedResourceExists(ctx context.Context) (bool, error) {
-	if err := g.client.Get(ctx, client.ObjectKey{Name: ManagedResourceNameVirtual, Namespace: g.namespace}, &resourcesv1alpha1.ManagedResource{}); err != nil {
+func (g *gardenerAPIServer) virtualResourcesDeployed(ctx context.Context) (bool, error) {
+	managedResource := &resourcesv1alpha1.ManagedResource{}
+	if err := g.client.Get(ctx, client.ObjectKey{Name: ManagedResourceNameVirtual, Namespace: g.namespace}, managedResource); err != nil {
 		if apierrors.IsNotFound(err) {
 			return false, nil
 		}
 		return false, fmt.Errorf("failed reading ManagedResource %s/%s: %w", g.namespace, ManagedResourceNameVirtual, err)
 	}
-	return true, nil
+	return len(managedResource.Status.Resources) > 0, nil
 }
 
 func (g *gardenerAPIServer) Destroy(ctx context.Context) error {
@@ -292,8 +295,8 @@ func (g *gardenerAPIServer) Wait(ctx context.Context) error {
 	timeoutCtx, cancel := context.WithTimeout(ctx, TimeoutWaitForManagedResource)
 	defer cancel()
 
-	// Deploy waits for the runtime rollout before it updates existing virtual resources. On the first deployment it
-	// cannot, so Wait still checks that the runtime ManagedResource is healthy and no longer progressing.
+	// Deploy waits for the runtime rollout once the virtual ManagedResource has been reconciled at least once. Before
+	// that it cannot, so Wait still checks that the runtime ManagedResource is healthy and no longer progressing.
 	if err := managedresources.WaitUntilHealthyAndNotProgressing(timeoutCtx, g.apiReader, g.namespace, ManagedResourceNameRuntime); err != nil {
 		return err
 	}

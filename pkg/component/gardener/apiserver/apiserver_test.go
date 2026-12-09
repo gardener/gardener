@@ -750,12 +750,24 @@ var _ = Describe("GardenerAPIServer", func() {
 				Expect(fakeAPIReader.Update(ctx, runtimeManagedResource)).To(Succeed())
 			})
 
-			It("should fail and not update the virtual resources when they already exist", func() {
+			It("should fail and not update the virtual resources when they were already reconciled", func() {
 				Expect(fakeClient.Create(ctx, &resourcesv1alpha1.ManagedResource{
 					ObjectMeta: metav1.ObjectMeta{
 						Name:       managedResourceNameVirtual,
 						Namespace:  namespace,
 						Generation: 1,
+					},
+					Status: resourcesv1alpha1.ManagedResourceStatus{
+						Resources: []resourcesv1alpha1.ObjectReference{
+							{
+								ObjectReference: corev1.ObjectReference{
+									APIVersion: "v1",
+									Kind:       "Service",
+									Namespace:  "kube-system",
+									Name:       "gardener-apiserver",
+								},
+							},
+						},
 					},
 				})).To(Succeed())
 
@@ -766,6 +778,22 @@ var _ = Describe("GardenerAPIServer", func() {
 				for _, secret := range secretList.Items {
 					Expect(secret.Name).NotTo(HavePrefix(managedResourceSecretVirtual.Name))
 				}
+			})
+
+			It("should not wait and deploy the virtual resources when the virtual ManagedResource exists but was not reconciled yet", func() {
+				Expect(fakeClient.Create(ctx, &resourcesv1alpha1.ManagedResource{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:       managedResourceNameVirtual,
+						Namespace:  namespace,
+						Generation: 1,
+					},
+				})).To(Succeed())
+
+				Expect(deployer.Deploy(ctx)).To(Succeed())
+
+				Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(managedResourceVirtual), managedResourceVirtual)).To(Succeed())
+				Expect(managedResourceVirtual.Spec.SecretRefs).To(HaveLen(1))
+				Expect(managedResourceVirtual.Spec.SecretRefs[0].Name).To(HavePrefix(managedResourceSecretVirtual.Name))
 			})
 
 			It("should not wait and deploy the virtual resources on the first deployment", func() {
