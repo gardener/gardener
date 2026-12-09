@@ -932,9 +932,16 @@ func (r *Reconciler) runAbortLiveMigrateShootFlow(ctx context.Context, o *operat
 	var (
 		g = flow.NewGraph("Shoot control plane live migration abort")
 
-		_ = g.Add(flow.Task{
+		destinationCleanup = g.Add(flow.Task{
 			Name: "Cleaning up destination seed after abort",
 			Fn:   r.executeStepOrWait(botanist, role, gardencorev1beta1.ShootLiveMigrationAbortDestinationCleanup, abortDestinationCleanupTaskGroup(botanist, o)),
+		})
+		_ = g.Add(flow.Task{
+			Name:         "Reverting source seed etcd after abort",
+			Fn:           r.executeStepOrWait(botanist, role, gardencorev1beta1.ShootLiveMigrationAbortSourceRevert, abortSourceRevertTaskGroup(botanist)),
+			Dependencies: flow.NewTaskIDs(destinationCleanup),
+			// The destination gardenlet is done once its cleanup has completed. It must not wait for the source revert.
+			SkipIf: role == v1beta1helper.LiveMigrationRoleDestination,
 		})
 	)
 
@@ -1005,6 +1012,42 @@ func abortDestinationCleanupTaskGroup(b *botanistpkg.Botanist, o *operation.Oper
 		Name:         "Waiting until shoot namespace in destination Seed has been deleted",
 		Fn:           skipIfAbsent(b.WaitUntilSeedNamespaceDeleted),
 		Dependencies: flow.NewTaskIDs(deleteNamespace),
+	})
+	return g
+}
+
+// taskGroupAbortSourceRevert is a flow.TaskID for a logical flow.TaskGroup.
+const taskGroupAbortSourceRevert flow.TaskID = "TaskGroupAbortSourceRevert"
+
+// abortSourceRevertTaskGroup reverts the source seed's etcd to a standalone cluster when a live migration is aborted.
+// It also clears the cross-seed live-migration etcd configuration (peer/client URLs, bootstrap, SAN skip) and redeploys the
+// etcd, removes the source etcd member exposure, and restores the shoot's backup entry ownership to the source seed.
+func abortSourceRevertTaskGroup(b *botanistpkg.Botanist) flow.TaskGroup {
+	g := flow.NewTaskGroup(taskGroupAbortSourceRevert)
+
+	deployEtcdWithoutLiveMigration := g.Add(flow.Task{
+		Name: "Removing live migration configuration from source etcd",
+		Fn: func(ctx context.Context) error {
+			b.Shoot.Components.ControlPlane.EtcdMain.SetLiveMigration(nil)
+			return b.DeployEtcd(ctx)
+		},
+	})
+	waitUntilEtcdReady := g.Add(flow.Task{
+		Name:         "Waiting until source etcd is ready after reverting live migration configuration",
+		Fn:           b.WaitUntilEtcdsReady,
+		Dependencies: flow.NewTaskIDs(deployEtcdWithoutLiveMigration),
+	})
+	_ = g.Add(flow.Task{
+		Name:         "Destroying source etcd member exposure",
+		Fn:           b.DestroyEtcdMemberExposure,
+		Dependencies: flow.NewTaskIDs(waitUntilEtcdReady),
+	})
+	_ = g.Add(flow.Task{
+		Name: "Restoring backup entry ownership to the source seed",
+		Fn: func(ctx context.Context) error {
+			return b.Shoot.Components.BackupEntry.Restore(ctx, nil)
+		},
+		Dependencies: flow.NewTaskIDs(waitUntilEtcdReady),
 	})
 	return g
 }
