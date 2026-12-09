@@ -181,7 +181,7 @@ var _ = Describe("Reconciler", func() {
 			func(start, complete string) {
 				shoot.Annotations = map[string]string{"gardener.cloud/operation": start}
 				Expect(gardenClient.Update(ctx, shoot)).To(Succeed())
-				Expect(reconciler.updateShootStatusOperationStart(ctx, shoot, shoot.Status.TechnicalID, gardencorev1beta1.LastOperationTypeReconcile)).To(Succeed())
+				Expect(reconciler.updateShootStatusOperationStart(ctx, shoot, nil, "", shoot.Status.TechnicalID, gardencorev1beta1.LastOperationTypeReconcile)).To(Succeed())
 				Expect(shoot.Status.Credentials.Rotation.SSHKeypair.Phase).To(PointTo(Equal(gardencorev1beta1.RotationPreparing)))
 				initiationTime := shoot.Status.Credentials.Rotation.SSHKeypair.LastInitiationTime.DeepCopy()
 				fakeClock.Step(time.Minute)
@@ -192,7 +192,7 @@ var _ = Describe("Reconciler", func() {
 
 				shoot.Annotations = map[string]string{"gardener.cloud/operation": complete}
 				Expect(gardenClient.Update(ctx, shoot)).To(Succeed())
-				Expect(reconciler.updateShootStatusOperationStart(ctx, shoot, shoot.Status.TechnicalID, gardencorev1beta1.LastOperationTypeReconcile)).To(Succeed())
+				Expect(reconciler.updateShootStatusOperationStart(ctx, shoot, nil, "", shoot.Status.TechnicalID, gardencorev1beta1.LastOperationTypeReconcile)).To(Succeed())
 				Expect(shoot.Status.Credentials.Rotation.SSHKeypair.Phase).To(PointTo(Equal(gardencorev1beta1.RotationCompleting)))
 				Expect(shoot.Status.Credentials.Rotation.SSHKeypair.LastInitiationTime).To(Equal(initiationTime))
 				fakeClock.Step(time.Minute)
