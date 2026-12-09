@@ -203,37 +203,43 @@ func (g *gardenerAPIServer) Deploy(ctx context.Context) error {
 		return err
 	}
 
-	// Once the virtual ManagedResource has been reconciled at least once (best-effort check via non-empty
-	// .status.resources), update the virtual resources only after the runtime rollout is healthy and no longer
-	// progressing. During garden CA rotation, all gardener-apiserver pods must serve the new server certificate before
-	// the APIService CA bundles drop the previous CA. Before the virtual resources (RBAC, Service, EndpointSlice) have
-	// been reconciled, the pods cannot become ready, so waiting here would block the rollout forever.
 	virtualResourcesDeployed, err := g.virtualResourcesDeployed(ctx)
 	if err != nil {
 		return err
 	}
+
+	serviceRuntime := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: serviceName, Namespace: g.namespace}}
 	if virtualResourcesDeployed {
+		// Once the virtual ManagedResource has been reconciled at least once (best-effort check via non-empty
+		// .status.resources), update the virtual resources only after the runtime rollout is healthy and no longer
+		// progressing. During garden CA rotation, all gardener-apiserver pods must serve the new server certificate
+		// before the APIService CA bundles drop the previous CA.
 		timeoutCtx, cancel := context.WithTimeout(ctx, TimeoutWaitForManagedResource)
 		defer cancel()
 		if err := managedresources.WaitUntilHealthyAndNotProgressing(timeoutCtx, g.apiReader, g.namespace, ManagedResourceNameRuntime); err != nil {
 			return err
 		}
-	}
 
-	// The runtime Service's cluster IP is needed for the virtual Endpoints/EndpointSlice. Before the virtual
-	// ManagedResource has been reconciled, nothing above waits for the runtime ManagedResource, so the Service may not
-	// have been created yet.
-	serviceRuntime := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: serviceName, Namespace: g.namespace}}
-	if err := retry.UntilTimeout(ctx, intervalWaitServiceRuntime, timeoutWaitServiceRuntime, func(ctx context.Context) (bool, error) {
+		// The runtime Service's cluster IP is needed for the virtual Endpoints/EndpointSlice. Since the runtime
+		// ManagedResource is healthy, the Service is guaranteed to exist.
 		if err := g.client.Get(ctx, client.ObjectKeyFromObject(serviceRuntime), serviceRuntime); err != nil {
-			if apierrors.IsNotFound(err) {
-				return retry.MinorError(fmt.Errorf("service %s was not yet created", client.ObjectKeyFromObject(serviceRuntime)))
-			}
-			return retry.SevereError(fmt.Errorf("unexpected error while retrieving service %s: %w", client.ObjectKeyFromObject(serviceRuntime), err))
+			return fmt.Errorf("failed reading service %s: %w", client.ObjectKeyFromObject(serviceRuntime), err)
 		}
-		return retry.Ok()
-	}); err != nil {
-		return fmt.Errorf("failed waiting for service %s to get created by gardener-resource-manager: %w", client.ObjectKeyFromObject(serviceRuntime), err)
+	} else {
+		// Before the virtual ManagedResource has been reconciled, the pods cannot become ready (they depend on the
+		// virtual RBAC, Service, and EndpointSlice), so nothing waits for the runtime ManagedResource and the runtime
+		// Service may not exist yet. Wait for it so its cluster IP can be used for the virtual Endpoints/EndpointSlice.
+		if err := retry.UntilTimeout(ctx, intervalWaitServiceRuntime, timeoutWaitServiceRuntime, func(ctx context.Context) (bool, error) {
+			if err := g.client.Get(ctx, client.ObjectKeyFromObject(serviceRuntime), serviceRuntime); err != nil {
+				if apierrors.IsNotFound(err) {
+					return retry.MinorError(fmt.Errorf("service %s was not yet created", client.ObjectKeyFromObject(serviceRuntime)))
+				}
+				return retry.SevereError(fmt.Errorf("unexpected error while retrieving service %s: %w", client.ObjectKeyFromObject(serviceRuntime), err))
+			}
+			return retry.Ok()
+		}); err != nil {
+			return fmt.Errorf("failed waiting for service %s to get created by gardener-resource-manager: %w", client.ObjectKeyFromObject(serviceRuntime), err)
+		}
 	}
 
 	err = virtualRegistry.Add(
