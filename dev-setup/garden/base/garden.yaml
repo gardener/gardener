@@ -8,9 +8,9 @@ spec:
     - name: primary
       type: local
       credentialsRef:
-        apiVersion: v1
-        kind: Secret
-        name: garden-dns-local
+        apiVersion: operator.gardener.cloud/v1alpha1
+        kind: ServiceAccountExternalIdentity
+        name: dns-local
   runtimeCluster:
     ingress:
       domains:
@@ -45,9 +45,9 @@ spec:
         backup:
           provider: local
           credentialsRef:
-            apiVersion: v1
-            kind: Secret
-            name: virtual-garden-etcd-main-backup-local
+            apiVersion: operator.gardener.cloud/v1alpha1
+            kind: ServiceAccountExternalIdentity
+            name: backup-local
         storage:
           capacity: 25Gi
       events:
