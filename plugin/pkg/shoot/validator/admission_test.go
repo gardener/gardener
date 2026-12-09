@@ -7009,6 +7009,45 @@ var _ = Describe("validator", func() {
 				})
 			})
 
+			Context("live-migrate annotation removal", func() {
+				updateAttrs := func() admission.Attributes {
+					return admission.NewAttributesRecord(&shoot, &oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
+				}
+
+				BeforeEach(func() {
+					// Live migration in progress: spec.seedName points to the destination, status.seedName to the source.
+					oldShoot = *shoot.DeepCopy()
+					oldShoot.Status.SeedName = new(seedName)
+
+					shoot = *oldShoot.DeepCopy()
+					delete(shoot.Annotations, v1beta1constants.AnnotationMigrationLiveMigrate)
+				})
+
+				It("should forbid removing the annotation while a live migration is in progress", func() {
+					err := admissionHandler.Validate(ctx, updateAttrs(), nil)
+					Expect(err).To(BeInvalidError())
+					Expect(err).To(MatchError(ContainSubstring("annotation must not be removed while a live control plane migration is in progress")))
+				})
+
+				It("should allow removing the annotation once the migration has been finalized", func() {
+					oldShoot.Status.SeedName = oldShoot.Spec.SeedName
+					shoot.Status.SeedName = oldShoot.Spec.SeedName
+					Expect(admissionHandler.Validate(ctx, updateAttrs(), nil)).To(Succeed())
+				})
+
+				It("should allow removing the annotation together with reverting spec.seedName when finalizing an abort", func() {
+					metav1.SetMetaDataAnnotation(&oldShoot.ObjectMeta, v1beta1constants.AnnotationMigrationAbortLiveMigrate, "true")
+					shoot.Spec.SeedName = oldShoot.Status.SeedName
+					Expect(admissionHandler.Validate(ctx, updateAttrs(), nil)).To(Succeed())
+				})
+
+				It("should allow other updates that keep the annotation", func() {
+					shoot = *oldShoot.DeepCopy()
+					shoot.Labels = map[string]string{"foo": "bar"}
+					Expect(admissionHandler.Validate(ctx, updateAttrs(), nil)).To(Succeed())
+				})
+			})
+
 			Context("abort live control plane migration", func() {
 				abortAttrs := func() admission.Attributes {
 					return admission.NewAttributesRecord(&shoot, &oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)

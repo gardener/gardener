@@ -1961,20 +1961,30 @@ const defaultInterRegionDistanceThreshold = 180
 //   - the source and destination seeds use the same cloud provider
 //   - the source and destination seeds report the same gardenlet version
 //   - the inter-region distance between the source and destination seeds does not exceed the configured threshold
+//
+// It also forbids removing the live-migrate annotation while a live control plane migration is in progress
+// (spec.seedName differs from status.seedName).
 func (c *validationContext) validateLiveMigrationPrerequisites(
 	operation admission.Operation,
 	seedLister gardencorev1beta1listers.SeedLister,
 	configMapLister kubecorev1listers.ConfigMapLister,
 ) field.ErrorList {
-	if !v1beta1helper.HasLiveMigrationAnnotation(c.shoot.Annotations) {
-		return nil
-	}
-
 	var (
 		allErrs        field.ErrorList
 		annotationPath = field.NewPath("metadata", "annotations").Key(v1beta1constants.AnnotationMigrationLiveMigrate)
 		seedNamePath   = field.NewPath("spec", "seedName")
 	)
+
+	if !v1beta1helper.HasLiveMigrationAnnotation(c.shoot.Annotations) {
+		if operation == admission.Update &&
+			v1beta1helper.HasLiveMigrationAnnotation(c.oldShoot.Annotations) &&
+			c.oldShoot.Status.SeedName != nil && c.oldShoot.Spec.SeedName != nil &&
+			*c.oldShoot.Spec.SeedName != *c.oldShoot.Status.SeedName &&
+			(c.shoot.Spec.SeedName == nil || *c.shoot.Spec.SeedName != *c.oldShoot.Status.SeedName) {
+			return field.ErrorList{field.Forbidden(annotationPath, "annotation must not be removed while a live control plane migration is in progress")}
+		}
+		return nil
+	}
 
 	if !features.DefaultFeatureGate.Enabled(features.LiveControlPlaneMigration) {
 		return field.ErrorList{field.Forbidden(
