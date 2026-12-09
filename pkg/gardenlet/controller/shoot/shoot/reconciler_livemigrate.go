@@ -44,9 +44,12 @@ var liveMigrationStepOwners = map[gardencorev1beta1.ConditionType]v1beta1helper.
 	gardencorev1beta1.ShootLiveMigrationSourceKubeAPIServerDeleted:                 v1beta1helper.LiveMigrationRoleSource,
 	gardencorev1beta1.ShootLiveMigrationMigrationCompleted:                         v1beta1helper.LiveMigrationRoleDestination,
 	gardencorev1beta1.ShootLiveMigrationSourceSeedFinalTeardown:                    v1beta1helper.LiveMigrationRoleSource,
+	// Abort flow steps
+	gardencorev1beta1.ShootLiveMigrationAbortDestinationCleanup: v1beta1helper.LiveMigrationRoleDestination,
+	gardencorev1beta1.ShootLiveMigrationAbortSourceRevert:       v1beta1helper.LiveMigrationRoleSource,
 }
 
-func (r *Reconciler) runLiveMigrateShootFlow(ctx context.Context, o *operation.Operation, role v1beta1helper.LiveMigrationRole) *v1beta1helper.WrappedLastErrors {
+func (r *Reconciler) prepareLiveMigrationFlow(ctx context.Context, o *operation.Operation, role v1beta1helper.LiveMigrationRole) (*botanistpkg.Botanist, *errorsutils.ErrorContext, *v1beta1helper.WrappedLastErrors) {
 	var (
 		botanist        *botanistpkg.Botanist
 		err             error
@@ -77,7 +80,7 @@ func (r *Reconciler) runLiveMigrateShootFlow(ctx context.Context, o *operation.O
 			})
 		}),
 	); err != nil {
-		return v1beta1helper.NewWrappedLastErrors(v1beta1helper.FormatLastErrDescription(err), err)
+		return nil, nil, v1beta1helper.NewWrappedLastErrors(v1beta1helper.FormatLastErrDescription(err), err)
 	}
 
 	// Set before the graph runs so IsRestorePhase() is consistent across every task.
@@ -90,9 +93,18 @@ func (r *Reconciler) runLiveMigrateShootFlow(ctx context.Context, o *operation.O
 	if o.Shoot.GetInfo().Spec.Networking != nil && o.Shoot.GetInfo().Spec.Networking.Nodes != nil {
 		networks, err := shoot.ToNetworks(o.Shoot.GetInfo(), o.Shoot.IsWorkerless)
 		if err != nil {
-			return v1beta1helper.NewWrappedLastErrors(v1beta1helper.FormatLastErrDescription(err), err)
+			return nil, nil, v1beta1helper.NewWrappedLastErrors(v1beta1helper.FormatLastErrDescription(err), err)
 		}
 		o.Shoot.Networks = networks
+	}
+
+	return botanist, errorContext, nil
+}
+
+func (r *Reconciler) runLiveMigrateShootFlow(ctx context.Context, o *operation.Operation, role v1beta1helper.LiveMigrationRole) *v1beta1helper.WrappedLastErrors {
+	botanist, errorContext, err := r.prepareLiveMigrationFlow(ctx, o, role)
+	if err != nil {
+		return err
 	}
 
 	var (
@@ -906,6 +918,32 @@ func sourceSeedFinalTeardownTaskGroup(b *botanistpkg.Botanist, o *operation.Oper
 		Dependencies: flow.NewTaskIDs(waitUntilNamespaceDeleted),
 	})
 	return g
+}
+
+// runAbortLiveMigrateShootFlow runs the abort flow for an in-progress live control plane migration. The destination
+// gardenlet removes the etcd it added and tears down its migration-specific resources; afterwards the source
+// gardenlet reverts its etcd to a standalone cluster and cleans up its migration-specific resources.
+func (r *Reconciler) runAbortLiveMigrateShootFlow(ctx context.Context, o *operation.Operation, role v1beta1helper.LiveMigrationRole) *v1beta1helper.WrappedLastErrors {
+	botanist, errorContext, err := r.prepareLiveMigrationFlow(ctx, o, role)
+	if err != nil {
+		return err
+	}
+
+	var (
+		g = flow.NewGraph("Shoot control plane live migration abort")
+	)
+
+	f := g.Compile()
+	if err := f.Run(ctx, flow.Opts{
+		Log:              botanist.Logger,
+		ProgressReporter: r.newProgressReporter(botanist.ReportShootProgress),
+		ErrorContext:     errorContext,
+		ErrorCleaner:     botanist.CleanShootTaskError,
+	}); err != nil {
+		return v1beta1helper.NewWrappedLastErrors(v1beta1helper.FormatLastErrDescription(err), flow.Errors(err))
+	}
+
+	return nil
 }
 
 // checkGardenletVersionParity returns an error when the local and peer gardenlet versions differ or are not reported.
