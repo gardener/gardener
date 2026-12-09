@@ -52,14 +52,16 @@ var (
 		"resources.gardener.cloud/garbage-collectable-reference": "true",
 	})
 	expectedLabelsWithSkippedWebhooks = utils.MergeStringMaps(expectedLabels, map[string]string{
-		"projected-token-mount.resources.gardener.cloud/skip":                         "true",
-		"seccompprofile.resources.gardener.cloud/skip":                                "true",
-		"networking.resources.gardener.cloud/to-all-shoots-etcd-main-client-tcp-8080": "allowed",
-		"networking.resources.gardener.cloud/to-all-shoots-kube-apiserver-tcp-443":    "allowed",
-		"networking.resources.gardener.cloud/to-all-shoots-prometheus-shoot-tcp-9090": "allowed",
-		"networking.resources.gardener.cloud/to-prometheus-aggregate-tcp-9090":        "allowed",
-		"networking.resources.gardener.cloud/to-prometheus-cache-tcp-9090":            "allowed",
-		"networking.resources.gardener.cloud/to-prometheus-seed-tcp-9090":             "allowed",
+		"projected-token-mount.resources.gardener.cloud/skip":                           "true",
+		"seccompprofile.resources.gardener.cloud/skip":                                  "true",
+		"networking.resources.gardener.cloud/to-all-shoots-etcd-main-client-tcp-8080":   "allowed",
+		"networking.resources.gardener.cloud/to-all-shoots-kube-apiserver-tcp-443":      "allowed",
+		"networking.resources.gardener.cloud/to-all-shoots-prometheus-shoot-tcp-9090":   "allowed",
+		"networking.resources.gardener.cloud/to-all-shoots-vpn-seed-server-0-tcp-15000": "allowed",
+		"networking.resources.gardener.cloud/to-all-shoots-vpn-seed-server-1-tcp-15000": "allowed",
+		"networking.resources.gardener.cloud/to-prometheus-aggregate-tcp-9090":          "allowed",
+		"networking.resources.gardener.cloud/to-prometheus-cache-tcp-9090":              "allowed",
+		"networking.resources.gardener.cloud/to-prometheus-seed-tcp-9090":               "allowed",
 	})
 )
 
