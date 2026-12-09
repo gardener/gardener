@@ -931,6 +931,11 @@ func (r *Reconciler) runAbortLiveMigrateShootFlow(ctx context.Context, o *operat
 
 	var (
 		g = flow.NewGraph("Shoot control plane live migration abort")
+
+		_ = g.Add(flow.Task{
+			Name: "Cleaning up destination seed after abort",
+			Fn:   r.executeStepOrWait(botanist, role, gardencorev1beta1.ShootLiveMigrationAbortDestinationCleanup, abortDestinationCleanupTaskGroup(botanist, o)),
+		})
 	)
 
 	f := g.Compile()
@@ -944,6 +949,64 @@ func (r *Reconciler) runAbortLiveMigrateShootFlow(ctx context.Context, o *operat
 	}
 
 	return nil
+}
+
+// taskGroupAbortDestinationCleanup is a flow.TaskID for a logical flow.TaskGroup.
+const taskGroupAbortDestinationCleanup flow.TaskID = "TaskGroupAbortDestinationCleanup"
+
+// abortDestinationCleanupTaskGroup tears down the destination seed's migration-specific resources when a live
+// migration is aborted.
+func abortDestinationCleanupTaskGroup(b *botanistpkg.Botanist, o *operation.Operation) flow.TaskGroup {
+	var (
+		skipIfAbsent = func(fn flow.TaskFn) flow.TaskFn {
+			return func(ctx context.Context) error {
+				if b.SeedNamespaceObject == nil || b.SeedNamespaceObject.UID == "" {
+					return nil
+				}
+				return fn(ctx)
+			}
+		}
+
+		g = flow.NewTaskGroup(taskGroupAbortDestinationCleanup)
+	)
+
+	checkNamespace := g.Add(flow.Task{
+		Name: "Checking if shoot namespace exists in destination seed",
+		Fn: func(ctx context.Context) error {
+			return checkIfSeedNamespaceExists(ctx, o, b)
+		},
+	})
+	destroyEtcd := g.Add(flow.Task{
+		Name:         "Destroying destination etcd",
+		Fn:           skipIfAbsent(flow.TaskFn(b.DestroyEtcd).RetryUntilTimeout(defaultInterval, defaultTimeout)),
+		Dependencies: flow.NewTaskIDs(checkNamespace),
+	})
+	waitUntilEtcdDeleted := g.Add(flow.Task{
+		Name:         "Waiting until destination etcd has been destroyed",
+		Fn:           skipIfAbsent(flow.TaskFn(b.WaitUntilEtcdsDeleted).RetryUntilTimeout(defaultInterval, defaultTimeout)),
+		Dependencies: flow.NewTaskIDs(destroyEtcd),
+	})
+	destroyEtcdMemberExposure := g.Add(flow.Task{
+		Name:         "Destroying destination etcd member exposure",
+		Fn:           skipIfAbsent(b.DestroyEtcdMemberExposure),
+		Dependencies: flow.NewTaskIDs(waitUntilEtcdDeleted),
+	})
+	destroySourceBackupEntry := g.Add(flow.Task{
+		Name:         "Deleting source backup entry from the destination namespace",
+		Fn:           skipIfAbsent(b.DestroySourceBackupEntry),
+		Dependencies: flow.NewTaskIDs(waitUntilEtcdDeleted),
+	})
+	deleteNamespace := g.Add(flow.Task{
+		Name:         "Deleting shoot namespace in destination Seed",
+		Fn:           skipIfAbsent(flow.TaskFn(b.DeleteSeedNamespace).RetryUntilTimeout(defaultInterval, defaultTimeout)),
+		Dependencies: flow.NewTaskIDs(destroyEtcdMemberExposure, destroySourceBackupEntry),
+	})
+	_ = g.Add(flow.Task{
+		Name:         "Waiting until shoot namespace in destination Seed has been deleted",
+		Fn:           skipIfAbsent(b.WaitUntilSeedNamespaceDeleted),
+		Dependencies: flow.NewTaskIDs(deleteNamespace),
+	})
+	return g
 }
 
 // checkGardenletVersionParity returns an error when the local and peer gardenlet versions differ or are not reported.
