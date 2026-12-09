@@ -134,6 +134,16 @@ var _ = Describe("ManagedSeedSet Validation Tests", func() {
 			Expect(errorList).To(BeEmpty())
 		})
 
+		It("should forbid hibernation schedules that never fire in shootTemplate", func() {
+			managedSeedSet.Spec.ShootTemplate.Spec.Hibernation = &core.Hibernation{Schedules: []core.HibernationSchedule{{Start: new("35 15 30 2 *")}}}
+
+			Expect(ValidateManagedSeedSet(managedSeedSet)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":   Equal(field.ErrorTypeInvalid),
+				"Field":  Equal("spec.shootTemplate.spec.hibernation.schedules[0].start"),
+				"Detail": Equal("cron spec does not fire within the next five years"),
+			}))))
+		})
+
 		DescribeTable("ManagedSeedSet metadata",
 			func(objectMeta metav1.ObjectMeta, matcher gomegatypes.GomegaMatcher) {
 				managedSeedSet.ObjectMeta = objectMeta
@@ -493,6 +503,23 @@ var _ = Describe("ManagedSeedSet Validation Tests", func() {
 			newManagedSeedSet.Spec.ShootTemplate.Spec = newShoot.Spec
 
 			Expect(ValidateManagedSeedSetUpdate(newManagedSeedSet, managedSeedSet)).To(BeEmpty())
+		})
+
+		It("should allow hibernation schedules that never fire in shootTemplate on update if they are unchanged", func() {
+			managedSeedSet.Spec.ShootTemplate.Spec.Hibernation = &core.Hibernation{Schedules: []core.HibernationSchedule{{Start: new("35 15 30 2 *")}}}
+			newManagedSeedSet.Spec.ShootTemplate.Spec.Hibernation = &core.Hibernation{Schedules: []core.HibernationSchedule{{Start: new("35 15 30 2 *")}}}
+
+			Expect(ValidateManagedSeedSetUpdate(newManagedSeedSet, managedSeedSet)).To(BeEmpty())
+		})
+
+		It("should forbid hibernation schedules that never fire in shootTemplate on update if they are changed", func() {
+			managedSeedSet.Spec.ShootTemplate.Spec.Hibernation = &core.Hibernation{Schedules: []core.HibernationSchedule{{Start: new("35 15 30 2 *")}}}
+			newManagedSeedSet.Spec.ShootTemplate.Spec.Hibernation = &core.Hibernation{Schedules: []core.HibernationSchedule{{Start: new("35 15 30 2 *"), End: new("0 8 * * *")}}}
+
+			Expect(ValidateManagedSeedSetUpdate(newManagedSeedSet, managedSeedSet)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":  Equal(field.ErrorTypeInvalid),
+				"Field": Equal("spec.shootTemplate.spec.hibernation.schedules[0].start"),
+			}))))
 		})
 
 		DescribeTable("worker pools count in shootTemplate",

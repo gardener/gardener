@@ -37,12 +37,15 @@ func ValidateManagedSeedSet(managedSeedSet *seedmanagement.ManagedSeedSet) field
 	providerOpts := gardencorevalidation.ProviderValidationOptions{
 		AllowInvalidWorkerPoolsCount: false,
 	}
+	hibernationOpts := gardencorevalidation.HibernationValidationOptions{
+		AllowNeverFiringSchedules: false,
+	}
 
-	return ValidateManagedSeedSetWithOps(managedSeedSet, kubeAPIServerOpts, providerOpts)
+	return ValidateManagedSeedSetWithOps(managedSeedSet, kubeAPIServerOpts, providerOpts, hibernationOpts)
 }
 
 // ValidateManagedSeedSetWithOps validates ManagedSeedSet with given validation options.
-func ValidateManagedSeedSetWithOps(managedSeedSet *seedmanagement.ManagedSeedSet, kubeAPIServerOpts gardencorevalidation.KubeAPIServerValidationOptions, providerOpts gardencorevalidation.ProviderValidationOptions) field.ErrorList {
+func ValidateManagedSeedSetWithOps(managedSeedSet *seedmanagement.ManagedSeedSet, kubeAPIServerOpts gardencorevalidation.KubeAPIServerValidationOptions, providerOpts gardencorevalidation.ProviderValidationOptions, hibernationOpts gardencorevalidation.HibernationValidationOptions) field.ErrorList {
 	allErrs := field.ErrorList{}
 
 	// Ensure namespace is garden
@@ -51,7 +54,7 @@ func ValidateManagedSeedSetWithOps(managedSeedSet *seedmanagement.ManagedSeedSet
 	}
 
 	allErrs = append(allErrs, apivalidation.ValidateObjectMeta(&managedSeedSet.ObjectMeta, true, gardencorevalidation.ValidateName, field.NewPath("metadata"))...)
-	allErrs = append(allErrs, ValidateManagedSeedSetSpec(&managedSeedSet.Spec, kubeAPIServerOpts, providerOpts, field.NewPath("spec"))...)
+	allErrs = append(allErrs, ValidateManagedSeedSetSpec(&managedSeedSet.Spec, kubeAPIServerOpts, providerOpts, hibernationOpts, field.NewPath("spec"))...)
 
 	return allErrs
 }
@@ -70,10 +73,13 @@ func ValidateManagedSeedSetUpdate(newManagedSeedSet, oldManagedSeedSet *seedmana
 	providerOpts := gardencorevalidation.ProviderValidationOptions{
 		AllowInvalidWorkerPoolsCount: gardencorevalidation.ShouldAllowInvalidWorkerPoolsCount(newManagedSeedSet.Spec.ShootTemplate.Spec.Provider, oldManagedSeedSet.Spec.ShootTemplate.Spec.Provider, newManagedSeedSet.Spec.ShootTemplate.Spec.Kubernetes.Version),
 	}
+	hibernationOpts := gardencorevalidation.HibernationValidationOptions{
+		AllowNeverFiringSchedules: gardencorevalidation.ShouldAllowNeverFiringSchedules(newManagedSeedSet.Spec.ShootTemplate.Spec.Hibernation, oldManagedSeedSet.Spec.ShootTemplate.Spec.Hibernation),
+	}
 
 	allErrs = append(allErrs, apivalidation.ValidateObjectMetaUpdate(&newManagedSeedSet.ObjectMeta, &oldManagedSeedSet.ObjectMeta, field.NewPath("metadata"))...)
 	allErrs = append(allErrs, ValidateManagedSeedSetSpecUpdate(&newManagedSeedSet.Spec, &oldManagedSeedSet.Spec, field.NewPath("spec"))...)
-	allErrs = append(allErrs, ValidateManagedSeedSetWithOps(newManagedSeedSet, kubeAPIServerOpts, providerOpts)...)
+	allErrs = append(allErrs, ValidateManagedSeedSetWithOps(newManagedSeedSet, kubeAPIServerOpts, providerOpts, hibernationOpts)...)
 
 	return allErrs
 }
@@ -98,7 +104,7 @@ func ValidateManagedSeedSetStatusUpdate(newManagedSeedSet, oldManagedSeedSet *se
 }
 
 // ValidateManagedSeedSetSpec validates the specification of a ManagedSeed object.
-func ValidateManagedSeedSetSpec(spec *seedmanagement.ManagedSeedSetSpec, kubeAPIServerOpts gardencorevalidation.KubeAPIServerValidationOptions, providerOpts gardencorevalidation.ProviderValidationOptions, fldPath *field.Path) field.ErrorList {
+func ValidateManagedSeedSetSpec(spec *seedmanagement.ManagedSeedSetSpec, kubeAPIServerOpts gardencorevalidation.KubeAPIServerValidationOptions, providerOpts gardencorevalidation.ProviderValidationOptions, hibernationOpts gardencorevalidation.HibernationValidationOptions, fldPath *field.Path) field.ErrorList {
 	allErrs := field.ErrorList{}
 
 	// Ensure replicas is non-negative if specified
@@ -121,7 +127,7 @@ func ValidateManagedSeedSetSpec(spec *seedmanagement.ManagedSeedSetSpec, kubeAPI
 
 	// Validate template and shootTemplate
 	allErrs = append(allErrs, ValidateManagedSeedTemplateForManagedSeedSet(&spec.Template, selector, fldPath.Child("template"))...)
-	allErrs = append(allErrs, ValidateShootTemplateForManagedSeedSet(&spec.ShootTemplate, selector, kubeAPIServerOpts, providerOpts, fldPath.Child("shootTemplate"))...)
+	allErrs = append(allErrs, ValidateShootTemplateForManagedSeedSet(&spec.ShootTemplate, selector, kubeAPIServerOpts, providerOpts, hibernationOpts, fldPath.Child("shootTemplate"))...)
 
 	if spec.UpdateStrategy != nil {
 		allErrs = append(allErrs, validateUpdateStrategy(spec.UpdateStrategy, fldPath.Child("updateStrategy"))...)
@@ -213,12 +219,12 @@ func ValidateManagedSeedTemplateForManagedSeedSet(template *seedmanagement.Manag
 }
 
 // ValidateShootTemplateForManagedSeedSet validates the given ShootTemplate.
-func ValidateShootTemplateForManagedSeedSet(template *gardencore.ShootTemplate, selector labels.Selector, kubeAPIServerOpts gardencorevalidation.KubeAPIServerValidationOptions, providerOpts gardencorevalidation.ProviderValidationOptions, fldPath *field.Path) field.ErrorList {
+func ValidateShootTemplateForManagedSeedSet(template *gardencore.ShootTemplate, selector labels.Selector, kubeAPIServerOpts gardencorevalidation.KubeAPIServerValidationOptions, providerOpts gardencorevalidation.ProviderValidationOptions, hibernationOpts gardencorevalidation.HibernationValidationOptions, fldPath *field.Path) field.ErrorList {
 	allErrs := field.ErrorList{}
 
 	allErrs = append(allErrs, validateTemplateLabels(&template.ObjectMeta, selector, fldPath.Child("metadata"))...)
 	allErrs = append(allErrs, validateIfWorkerless(&template.Spec, fldPath.Child("spec"))...)
-	allErrs = append(allErrs, gardencorevalidation.ValidateShootTemplate(template, kubeAPIServerOpts, providerOpts, fldPath)...)
+	allErrs = append(allErrs, gardencorevalidation.ValidateShootTemplate(template, kubeAPIServerOpts, providerOpts, hibernationOpts, fldPath)...)
 
 	return allErrs
 }
