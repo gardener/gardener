@@ -392,7 +392,8 @@ func (e *ExtensionValidator) validateShoot(kindToExtensions map[string][]extensi
 // Helper functions
 
 // changedSeedSpec returns the seed spec of the given gardenlet configuration if it differs from the one of the old
-// configuration, or nil if it is unchanged or the configuration has no seed config.
+// configuration, or nil if it is unchanged or the configuration has no seed config. It returns an error if a
+// configuration it reads is not a GardenletConfiguration.
 func changedSeedSpec(config, oldConfig runtime.Object) (*core.SeedSpec, error) {
 	seedSpec, err := seedSpecFromGardenletConfig(config)
 	if err != nil || seedSpec == nil {
@@ -411,11 +412,19 @@ func changedSeedSpec(config, oldConfig runtime.Object) (*core.SeedSpec, error) {
 	return seedSpec, nil
 }
 
-// seedSpecFromGardenletConfig returns the seed spec of the given gardenlet configuration, or nil if it is not a
-// GardenletConfiguration or has no seed config.
+// seedSpecFromGardenletConfig returns the seed spec of the given gardenlet configuration, or nil if there is no
+// configuration or it has no seed config. It returns an error if the configuration is not a GardenletConfiguration.
 func seedSpecFromGardenletConfig(config runtime.Object) (*core.SeedSpec, error) {
+	if config == nil {
+		return nil, nil
+	}
+
 	gardenletConfig, ok := config.(*gardenletconfigv1alpha1.GardenletConfiguration)
-	if !ok || gardenletConfig.SeedConfig == nil {
+	if !ok {
+		return nil, fmt.Errorf("expected *gardenletconfigv1alpha1.GardenletConfiguration but got %T", config)
+	}
+
+	if gardenletConfig == nil || gardenletConfig.SeedConfig == nil {
 		return nil, nil
 	}
 

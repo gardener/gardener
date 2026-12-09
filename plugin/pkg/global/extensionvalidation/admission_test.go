@@ -21,6 +21,7 @@ import (
 	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
 	"github.com/gardener/gardener/pkg/apis/seedmanagement"
 	gardencoreinformers "github.com/gardener/gardener/pkg/client/core/informers/externalversions"
+	. "github.com/gardener/gardener/pkg/utils/test/matchers"
 	. "github.com/gardener/gardener/plugin/pkg/global/extensionvalidation"
 )
 
@@ -410,6 +411,40 @@ var _ = Describe("ExtensionValidator", func() {
 		It("should do nothing because the seed config is removed", func() {
 			Expect(admissionHandler.Validate(context.TODO(), newAttributes(newManagedSeed(nil), newManagedSeed(&seedSpec)), nil)).To(Succeed())
 		})
+
+		It("should do nothing because the gardenlet config is not set", func() {
+			managedSeed := newManagedSeed(nil)
+			managedSeed.Spec.Gardenlet.Config = nil
+
+			Expect(admissionHandler.Validate(context.TODO(), newAttributes(managedSeed, nil), nil)).To(Succeed())
+		})
+
+		It("should do nothing because the gardenlet config is a nil GardenletConfiguration", func() {
+			managedSeed := newManagedSeed(nil)
+			managedSeed.Spec.Gardenlet.Config = (*gardenletconfigv1alpha1.GardenletConfiguration)(nil)
+
+			Expect(admissionHandler.Validate(context.TODO(), newAttributes(managedSeed, nil), nil)).To(Succeed())
+		})
+
+		It("should return an error because the gardenlet config is not a GardenletConfiguration", func() {
+			managedSeed := newManagedSeed(nil)
+			managedSeed.Spec.Gardenlet.Config = &metav1.Status{}
+
+			err := admissionHandler.Validate(context.TODO(), newAttributes(managedSeed, nil), nil)
+
+			Expect(err).To(BeInternalServerError())
+			Expect(err).To(MatchError(ContainSubstring("expected *gardenletconfigv1alpha1.GardenletConfiguration but got *v1.Status")))
+		})
+
+		It("should return an error because the old gardenlet config is not a GardenletConfiguration", func() {
+			oldManagedSeed := newManagedSeed(nil)
+			oldManagedSeed.Spec.Gardenlet.Config = &metav1.Status{}
+
+			err := admissionHandler.Validate(context.TODO(), newAttributes(newManagedSeed(&seedSpec), oldManagedSeed), nil)
+
+			Expect(err).To(BeInternalServerError())
+			Expect(err).To(MatchError(ContainSubstring("expected *gardenletconfigv1alpha1.GardenletConfiguration but got *v1.Status")))
+		})
 	})
 
 	Context("Gardenlet", func() {
@@ -526,6 +561,40 @@ var _ = Describe("ExtensionValidator", func() {
 
 		It("should do nothing because the seed config is removed", func() {
 			Expect(admissionHandler.Validate(context.TODO(), newAttributes(newGardenlet(nil), newGardenlet(&seedSpec)), nil)).To(Succeed())
+		})
+
+		It("should do nothing because the gardenlet config is not set", func() {
+			gardenlet := newGardenlet(nil)
+			gardenlet.Spec.Config = nil
+
+			Expect(admissionHandler.Validate(context.TODO(), newAttributes(gardenlet, nil), nil)).To(Succeed())
+		})
+
+		It("should do nothing because the gardenlet config is a nil GardenletConfiguration", func() {
+			gardenlet := newGardenlet(nil)
+			gardenlet.Spec.Config = (*gardenletconfigv1alpha1.GardenletConfiguration)(nil)
+
+			Expect(admissionHandler.Validate(context.TODO(), newAttributes(gardenlet, nil), nil)).To(Succeed())
+		})
+
+		It("should return an error because the gardenlet config is not a GardenletConfiguration", func() {
+			gardenlet := newGardenlet(nil)
+			gardenlet.Spec.Config = &metav1.Status{}
+
+			err := admissionHandler.Validate(context.TODO(), newAttributes(gardenlet, nil), nil)
+
+			Expect(err).To(BeInternalServerError())
+			Expect(err).To(MatchError(ContainSubstring("expected *gardenletconfigv1alpha1.GardenletConfiguration but got *v1.Status")))
+		})
+
+		It("should return an error because the old gardenlet config is not a GardenletConfiguration", func() {
+			oldGardenlet := newGardenlet(nil)
+			oldGardenlet.Spec.Config = &metav1.Status{}
+
+			err := admissionHandler.Validate(context.TODO(), newAttributes(newGardenlet(&seedSpec), oldGardenlet), nil)
+
+			Expect(err).To(BeInternalServerError())
+			Expect(err).To(MatchError(ContainSubstring("expected *gardenletconfigv1alpha1.GardenletConfiguration but got *v1.Status")))
 		})
 	})
 
