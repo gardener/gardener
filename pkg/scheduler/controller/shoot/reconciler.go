@@ -191,7 +191,7 @@ func (r *Reconciler) DetermineSeed(
 	if err != nil {
 		return nil, err
 	}
-	filteredSeeds, err = filterSeedsWithInternalDomainForShootWithoutManagedDomain(filteredSeeds, shoot)
+	filteredSeeds, err = filterSeedsProvidingDomainForShootWithoutManagedDomain(filteredSeeds, shoot)
 	if err != nil {
 		return nil, err
 	}
@@ -439,22 +439,24 @@ func filterSeedsMatchingDomain(seedList []gardencorev1beta1.Seed, shoot *gardenc
 	return seedList, nil
 }
 
-func filterSeedsWithInternalDomainForShootWithoutManagedDomain(seedList []gardencorev1beta1.Seed, shoot *gardencorev1beta1.Shoot) ([]gardencorev1beta1.Seed, error) {
+func filterSeedsProvidingDomainForShootWithoutManagedDomain(seedList []gardencorev1beta1.Seed, shoot *gardencorev1beta1.Shoot) ([]gardencorev1beta1.Seed, error) {
 	if v1beta1helper.ShootHasManagedExternalDomain(shoot) {
 		return seedList, nil
 	}
 
-	var seedsWithInternalDomain []gardencorev1beta1.Seed
+	shootGetsDefaultDomain := !v1beta1helper.ShootUsesUnmanagedDNS(shoot)
+
+	var seedsProvidingDomain []gardencorev1beta1.Seed
 	for _, seed := range seedList {
-		if v1beta1helper.SeedInternalDomainEnabled(seed.Spec.DNS) {
-			seedsWithInternalDomain = append(seedsWithInternalDomain, seed)
+		if v1beta1helper.SeedInternalDomainEnabled(seed.Spec.DNS) || (shootGetsDefaultDomain && len(seed.Spec.DNS.Defaults) > 0) {
+			seedsProvidingDomain = append(seedsProvidingDomain, seed)
 		}
 	}
 
-	if len(seedsWithInternalDomain) == 0 {
-		return nil, fmt.Errorf("none of the %d seeds has an internal domain for new shoots, thus the shoot needs a domain in spec.dns.domain whose DNS provider is not unmanaged", len(seedList))
+	if len(seedsProvidingDomain) == 0 {
+		return nil, fmt.Errorf("none of the %d seeds has an internal domain or a default domain for new shoots, thus the shoot needs a domain in spec.dns.domain whose DNS provider is not unmanaged", len(seedList))
 	}
-	return seedsWithInternalDomain, nil
+	return seedsProvidingDomain, nil
 }
 
 func applyStrategy(log logr.Logger, shoot *gardencorev1beta1.Shoot, seedList []gardencorev1beta1.Seed, strategy schedulerconfigv1alpha1.CandidateDeterminationStrategy, regionConfig *corev1.ConfigMap) ([]gardencorev1beta1.Seed, error) {

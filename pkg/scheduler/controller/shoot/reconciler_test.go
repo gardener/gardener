@@ -1124,10 +1124,11 @@ var _ = Describe("Scheduler_Control", func() {
 		})
 	})
 
-	Context("filterSeedsWithInternalDomainForShootWithoutManagedDomain", func() {
+	Context("filterSeedsProvidingDomainForShootWithoutManagedDomain", func() {
 		var (
 			seedWithInternalDomain    *gardencorev1beta1.Seed
 			seedWithoutInternalDomain *gardencorev1beta1.Seed
+			seedWithDefaultDomain     *gardencorev1beta1.Seed
 			testShoot                 *gardencorev1beta1.Shoot
 		)
 
@@ -1139,6 +1140,10 @@ var _ = Describe("Scheduler_Control", func() {
 			seedWithoutInternalDomain.Name = "seed-without-internal-domain"
 			seedWithoutInternalDomain.Spec.DNS.InternalDomainEnabled = new(false)
 
+			seedWithDefaultDomain = seedWithoutInternalDomain.DeepCopy()
+			seedWithDefaultDomain.Name = "seed-with-default-domain"
+			seedWithDefaultDomain.Spec.DNS.Defaults = []gardencorev1beta1.SeedDNSProviderConfig{{Domain: "example.com"}}
+
 			testShoot = shootBase.DeepCopy()
 		})
 
@@ -1148,7 +1153,7 @@ var _ = Describe("Scheduler_Control", func() {
 				Providers: []gardencorev1beta1.DNSProvider{{Type: new("some-provider"), Primary: new(true)}},
 			}
 
-			result, err := filterSeedsWithInternalDomainForShootWithoutManagedDomain([]gardencorev1beta1.Seed{*seedWithInternalDomain, *seedWithoutInternalDomain}, testShoot)
+			result, err := filterSeedsProvidingDomainForShootWithoutManagedDomain([]gardencorev1beta1.Seed{*seedWithInternalDomain, *seedWithoutInternalDomain}, testShoot)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(result).To(HaveLen(2))
 		})
@@ -1156,7 +1161,7 @@ var _ = Describe("Scheduler_Control", func() {
 		It("should return only seeds with an internal domain when the shoot has no domain", func() {
 			testShoot.Spec.DNS = nil
 
-			result, err := filterSeedsWithInternalDomainForShootWithoutManagedDomain([]gardencorev1beta1.Seed{*seedWithInternalDomain, *seedWithoutInternalDomain}, testShoot)
+			result, err := filterSeedsProvidingDomainForShootWithoutManagedDomain([]gardencorev1beta1.Seed{*seedWithInternalDomain, *seedWithoutInternalDomain}, testShoot)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(result).To(HaveLen(1))
 			Expect(result[0].Name).To(Equal(seedWithInternalDomain.Name))
@@ -1168,7 +1173,7 @@ var _ = Describe("Scheduler_Control", func() {
 				Providers: []gardencorev1beta1.DNSProvider{{Type: new("unmanaged")}},
 			}
 
-			result, err := filterSeedsWithInternalDomainForShootWithoutManagedDomain([]gardencorev1beta1.Seed{*seedWithInternalDomain, *seedWithoutInternalDomain}, testShoot)
+			result, err := filterSeedsProvidingDomainForShootWithoutManagedDomain([]gardencorev1beta1.Seed{*seedWithInternalDomain, *seedWithoutInternalDomain}, testShoot)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(result).To(HaveLen(1))
 			Expect(result[0].Name).To(Equal(seedWithInternalDomain.Name))
@@ -1177,9 +1182,30 @@ var _ = Describe("Scheduler_Control", func() {
 		It("should fail when no seed has an internal domain and the shoot has no domain", func() {
 			testShoot.Spec.DNS = nil
 
-			result, err := filterSeedsWithInternalDomainForShootWithoutManagedDomain([]gardencorev1beta1.Seed{*seedWithoutInternalDomain}, testShoot)
-			Expect(err).To(MatchError("none of the 1 seeds has an internal domain for new shoots, thus the shoot needs a domain in spec.dns.domain whose DNS provider is not unmanaged"))
+			result, err := filterSeedsProvidingDomainForShootWithoutManagedDomain([]gardencorev1beta1.Seed{*seedWithoutInternalDomain}, testShoot)
+			Expect(err).To(MatchError("none of the 1 seeds has an internal domain or a default domain for new shoots, thus the shoot needs a domain in spec.dns.domain whose DNS provider is not unmanaged"))
 			Expect(result).To(BeNil())
+		})
+
+		It("should also return seeds with a default domain when the shoot has no domain", func() {
+			testShoot.Spec.DNS = nil
+
+			result, err := filterSeedsProvidingDomainForShootWithoutManagedDomain([]gardencorev1beta1.Seed{*seedWithInternalDomain, *seedWithoutInternalDomain, *seedWithDefaultDomain}, testShoot)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(result).To(HaveExactElements(
+				HaveField("Name", seedWithInternalDomain.Name),
+				HaveField("Name", seedWithDefaultDomain.Name),
+			))
+		})
+
+		It("should not return seeds with only a default domain when the shoot uses unmanaged DNS without a domain", func() {
+			testShoot.Spec.DNS = &gardencorev1beta1.DNS{
+				Providers: []gardencorev1beta1.DNSProvider{{Type: new("unmanaged")}},
+			}
+
+			result, err := filterSeedsProvidingDomainForShootWithoutManagedDomain([]gardencorev1beta1.Seed{*seedWithInternalDomain, *seedWithDefaultDomain}, testShoot)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(result).To(HaveExactElements(HaveField("Name", seedWithInternalDomain.Name)))
 		})
 	})
 })
