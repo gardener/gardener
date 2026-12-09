@@ -684,6 +684,9 @@ var LiveMigrationConditionOrder = []gardencorev1beta1.ConditionType{
 	gardencorev1beta1.ShootLiveMigrationSourceKubeAPIServerDeleted,
 	gardencorev1beta1.ShootLiveMigrationMigrationCompleted,
 	gardencorev1beta1.ShootLiveMigrationSourceSeedFinalTeardown,
+	// Abort flow steps
+	gardencorev1beta1.ShootLiveMigrationAbortDestinationCleanup,
+	gardencorev1beta1.ShootLiveMigrationAbortSourceRevert,
 }
 
 // IsInLiveMigration returns true if the shoot is undergoing a live control plane migration, i.e. the live-migration
