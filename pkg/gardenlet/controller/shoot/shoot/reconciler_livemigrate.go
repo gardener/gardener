@@ -929,6 +929,14 @@ func (r *Reconciler) runAbortLiveMigrateShootFlow(ctx context.Context, o *operat
 		return err
 	}
 
+	// Destination etcd members that already joined the source cluster must be removed manually before the destination
+	// etcd can be torn down.
+	if role == v1beta1helper.LiveMigrationRoleDestination {
+		if err := botanist.CheckNoDestinationEtcdMemberJoined(ctx); err != nil {
+			return v1beta1helper.NewWrappedLastErrors(v1beta1helper.FormatLastErrDescription(err), err)
+		}
+	}
+
 	var (
 		g = flow.NewGraph("Shoot control plane live migration abort")
 
