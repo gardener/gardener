@@ -46,21 +46,6 @@ var liveMigrationStepOwners = map[gardencorev1beta1.ConditionType]v1beta1helper.
 	gardencorev1beta1.ShootLiveMigrationSourceSeedFinalTeardown:                    v1beta1helper.LiveMigrationRoleSource,
 }
 
-// liveMigrationConditionOrder is the canonical ordering of live migration conditions, matching the flow step sequence.
-// Conditions are sorted by this order when written to status so they always appear in flow order regardless of which
-// gardenlet set them first.
-var liveMigrationConditionOrder = []gardencorev1beta1.ConditionType{
-	gardencorev1beta1.ShootLiveMigrationSourceEtcdPreparedForPeerJoin,
-	gardencorev1beta1.ShootLiveMigrationDestinationEtcdPeersJoined,
-	gardencorev1beta1.ShootLiveMigrationMigrateExtensionsNeededBeforeKubeAPIServer,
-	gardencorev1beta1.ShootLiveMigrationDestinationKubeAPIServerReady,
-	gardencorev1beta1.ShootLiveMigrationMigrateSourceSeedComponents,
-	gardencorev1beta1.ShootLiveMigrationEtcdMigrationComplete,
-	gardencorev1beta1.ShootLiveMigrationSourceKubeAPIServerDeleted,
-	gardencorev1beta1.ShootLiveMigrationMigrationCompleted,
-	gardencorev1beta1.ShootLiveMigrationSourceSeedFinalTeardown,
-}
-
 func (r *Reconciler) runLiveMigrateShootFlow(ctx context.Context, o *operation.Operation, role v1beta1helper.LiveMigrationRole) *v1beta1helper.WrappedLastErrors {
 	var (
 		botanist        *botanistpkg.Botanist
@@ -268,7 +253,7 @@ func (r *Reconciler) patchLiveMigrationConditions(ctx context.Context, shoot *ga
 	}
 	merged := v1beta1helper.MergeConditions(shoot.Status.LiveMigration.Conditions, conditions...)
 	slices.SortStableFunc(merged, func(a, b gardencorev1beta1.Condition) int {
-		return cmp.Compare(slices.Index(liveMigrationConditionOrder, a.Type), slices.Index(liveMigrationConditionOrder, b.Type))
+		return cmp.Compare(slices.Index(v1beta1helper.LiveMigrationConditionOrder, a.Type), slices.Index(v1beta1helper.LiveMigrationConditionOrder, b.Type))
 	})
 	shoot.Status.LiveMigration.Conditions = merged
 
