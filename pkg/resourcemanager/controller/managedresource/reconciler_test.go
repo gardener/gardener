@@ -7,18 +7,27 @@ package managedresource
 import (
 	"context"
 	"errors"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	kubernetesscheme "k8s.io/client-go/kubernetes/scheme"
+	testclock "k8s.io/utils/clock/testing"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	resourcemanagerconfigv1alpha1 "github.com/gardener/gardener/pkg/apis/config/resourcemanager/v1alpha1"
+	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	resourcesv1alpha1 "github.com/gardener/gardener/pkg/apis/resources/v1alpha1"
+	resourcemanagerclient "github.com/gardener/gardener/pkg/resourcemanager/client"
+	resourcemanagerpredicate "github.com/gardener/gardener/pkg/resourcemanager/predicate"
+	. "github.com/gardener/gardener/pkg/utils/test/matchers"
 )
 
 var _ = Describe("Controller", func() {
@@ -242,6 +251,135 @@ var _ = Describe("Controller", func() {
 			err := clearNamespaceSpecFinalizers(ctx, fakeClient, obj)
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring("get error"))
+		})
+	})
+
+	Describe("#Reconcile", func() {
+		var (
+			sourceClient client.Client
+			reconciler   *Reconciler
+
+			secret *corev1.Secret
+			mr     *resourcesv1alpha1.ManagedResource
+			req    reconcile.Request
+		)
+
+		BeforeEach(func(ctx context.Context) {
+			sourceClient = fakeclient.NewClientBuilder().
+				WithScheme(resourcemanagerclient.SourceScheme).
+				WithStatusSubresource(&resourcesv1alpha1.ManagedResource{}).
+				Build()
+			targetClient := fakeclient.NewClientBuilder().
+				WithScheme(resourcemanagerclient.TargetScheme).
+				Build()
+
+			secret = &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "mr-secret",
+					Namespace: "default",
+				},
+				Data: map[string][]byte{
+					"configmap.yaml": []byte(`apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-configmap
+  namespace: default
+`),
+				},
+			}
+
+			mr = &resourcesv1alpha1.ManagedResource{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "test-mr",
+					Namespace: "default",
+				},
+				Spec: resourcesv1alpha1.ManagedResourceSpec{
+					SecretRefs: []corev1.LocalObjectReference{{Name: secret.Name}},
+				},
+			}
+
+			req = reconcile.Request{NamespacedName: client.ObjectKeyFromObject(mr)}
+
+			reconciler = &Reconciler{
+				SourceClient:     sourceClient,
+				TargetClient:     targetClient,
+				TargetScheme:     resourcemanagerclient.TargetScheme,
+				TargetRESTMapper: targetClient.RESTMapper(),
+				Config: resourcemanagerconfigv1alpha1.ManagedResourceControllerConfig{
+					SyncPeriod:          &metav1.Duration{Duration: time.Minute},
+					ManagedByLabelValue: new("gardener"),
+				},
+				Clock:       testclock.NewFakeClock(time.Now()),
+				ClassFilter: resourcemanagerpredicate.NewClassFilter(resourcemanagerconfigv1alpha1.DefaultResourceClass),
+			}
+
+			Expect(sourceClient.Create(ctx, secret)).To(Succeed())
+			Expect(sourceClient.Create(ctx, mr)).To(Succeed())
+		})
+
+		It("should successfully reconcile and requeue after SyncPeriod when all resources are applied", func(ctx context.Context) {
+			result, err := reconciler.Reconcile(ctx, req)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(result).To(Equal(reconcile.Result{RequeueAfter: reconciler.Config.SyncPeriod.Duration}))
+
+			Expect(sourceClient.Get(ctx, client.ObjectKeyFromObject(mr), mr)).To(Succeed())
+			Expect(mr.Status.Conditions).To(ContainCondition(
+				OfType(resourcesv1alpha1.ResourcesApplied),
+				WithStatus(gardencorev1beta1.ConditionTrue),
+				WithReason(resourcesv1alpha1.ConditionApplySucceeded),
+			))
+		})
+
+		DescribeTable("should requeue with fixed interval without returning an error when apply fails with NoMatchError",
+			func(ctx context.Context, applyError error) {
+				reconciler.TargetClient = fakeclient.NewClientBuilder().
+					WithScheme(resourcemanagerclient.TargetScheme).
+					WithInterceptorFuncs(interceptor.Funcs{
+						Create: func(_ context.Context, _ client.WithWatch, _ client.Object, _ ...client.CreateOption) error {
+							return applyError
+						},
+					}).
+					Build()
+
+				result, err := reconciler.Reconcile(ctx, req)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(result).To(Equal(reconcile.Result{RequeueAfter: requeueAfterNoMatch}))
+
+				Expect(sourceClient.Get(ctx, client.ObjectKeyFromObject(mr), mr)).To(Succeed())
+				Expect(mr.Status.Conditions).To(ContainCondition(
+					OfType(resourcesv1alpha1.ResourcesApplied),
+					WithStatus(gardencorev1beta1.ConditionFalse),
+					WithReason(resourcesv1alpha1.ConditionApplyFailed),
+				))
+			},
+			Entry("NoKindMatchError",
+				&meta.NoKindMatchError{},
+			),
+			Entry("NoResourceMatchError",
+				&meta.NoResourceMatchError{},
+			),
+		)
+
+		It("should return an error when apply fails with a non-NoMatchError", func(ctx context.Context) {
+			reconciler.TargetClient = fakeclient.NewClientBuilder().
+				WithScheme(resourcemanagerclient.TargetScheme).
+				WithInterceptorFuncs(interceptor.Funcs{
+					Create: func(_ context.Context, _ client.WithWatch, _ client.Object, _ ...client.CreateOption) error {
+						return errors.New("error")
+					},
+				}).
+				Build()
+
+			result, err := reconciler.Reconcile(ctx, req)
+			Expect(err).To(MatchError(ContainSubstring("could not apply all new resources")))
+			Expect(result).To(Equal(reconcile.Result{}))
+
+			Expect(sourceClient.Get(ctx, client.ObjectKeyFromObject(mr), mr)).To(Succeed())
+			Expect(mr.Status.Conditions).To(ContainCondition(
+				OfType(resourcesv1alpha1.ResourcesApplied),
+				WithStatus(gardencorev1beta1.ConditionFalse),
+				WithReason(resourcesv1alpha1.ConditionApplyFailed),
+			))
 		})
 	})
 })
