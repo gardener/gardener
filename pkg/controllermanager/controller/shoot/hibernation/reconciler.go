@@ -71,8 +71,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 	now := r.Clock.Now()
 	if gardenerutils.IsShootFailedAndUpToDate(shoot) {
 		requeueAfter := nextHibernationTimeDuration(parsedSchedules, now)
-		log.Info("Shoot is in Failed state, requeuing shoot hibernation", "requeueAfter", requeueAfter)
-		return reconcile.Result{RequeueAfter: requeueAfter}, nil
+		if requeueAfter == nil {
+			log.Info("Shoot is in Failed state and no hibernation schedule fires again, stopping reconciliation")
+			return reconcile.Result{}, nil
+		}
+		log.Info("Shoot is in Failed state, requeuing shoot hibernation", "requeueAfter", *requeueAfter)
+		return reconcile.Result{RequeueAfter: *requeueAfter}, nil
 	}
 
 	// Get the schedule which caused the current reconciliation and check whether the shoot should be hibernated or woken up.
@@ -87,8 +91,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 	}
 
 	requeueAfter := nextHibernationTimeDuration(parsedSchedules, now)
-	log.Info("Requeuing shoot hibernation", "requeueAfter", requeueAfter)
-	return reconcile.Result{RequeueAfter: requeueAfter}, nil
+	if requeueAfter == nil {
+		log.Info("No hibernation schedule fires again, stopping reconciliation")
+		return reconcile.Result{}, nil
+	}
+	log.Info("Requeuing shoot hibernation", "requeueAfter", *requeueAfter)
+	return reconcile.Result{RequeueAfter: *requeueAfter}, nil
 }
 
 func (r *Reconciler) hibernateOrWakeUpShootBasedOnSchedule(ctx context.Context, shoot *gardencorev1beta1.Shoot, schedule *hibernationutils.ParsedSchedule, now time.Time) error {
@@ -114,8 +122,8 @@ func (r *Reconciler) hibernateOrWakeUpShootBasedOnSchedule(ctx context.Context, 
 // It adds a 100ms padding to the next requeue to account for Network Time Protocol(NTP) time skews.
 // If the time drifts are adjusted which in most realistic cases would be around 100ms, scheduled hibernation
 // will still be executed without missing the schedule.
-// Schedules that never fire are skipped, and 0 (no requeue) is returned if no schedule fires again.
-func nextHibernationTimeDuration(schedules []hibernationutils.ParsedSchedule, now time.Time) time.Duration {
+// Schedules that never fire are skipped, and nil is returned if no schedule fires again.
+func nextHibernationTimeDuration(schedules []hibernationutils.ParsedSchedule, now time.Time) *time.Duration {
 	timeStamps := make([]time.Time, 0, len(schedules))
 	for _, schedule := range schedules {
 		if next := schedule.Next(now); next != nil {
@@ -124,14 +132,14 @@ func nextHibernationTimeDuration(schedules []hibernationutils.ParsedSchedule, no
 	}
 
 	if len(timeStamps) == 0 {
-		return 0
+		return nil
 	}
 
 	slices.SortFunc(timeStamps, func(a, b time.Time) int {
 		return a.Compare(b)
 	})
 
-	return timeStamps[0].Add(nextScheduleDelta).Sub(now)
+	return new(timeStamps[0].Add(nextScheduleDelta).Sub(now))
 }
 
 // getScheduleWithMostRecentTime returns the ParsedSchedule that contains the schedule with the most recent (previous) execution time.
