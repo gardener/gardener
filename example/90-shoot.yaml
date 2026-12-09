@@ -151,6 +151,7 @@ spec:
     #   - ReadonlyFilesystem
     #   - KernelDeadlock
     #   - DiskPressure
+    #   - NetworkUnavailable
     # sysctls: # optional, allows to specify kernel settings to override defaults
     #   net.ipv4.tcp_wmem: "4096 131072 16777216"
     #   net.ipv4.tcp_rmem: "4096 131072 16777216"
