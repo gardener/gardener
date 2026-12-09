@@ -39,7 +39,7 @@ var _ = Describe("ExtensionValidator", func() {
 		admissionHandler.SetCoreInformerFactory(coreInformerFactory)
 	})
 
-	It("should do nothing because the resource is not BackupBucket, BackupEntry, Seed, ManagedSeed, Gardenlet, or Shoot", func() {
+	It("should do nothing because the resource is not BackupBucket, BackupEntry, Seed, ManagedSeed, ManagedSeedSet, Gardenlet, or Shoot", func() {
 		attrs := admission.NewAttributesRecord(nil, nil, core.Kind("Foo").WithVersion("version"), "", "", core.Resource("foos").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, nil)
 
 		err := admissionHandler.Validate(context.TODO(), attrs, nil)
@@ -595,6 +595,196 @@ var _ = Describe("ExtensionValidator", func() {
 
 			Expect(err).To(BeInternalServerError())
 			Expect(err).To(MatchError(ContainSubstring("expected *gardenletconfigv1alpha1.GardenletConfiguration but got *v1.Status")))
+		})
+	})
+
+	Context("ManagedSeedSet", func() {
+		var (
+			seedSpec = gardencorev1beta1.SeedSpec{
+				Backup: &gardencorev1beta1.Backup{
+					Provider: "bar",
+				},
+			}
+
+			shootSpec = core.ShootSpec{
+				Provider: core.Provider{
+					Type: "foo",
+					Workers: []core.Worker{
+						{
+							Machine: core.Machine{
+								Image: &core.ShootMachineImage{Name: "foo-os"},
+							},
+						},
+					},
+				},
+			}
+
+			newManagedSeedSet = func(seedSpec *gardencorev1beta1.SeedSpec, shootSpec core.ShootSpec) *seedmanagement.ManagedSeedSet {
+				gardenletConfig := &gardenletconfigv1alpha1.GardenletConfiguration{}
+				if seedSpec != nil {
+					gardenletConfig.SeedConfig = &gardenletconfigv1alpha1.SeedConfig{
+						SeedTemplate: gardencorev1beta1.SeedTemplate{Spec: *seedSpec.DeepCopy()},
+					}
+				}
+
+				return &seedmanagement.ManagedSeedSet{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "managedseedset",
+						Namespace: "garden",
+					},
+					Spec: seedmanagement.ManagedSeedSetSpec{
+						Template: seedmanagement.ManagedSeedTemplate{
+							Spec: seedmanagement.ManagedSeedSpec{
+								Gardenlet: seedmanagement.GardenletConfig{
+									Config: gardenletConfig,
+								},
+							},
+						},
+						ShootTemplate: core.ShootTemplate{
+							Spec: *shootSpec.DeepCopy(),
+						},
+					},
+				}
+			}
+
+			newAttributes = func(managedSeedSet, oldManagedSeedSet *seedmanagement.ManagedSeedSet) admission.Attributes {
+				var (
+					oldObj    runtime.Object
+					operation                = admission.Create
+					options   runtime.Object = &metav1.CreateOptions{}
+				)
+				if oldManagedSeedSet != nil {
+					oldObj, operation, options = oldManagedSeedSet, admission.Update, &metav1.UpdateOptions{}
+				}
+
+				return admission.NewAttributesRecord(managedSeedSet, oldObj, seedmanagement.Kind("ManagedSeedSet").WithVersion("version"), managedSeedSet.Namespace, managedSeedSet.Name, seedmanagement.Resource("managedseedsets").WithVersion("version"), "", operation, options, false, nil)
+			}
+
+			registerExtension = func(extensionKind, extensionType string, clusterCompatibility ...gardencorev1beta1.ClusterType) {
+				controllerRegistration := createControllerRegistrationForKindType(extensionKind, extensionType, true, nil, clusterCompatibility...)
+				Expect(coreInformerFactory.Core().V1beta1().ControllerRegistrations().Informer().GetStore().Add(controllerRegistration)).To(Succeed())
+			}
+		)
+
+		BeforeEach(func() {
+			registerExtension(extensionsv1alpha1.ControlPlaneResource, "foo")
+			registerExtension(extensionsv1alpha1.InfrastructureResource, "foo")
+			registerExtension(extensionsv1alpha1.WorkerResource, "foo")
+			registerExtension(extensionsv1alpha1.OperatingSystemConfigResource, "foo-os")
+			registerExtension(extensionsv1alpha1.BackupBucketResource, "bar")
+			registerExtension(extensionsv1alpha1.BackupEntryResource, "bar")
+		})
+
+		It("should allow to create the object without a provider type in the seed config", func() {
+			Expect(admissionHandler.Validate(context.TODO(), newAttributes(newManagedSeedSet(&seedSpec, shootSpec), nil), nil)).To(Succeed())
+		})
+
+		It("should use the provider type of the shoot template if the seed config has none", func() {
+			// Replace the registration from BeforeEach so that the provider type is only registered for shoots.
+			registerExtension(extensionsv1alpha1.ControlPlaneResource, "foo", "shoot")
+
+			err := admissionHandler.Validate(context.TODO(), newAttributes(newManagedSeedSet(&seedSpec, shootSpec), nil), nil)
+
+			Expect(err).To(MatchError(ContainSubstring(`given ManagedSeedSet uses non-registered provider type: spec.template.spec.gardenlet.config.seedConfig.spec.provider.type ("foo")`)))
+			Expect(err).NotTo(MatchError(ContainSubstring("spec.shootTemplate")))
+		})
+
+		It("should report each non-registered extension at its path in the seed config", func() {
+			seedSpec := &gardencorev1beta1.SeedSpec{
+				Provider:   gardencorev1beta1.SeedProvider{Type: "qux"},
+				Backup:     &gardencorev1beta1.Backup{Provider: "lokal"},
+				Ingress:    &gardencorev1beta1.Ingress{},
+				DNS:        gardencorev1beta1.SeedDNS{Provider: &gardencorev1beta1.SeedDNSProvider{Type: "baz"}},
+				Extensions: []gardencorev1beta1.Extension{{Type: "foo1"}},
+			}
+
+			err := admissionHandler.Validate(context.TODO(), newAttributes(newManagedSeedSet(seedSpec, shootSpec), nil), nil)
+
+			Expect(err).To(MatchError(ContainSubstring(`given ManagedSeedSet uses non-registered provider type: spec.template.spec.gardenlet.config.seedConfig.spec.provider.type ("qux")`)))
+			Expect(err).To(MatchError(ContainSubstring(`given ManagedSeedSet uses non-registered backup provider type: spec.template.spec.gardenlet.config.seedConfig.spec.backup.provider ("lokal")`)))
+			Expect(err).To(MatchError(ContainSubstring(`given ManagedSeedSet uses non-registered extension type: spec.template.spec.gardenlet.config.seedConfig.spec.dns.provider.type ("baz")`)))
+			Expect(err).To(MatchError(ContainSubstring(`given ManagedSeedSet uses non-registered extension type: spec.template.spec.gardenlet.config.seedConfig.spec.extensions[0].type ("foo1")`)))
+		})
+
+		It("should report each non-registered extension at its path in the shoot template", func() {
+			shootSpec := core.ShootSpec{
+				Extensions: []core.Extension{{Type: "foo1"}},
+				Networking: &core.Networking{Type: new("foo2")},
+				Provider: core.Provider{
+					Type: "qux",
+					Workers: []core.Worker{
+						{
+							CRI: &core.CRI{Name: "cri", ContainerRuntimes: []core.ContainerRuntime{{Type: "cr1"}}},
+							Machine: core.Machine{
+								Image: &core.ShootMachineImage{Name: "foo3"},
+							},
+						},
+					},
+				},
+			}
+			seedSpec := seedSpec.DeepCopy()
+			seedSpec.Provider.Type = "foo"
+
+			err := admissionHandler.Validate(context.TODO(), newAttributes(newManagedSeedSet(seedSpec, shootSpec), nil), nil)
+
+			Expect(err).To(MatchError(ContainSubstring(`given ManagedSeedSet uses non-registered provider type: spec.shootTemplate.spec.provider.type ("qux")`)))
+			Expect(err).To(MatchError(ContainSubstring(`given ManagedSeedSet uses non-registered networking type: spec.shootTemplate.spec.networking.type ("foo2")`)))
+			Expect(err).To(MatchError(ContainSubstring(`given ManagedSeedSet uses non-registered extension type: spec.shootTemplate.spec.extensions[0].type ("foo1")`)))
+			Expect(err).To(MatchError(ContainSubstring(`given ManagedSeedSet uses non-registered container runtime type: spec.shootTemplate.spec.provider.workers[0].cri.containerRuntimes[0].type ("cr1")`)))
+			Expect(err).To(MatchError(ContainSubstring(`given ManagedSeedSet uses non-registered operating system type: spec.shootTemplate.spec.provider.workers[0].machine.image.name ("foo3")`)))
+			Expect(err).NotTo(MatchError(ContainSubstring("spec.template")))
+		})
+
+		It("should report non-registered extensions in both templates", func() {
+			managedSeedSet := newManagedSeedSet(&seedSpec, shootSpec)
+			managedSeedSet.Spec.Template.Spec.Gardenlet.Config.(*gardenletconfigv1alpha1.GardenletConfiguration).SeedConfig.Spec.Extensions = []gardencorev1beta1.Extension{{Type: "foo1"}}
+			managedSeedSet.Spec.ShootTemplate.Spec.Extensions = []core.Extension{{Type: "foo2"}}
+
+			err := admissionHandler.Validate(context.TODO(), newAttributes(managedSeedSet, nil), nil)
+
+			Expect(err).To(MatchError(ContainSubstring(`given ManagedSeedSet uses non-registered extension type: spec.template.spec.gardenlet.config.seedConfig.spec.extensions[0].type ("foo1")`)))
+			Expect(err).To(MatchError(ContainSubstring(`given ManagedSeedSet uses non-registered extension type: spec.shootTemplate.spec.extensions[0].type ("foo2")`)))
+		})
+
+		It("should do nothing because the templates have not changed", func() {
+			oldManagedSeedSet := newManagedSeedSet(&seedSpec, shootSpec)
+			oldManagedSeedSet.Spec.Template.Spec.Gardenlet.Config.(*gardenletconfigv1alpha1.GardenletConfiguration).SeedConfig.Spec.Extensions = []gardencorev1beta1.Extension{{Type: "foo1"}}
+			oldManagedSeedSet.Spec.ShootTemplate.Spec.Extensions = []core.Extension{{Type: "foo2"}}
+			managedSeedSet := oldManagedSeedSet.DeepCopy()
+			managedSeedSet.Spec.Replicas = new(int32(2))
+
+			Expect(admissionHandler.Validate(context.TODO(), newAttributes(managedSeedSet, oldManagedSeedSet), nil)).To(Succeed())
+		})
+
+		It("should only check the shoot template because the seed config has not changed", func() {
+			oldManagedSeedSet := newManagedSeedSet(&seedSpec, shootSpec)
+			oldManagedSeedSet.Spec.Template.Spec.Gardenlet.Config.(*gardenletconfigv1alpha1.GardenletConfiguration).SeedConfig.Spec.Extensions = []gardencorev1beta1.Extension{{Type: "foo1"}}
+			managedSeedSet := oldManagedSeedSet.DeepCopy()
+			managedSeedSet.Spec.ShootTemplate.Spec.Extensions = []core.Extension{{Type: "foo2"}}
+
+			err := admissionHandler.Validate(context.TODO(), newAttributes(managedSeedSet, oldManagedSeedSet), nil)
+
+			Expect(err).To(MatchError(ContainSubstring(`given ManagedSeedSet uses non-registered extension type: spec.shootTemplate.spec.extensions[0].type ("foo2")`)))
+			Expect(err).NotTo(MatchError(ContainSubstring("spec.template")))
+		})
+
+		It("should only check the seed config because the shoot template has not changed", func() {
+			oldManagedSeedSet := newManagedSeedSet(&seedSpec, shootSpec)
+			oldManagedSeedSet.Spec.ShootTemplate.Spec.Extensions = []core.Extension{{Type: "foo2"}}
+			managedSeedSet := oldManagedSeedSet.DeepCopy()
+			managedSeedSet.Spec.Template.Spec.Gardenlet.Config.(*gardenletconfigv1alpha1.GardenletConfiguration).SeedConfig.Spec.Extensions = []gardencorev1beta1.Extension{{Type: "foo1"}}
+
+			err := admissionHandler.Validate(context.TODO(), newAttributes(managedSeedSet, oldManagedSeedSet), nil)
+
+			Expect(err).To(MatchError(ContainSubstring(`given ManagedSeedSet uses non-registered extension type: spec.template.spec.gardenlet.config.seedConfig.spec.extensions[0].type ("foo1")`)))
+			Expect(err).NotTo(MatchError(ContainSubstring("spec.shootTemplate")))
+		})
+
+		It("should allow to create the object without a gardenlet config", func() {
+			managedSeedSet := newManagedSeedSet(nil, shootSpec)
+			managedSeedSet.Spec.Template.Spec.Gardenlet.Config = nil
+
+			Expect(admissionHandler.Validate(context.TODO(), newAttributes(managedSeedSet, nil), nil)).To(Succeed())
 		})
 	})
 

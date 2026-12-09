@@ -122,7 +122,7 @@ func (e *ExtensionValidator) Validate(_ context.Context, a admission.Attributes,
 	}
 
 	switch a.GetKind().GroupKind() {
-	case core.Kind("BackupBucket"), core.Kind("BackupEntry"), core.Kind("Seed"), core.Kind("Shoot"), seedmanagement.Kind("ManagedSeed"), seedmanagement.Kind("Gardenlet"):
+	case core.Kind("BackupBucket"), core.Kind("BackupEntry"), core.Kind("Seed"), core.Kind("Shoot"), seedmanagement.Kind("ManagedSeed"), seedmanagement.Kind("ManagedSeedSet"), seedmanagement.Kind("Gardenlet"):
 	default:
 		return nil
 	}
@@ -241,6 +241,47 @@ func (e *ExtensionValidator) Validate(_ context.Context, a admission.Attributes,
 		if seedSpec != nil {
 			validationError = e.validateSeed(kindToExtensions, *seedSpec, "Gardenlet", field.NewPath("spec", "config", "seedConfig", "spec"))
 		}
+
+	case seedmanagement.Kind("ManagedSeedSet"):
+		managedSeedSet, ok := a.GetObject().(*seedmanagement.ManagedSeedSet)
+		if !ok {
+			return apierrors.NewBadRequest("could not convert object into ManagedSeedSet object")
+		}
+
+		oldManagedSeedSet := &seedmanagement.ManagedSeedSet{}
+		if oldObj := a.GetOldObject(); oldObj != nil {
+			oldManagedSeedSet, ok = oldObj.(*seedmanagement.ManagedSeedSet)
+			if !ok {
+				return apierrors.NewBadRequest("could not convert old object into ManagedSeedSet object")
+			}
+		}
+
+		seedSpec, err := changedSeedSpec(managedSeedSet.Spec.Template.Spec.Gardenlet.Config, oldManagedSeedSet.Spec.Template.Spec.Gardenlet.Config)
+		if err != nil {
+			return apierrors.NewInternalError(err)
+		}
+
+		var result error
+
+		if seedSpec != nil {
+			// The ManagedSeed admission plugin defaults an empty seed provider type to the one of the shoot, so do the same
+			// here. The shoot provider type is immutable, so this doesn't change whether the seed spec has changed.
+			if seedSpec.Provider.Type == "" {
+				seedSpec.Provider.Type = managedSeedSet.Spec.ShootTemplate.Spec.Provider.Type
+			}
+
+			if err := e.validateSeed(kindToExtensions, *seedSpec, "ManagedSeedSet", field.NewPath("spec", "template", "spec", "gardenlet", "config", "seedConfig", "spec")); err != nil {
+				result = multierror.Append(result, err)
+			}
+		}
+
+		if shootSpec := managedSeedSet.Spec.ShootTemplate.Spec; !apiequality.Semantic.DeepEqual(shootSpec, oldManagedSeedSet.Spec.ShootTemplate.Spec) {
+			if err := e.validateShoot(kindToExtensions, computeWorkerlessSupportedExtensionTypes(controllerRegistrationList), shootSpec, len(shootSpec.Provider.Workers) == 0, "ManagedSeedSet", field.NewPath("spec", "shootTemplate", "spec")); err != nil {
+				result = multierror.Append(result, err)
+			}
+		}
+
+		validationError = result
 
 	case core.Kind("Shoot"):
 		shoot, ok := a.GetObject().(*core.Shoot)
