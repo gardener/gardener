@@ -155,9 +155,9 @@ func ItShouldRejectUnauthenticatedVictoriaLogsRequestInShoot(tc *ShootContext) {
 	GinkgoHelper()
 
 	It("shoot VictoriaLogs ingress should reject unauthenticated request with 401", func(ctx SpecContext) {
-		status, err := logging.QueryVictoriaLogsStatus(ctx, tc.ControlPlaneNamespace, "", "", tc.SeedClientSet)
-		Expect(err).NotTo(HaveOccurred())
-		Expect(status).To(Equal(http.StatusUnauthorized))
+		Eventually(ctx, func() error {
+			return checkVictoriaLogsRejectsRequest(ctx, tc.ControlPlaneNamespace, "", "", tc.SeedClientSet)
+		}).Should(Succeed())
 	}, SpecTimeout(time.Minute))
 }
 
@@ -166,9 +166,9 @@ func ItShouldRejectUnauthenticatedVictoriaLogsRequestInGarden(tc *SeedContext) {
 	GinkgoHelper()
 
 	It("garden VictoriaLogs ingress should reject unauthenticated request with 401", func(ctx SpecContext) {
-		status, err := logging.QueryVictoriaLogsStatus(ctx, "garden", "", "", tc.SeedClientSet)
-		Expect(err).NotTo(HaveOccurred())
-		Expect(status).To(Equal(http.StatusUnauthorized))
+		Eventually(ctx, func() error {
+			return checkVictoriaLogsRejectsRequest(ctx, "garden", "", "", tc.SeedClientSet)
+		}).Should(Succeed())
 	}, SpecTimeout(time.Minute))
 }
 
@@ -177,9 +177,9 @@ func ItShouldRejectWrongCredentialsVictoriaLogsRequestInShoot(tc *ShootContext) 
 	GinkgoHelper()
 
 	It("shoot VictoriaLogs ingress should reject wrong credentials with 401", func(ctx SpecContext) {
-		status, err := logging.QueryVictoriaLogsStatus(ctx, tc.ControlPlaneNamespace, "wrong-user", "wrong-password", tc.SeedClientSet)
-		Expect(err).NotTo(HaveOccurred())
-		Expect(status).To(Equal(http.StatusUnauthorized))
+		Eventually(ctx, func() error {
+			return checkVictoriaLogsRejectsRequest(ctx, tc.ControlPlaneNamespace, "wrong-user", "wrong-password", tc.SeedClientSet)
+		}).Should(Succeed())
 	}, SpecTimeout(time.Minute))
 }
 
@@ -188,9 +188,9 @@ func ItShouldRejectWrongCredentialsVictoriaLogsRequestInGarden(tc *SeedContext) 
 	GinkgoHelper()
 
 	It("garden VictoriaLogs ingress should reject wrong credentials with 401", func(ctx SpecContext) {
-		status, err := logging.QueryVictoriaLogsStatus(ctx, "garden", "wrong-user", "wrong-password", tc.SeedClientSet)
-		Expect(err).NotTo(HaveOccurred())
-		Expect(status).To(Equal(http.StatusUnauthorized))
+		Eventually(ctx, func() error {
+			return checkVictoriaLogsRejectsRequest(ctx, "garden", "wrong-user", "wrong-password", tc.SeedClientSet)
+		}).Should(Succeed())
 	}, SpecTimeout(time.Minute))
 }
 
@@ -423,5 +423,23 @@ func checkLogsPresent(ctx SpecContext, since time.Time, namespace, key, value st
 	if logCount < 1 {
 		return fmt.Errorf("no logs for %s=%s since %s", key, value, since.Format(time.RFC3339Nano))
 	}
+	return nil
+}
+
+// checkVictoriaLogsRejectsRequest sends a single request with the given credentials and verifies that it is rejected
+// with HTTP 401. Errors are returned so that the caller can retry. A different status code stops retrying.
+func checkVictoriaLogsRejectsRequest(ctx SpecContext, namespace, username, password string, k8sClient kubernetes.Interface) error {
+	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	status, err := logging.QueryVictoriaLogsStatus(queryCtx, namespace, username, password, k8sClient)
+	if err != nil {
+		return err
+	}
+
+	if status != http.StatusUnauthorized {
+		StopTrying(fmt.Sprintf("expected HTTP %d, got %d", http.StatusUnauthorized, status)).Now()
+	}
+
 	return nil
 }
