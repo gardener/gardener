@@ -24,6 +24,13 @@ import (
 	versionutils "github.com/gardener/gardener/pkg/utils/version"
 )
 
+// ExtensionPinsAnyComponentVersion reports whether the extension pins at least one component version.
+func ExtensionPinsAnyComponentVersion(extension gardencorev1beta1.Extension) bool {
+	return slices.ContainsFunc(extension.Components, func(component gardencorev1beta1.ShootExtensionComponent) bool {
+		return component.Version != nil
+	})
+}
+
 // HibernationIsEnabled checks if the given shoot's desired state is hibernated.
 func HibernationIsEnabled(shoot *gardencorev1beta1.Shoot) bool {
 	return shoot.Spec.Hibernation != nil && shoot.Spec.Hibernation.Enabled != nil && *shoot.Spec.Hibernation.Enabled
