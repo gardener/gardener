@@ -122,7 +122,7 @@ func (e *ExtensionValidator) Validate(_ context.Context, a admission.Attributes,
 	}
 
 	switch a.GetKind().GroupKind() {
-	case core.Kind("BackupBucket"), core.Kind("BackupEntry"), core.Kind("Seed"), core.Kind("Shoot"), seedmanagement.Kind("ManagedSeed"), seedmanagement.Kind("Gardenlet"):
+	case core.Kind("BackupBucket"), core.Kind("BackupEntry"), core.Kind("Seed"), core.Kind("Shoot"), seedmanagement.Kind("Gardenlet"):
 	default:
 		return nil
 	}
@@ -194,29 +194,6 @@ func (e *ExtensionValidator) Validate(_ context.Context, a admission.Attributes,
 
 		if !apiequality.Semantic.DeepEqual(seed.Spec, oldSeed.Spec) {
 			validationError = e.validateSeed(kindToExtensions, seed.Spec, "Seed", field.NewPath("spec"))
-		}
-
-	case seedmanagement.Kind("ManagedSeed"):
-		managedSeed, ok := a.GetObject().(*seedmanagement.ManagedSeed)
-		if !ok {
-			return apierrors.NewBadRequest("could not convert object into ManagedSeed object")
-		}
-
-		oldManagedSeed := &seedmanagement.ManagedSeed{}
-		if oldObj := a.GetOldObject(); oldObj != nil {
-			oldManagedSeed, ok = oldObj.(*seedmanagement.ManagedSeed)
-			if !ok {
-				return apierrors.NewBadRequest("could not convert old object into ManagedSeed object")
-			}
-		}
-
-		seedSpec, err := changedSeedSpec(managedSeed.Spec.Gardenlet.Config, oldManagedSeed.Spec.Gardenlet.Config)
-		if err != nil {
-			return apierrors.NewInternalError(err)
-		}
-
-		if seedSpec != nil {
-			validationError = e.validateSeed(kindToExtensions, *seedSpec, "ManagedSeed", field.NewPath("spec", "gardenlet", "config", "seedConfig", "spec"))
 		}
 
 	case seedmanagement.Kind("Gardenlet"):
