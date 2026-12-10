@@ -196,6 +196,66 @@ var _ = Describe("Extension component maintenance", func() {
 		})
 	})
 
+	Describe("force-update", func() {
+		const forceReason = "Extension component version expired - force update required"
+
+		BeforeEach(func() {
+			shoot.Spec.Extensions[0].AutoUpdate = &gardencorev1beta1.ExtensionAutoUpdate{Enabled: false}
+		})
+
+		It("should update an expired version to the latest patch version even if auto-update is disabled", func() {
+			extensionProfile.Spec.Components[0].Versions[0].Lifecycle = expired
+
+			Expect(run()).To(Equal(map[string]updateResult{key: {
+				description:  `Updated version from "3.1.0" to "3.1.2"`,
+				reason:       forceReason,
+				isSuccessful: true,
+			}}))
+			Expect(componentVersion()).To(Equal("3.1.2"))
+		})
+
+		It("should update an expired version to the next minor version if there is no higher patch version", func() {
+			shoot.Spec.Extensions[0].Components[0].Version = new("3.1.2")
+			extensionProfile.Spec.Components[0].Versions[2].Lifecycle = expired
+
+			Expect(run()[key].isSuccessful).To(BeTrue())
+			Expect(componentVersion()).To(Equal("3.2.0"))
+		})
+
+		It("should force-update a version which does not exist in the ExtensionProfile", func() {
+			shoot.Spec.Extensions[0].Components[0].Version = new("3.0.9")
+
+			Expect(run()).To(Equal(map[string]updateResult{key: {
+				description:  `Updated version from "3.0.9" to "3.1.2"`,
+				reason:       "Version does not exist in ExtensionProfile - force update required",
+				isSuccessful: true,
+			}}))
+		})
+
+		It("should force-update within the patch boundary if the strategy is not supported", func() {
+			extensionProfile.Spec.UpdateStrategy.Supported = []gardencorev1beta1.UpdateStrategy{gardencorev1beta1.UpdateStrategyPatch}
+			shoot.Spec.Extensions[0].AutoUpdate = &gardencorev1beta1.ExtensionAutoUpdate{Enabled: true, UpdateStrategy: new(gardencorev1beta1.UpdateStrategyMajor)}
+			extensionProfile.Spec.Components[0].Versions[0].Lifecycle = expired
+
+			Expect(run()[key].isSuccessful).To(BeTrue())
+			Expect(componentVersion()).To(Equal("3.1.2"))
+		})
+
+		It("should keep the version and fail if there is no compatible version to update to", func() {
+			shoot.Spec.Extensions[0].Components[0].Version = new("3.1.2")
+			extensionProfile.Spec.Components[0].Versions[2].Lifecycle = expired
+			extensionProfile.Spec.Components[0].Versions[6].Compatibility = &gardencorev1beta1.ExtensionCompatibility{
+				Validations: []gardencorev1beta1.ExtensionCompatibilityValidation{{Rule: "false"}},
+			}
+
+			Expect(run()).To(Equal(map[string]updateResult{key: {
+				description: `failed to determine the target version: cannot perform forceful update of expired version "3.1.2", no supported and compatible version found in ExtensionProfile`,
+				reason:      forceReason,
+			}}))
+			Expect(componentVersion()).To(Equal("3.1.2"))
+		})
+	})
+
 	Describe("compatibility", func() {
 		compatibility := func(rule string) *gardencorev1beta1.ExtensionCompatibility {
 			return &gardencorev1beta1.ExtensionCompatibility{Validations: []gardencorev1beta1.ExtensionCompatibilityValidation{{Rule: rule}}}
