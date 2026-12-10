@@ -12,6 +12,7 @@ For Kubernetes specific upgrade notes the upstream Kubernetes release notes, [ch
 ## Upgrading to Kubernetes `v1.38`
 
 - The `Shoot`'s `.spec.provider.workers` field must not contain more than 300 worker pools. `Shoot` owners must reduce the number of worker pools to at most 300 before upgrading. Forceful updates to `v1.38` during the maintenance fail until the number of worker pools is reduced. For more information, see [Maximum Worker Pool Count](shoot_limits.md#maximum-worker-pool-count).
+- The default value of the `Shoot`'s `.spec.provider.workersSettings.sshAccess.enabled` field changed from `true` to `false`, i.e. SSH access to the worker nodes is now disabled by default. Existing `Shoot`s keep their current value when upgrading to Kubernetes `v1.38`, unless `sshAccess` is omitted in a full update of the `Shoot`, in which case it is defaulted to `false`. To enable SSH access to the worker nodes, set `.spec.provider.workersSettings.sshAccess.enabled` to `true` explicitly. For more information, see [Shoot Worker Nodes Settings](shoot_workers_settings.md#ssh-access).
 
 ## Upgrading to Kubernetes `v1.37`
 
