@@ -16,12 +16,12 @@ import (
 	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
 )
 
-const dnsRecordLiveMigrationVPNName = "live-migration-vpn"
+const dnsRecordLiveMigrationVPNName = "vpn-shoot-temp"
 
 // LiveMigrationTemporaryVPNDNSName returns the hostname for the temporary VPN DNS record created during live
 // control plane migration.
 func LiveMigrationTemporaryVPNDNSName(clusterDomain string) string {
-	return "vpn-temp." + clusterDomain
+	return "vpn-migration." + clusterDomain
 }
 
 // temporaryVPNDomain returns the DNS domain (provider/zone/credentials) and the cluster domain used for the temporary
@@ -35,7 +35,7 @@ func (b *Botanist) temporaryVPNDomain() (*gardenerutils.Domain, string) {
 }
 
 // DefaultLiveMigrationVPNDNSRecord returns a DNSRecord deployer for the temporary VPN endpoint
-// (vpn-temp.<clusterDomain>). It is built analogously to DefaultInternalDNSRecord but prefers the internal domain and
+// (vpn-migration.<clusterDomain>). It is built analogously to DefaultInternalDNSRecord but prefers the internal domain and
 // falls back to the external domain when no managed internal domain is available.
 func (b *Botanist) DefaultLiveMigrationVPNDNSRecord() extensionsdnsrecord.Interface {
 	if b.Shoot.IsWorkerless || b.Shoot.IsSelfHosted() {
@@ -81,7 +81,7 @@ func (b *Botanist) DeployLiveMigrationVPNDNSRecord(ctx context.Context) error {
 	return b.Shoot.Components.Extensions.LiveMigrationVPNDNSRecord.Deploy(ctx)
 }
 
-// DestroyLiveMigrationVPNDNSRecord destroys the vpn-temp DNS record and waits for cleanup.
+// DestroyLiveMigrationVPNDNSRecord destroys the vpn-migration DNS record and waits for cleanup.
 func (b *Botanist) DestroyLiveMigrationVPNDNSRecord(ctx context.Context) error {
 	if err := b.Shoot.Components.Extensions.LiveMigrationVPNDNSRecord.Destroy(ctx); err != nil {
 		return err
@@ -90,7 +90,7 @@ func (b *Botanist) DestroyLiveMigrationVPNDNSRecord(ctx context.Context) error {
 }
 
 // DefaultTemporaryVPNShoot returns the vpn-shoot-temp component deployed on the destination seed during live
-// migration. It tunnels to the destination via the dedicated vpn-temp.<clusterDomain> endpoint (internal domain
+// migration. It tunnels to the destination via the dedicated vpn-migration.<clusterDomain> endpoint (internal domain
 // preferred, external domain as fallback), giving the new kube-apiserver a path into the shoot network before DNS is
 // cut over.
 func (b *Botanist) DefaultTemporaryVPNShoot() (vpnshoot.Interface, error) {

@@ -468,7 +468,7 @@ func destinationKubeAPIServerReadyTaskGroup(b *botanistpkg.Botanist) flow.TaskGr
 	g = g.AddAll(deployControlPlaneComponents.TasksWithDependencies(waitUntilGardenerResourceManagerReady)...)
 
 	// The temporary VPN gives the restored destination kube-apiserver a tunnel into the shoot network while DNS still
-	// points at the source. The DNS record resolves vpn-temp.<internalDomain> to the destination Istio LB
+	// points at the source. The DNS record resolves vpn-migration.<internalDomain> to the destination Istio LB
 	// (b.APIServerAddress, set by the kube-apiserver service Wait); the temporary vpn-shoot client dials it and is
 	// applied into the shoot by the gardener-resource-manager. Not needed for workerless shoots.
 	deployLiveMigrationVPNDNSRecord := g.Add(flow.Task{
@@ -809,8 +809,6 @@ func destinationCompletionTaskGroup(b *botanistpkg.Botanist) flow.TaskGroup {
 		Dependencies: flow.NewTaskIDs(initializeShootClients),
 	})
 
-	// Tear down the temporary VPN only after the permanent tunnel is confirmed, so apiserver->shoot connectivity is
-	// never interrupted (per GEP-39). Not needed for workerless shoots.
 	destroyTemporaryVPNShoot := g.Add(flow.Task{
 		Name:         "Destroying temporary VPN shoot client",
 		Fn:           b.DestroyTemporaryVPNShoot,
