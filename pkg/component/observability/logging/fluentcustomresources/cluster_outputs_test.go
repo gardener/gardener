@@ -33,15 +33,15 @@ var _ = Describe("Logging", func() {
 						CustomPlugin: &custom.CustomPlugin{
 							Config: `Name gardener
 Match                     systemd.*
-SeedType                  otlp_grpc
-LogLevel                  error
+Seed_Type                  otlp_grpc
+Log_Level                  error
 Endpoint                  opentelemetry-collector-collector.garden.svc:4317
 Insecure                  true
-DQueDir                   /var/fluentbit/dque
-DQueName                  systemd
+DQue_Dir                   /var/fluentbit/dque
+DQue_Name                  systemd
 Origin                    systemd
-HostnameValue             ${NODE_NAME}
-FallbackToTagWhenMetadataIsMissing false`,
+Hostname_Value             ${NODE_NAME}
+Fallback_To_Tag_When_Metadata_Is_Missing false`,
 						},
 					},
 				},
@@ -67,38 +67,38 @@ FallbackToTagWhenMetadataIsMissing false`,
 						CustomPlugin: &custom.CustomPlugin{
 							Config: `Name gardener
 Match                     kubernetes.*
-LogLevel                  info
+Log_Level                  info
 Retry_Limit               10
-SeedType                  otlp_grpc
-ShootType                 otlp_grpc
+Seed_Type                  otlp_grpc
+Shoot_Type                 otlp_grpc
 Endpoint                  opentelemetry-collector-collector.garden.svc:4317
 Insecure                  true
 Timeout                   15m
 
-DynamicHostPath           {"kubernetes": {"namespace_name": "namespace"}}
-DynamicHostPrefix         opentelemetry-collector-collector.
-DynamicHostSuffix         .svc.cluster.local:4317
-DynamicHostRegex          ^shoot-
+Dynamic_Host_Path           {"kubernetes": {"namespace_name": "namespace"}}
+Dynamic_Host_Prefix         opentelemetry-collector-collector.
+Dynamic_Host_Suffix         .svc.cluster.local:4317
+Dynamic_Host_Regex          ^shoot-
 
-DQueDir                   /var/fluentbit/dque
-DQueName                  dynamic
-DQueSync                  normal
+DQue_Dir                   /var/fluentbit/dque
+DQue_Name                  dynamic
+DQue_Sync                  normal
 
-DQueBatchProcessorMaxQueueSize    15000
-DQueBatchProcessorMaxBatchSize    500
-DQueBatchProcessorExportInterval  1s
-DQueBatchProcessorExportTimeout   15m
-RetryEnabled              true
-RetryInitialInterval      1s
-RetryMaxInterval          5m
-RetryMaxElapsedTime       15m
+DQue_Batch_Processor_Max_Queue_Size    15000
+DQue_Batch_Processor_Max_Batch_Size    500
+DQue_Batch_Processor_Export_Interval  1s
+DQue_Batch_Processor_Export_Timeout   15m
+Retry_Enabled              true
+Retry_Initial_Interval      1s
+Retry_Max_Interval          5m
+Retry_Max_Elapsed_Time       15m
 
-HostnameValue          ${NODE_NAME}
+Hostname_Value          ${NODE_NAME}
 Origin                 seed
-FallbackToTagWhenMetadataIsMissing true
-SendLogsToSeedWhenShootIsInHibernatedState false
-SendLogsToShootWhenIsInDeletionState false
-TagKey                    tag`,
+Fallback_To_Tag_When_Metadata_Is_Missing true
+Send_Logs_To_Seed_When_Shoot_Is_In_Hibernated_State false
+Send_Logs_To_Shoot_When_Is_In_Deletion_State false
+Tag_Key                    tag`,
 						},
 					},
 				},
@@ -124,15 +124,15 @@ TagKey                    tag`,
 						CustomPlugin: &custom.CustomPlugin{
 							Config: `Name gardener
 Match                     kubernetes.*
-SeedType                  otlp_grpc
-LogLevel                  error
+Seed_Type                  otlp_grpc
+Log_Level                  error
 Endpoint                  opentelemetry-collector-collector.garden.svc:4317
 Insecure                  true
-DQueDir                   /var/fluentbit/dque
-DQueName                  garden
+DQue_Dir                   /var/fluentbit/dque
+DQue_Name                  garden
 Origin                    garden
-HostnameValue             ${NODE_NAME}
-FallbackToTagWhenMetadataIsMissing true`,
+Hostname_Value             ${NODE_NAME}
+Fallback_To_Tag_When_Metadata_Is_Missing true`,
 						},
 					},
 				},
