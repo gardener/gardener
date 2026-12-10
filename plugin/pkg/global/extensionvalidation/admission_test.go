@@ -692,7 +692,7 @@ var _ = Describe("ExtensionValidator", func() {
 		It("should report each non-registered extension at its path in the seed config", func() {
 			seedSpec := &gardencorev1beta1.SeedSpec{
 				Provider:   gardencorev1beta1.SeedProvider{Type: "qux"},
-				Backup:     &gardencorev1beta1.Backup{Provider: "lokal"},
+				Backup:     &gardencorev1beta1.Backup{Provider: "quux"},
 				Ingress:    &gardencorev1beta1.Ingress{},
 				DNS:        gardencorev1beta1.SeedDNS{Provider: &gardencorev1beta1.SeedDNSProvider{Type: "baz"}},
 				Extensions: []gardencorev1beta1.Extension{{Type: "foo1"}},
@@ -701,7 +701,7 @@ var _ = Describe("ExtensionValidator", func() {
 			err := admissionHandler.Validate(context.TODO(), newAttributes(newManagedSeedSet(seedSpec, shootSpec), nil), nil)
 
 			Expect(err).To(MatchError(ContainSubstring(`given ManagedSeedSet uses non-registered provider type: spec.template.spec.gardenlet.config.seedConfig.spec.provider.type ("qux")`)))
-			Expect(err).To(MatchError(ContainSubstring(`given ManagedSeedSet uses non-registered backup provider type: spec.template.spec.gardenlet.config.seedConfig.spec.backup.provider ("lokal")`)))
+			Expect(err).To(MatchError(ContainSubstring(`given ManagedSeedSet uses non-registered backup provider type: spec.template.spec.gardenlet.config.seedConfig.spec.backup.provider ("quux")`)))
 			Expect(err).To(MatchError(ContainSubstring(`given ManagedSeedSet uses non-registered extension type: spec.template.spec.gardenlet.config.seedConfig.spec.dns.provider.type ("baz")`)))
 			Expect(err).To(MatchError(ContainSubstring(`given ManagedSeedSet uses non-registered extension type: spec.template.spec.gardenlet.config.seedConfig.spec.extensions[0].type ("foo1")`)))
 		})
