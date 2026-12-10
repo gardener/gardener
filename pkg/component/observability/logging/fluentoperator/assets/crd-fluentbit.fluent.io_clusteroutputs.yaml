@@ -103,6 +103,10 @@ spec:
                         description: Prioritize IPv4 DNS results when trying to establish
                           a connection.
                         type: boolean
+                      DNSPreferIPv6:
+                        description: Prioritize IPv6 DNS results when trying to establish
+                          a connection.
+                        type: boolean
                       DNSResolver:
                         description: Select the primary DNS resolver type (LEGACY
                           or ASYNC).
@@ -121,9 +125,14 @@ spec:
                           an error. When disabled, the timeout is logged as a debug
                           message.
                         type: boolean
+                      ioTimeout:
+                        description: Set maximum time a connection can stay idle while
+                          assigned.
+                        format: int32
+                        type: integer
                       keepalive:
                         description: 'Enable or disable connection keepalive support.
-                          Accepts a boolean value: on / off.'
+                          Accepts string enum values: on / off.'
                         enum:
                         - "on"
                         - "off"
@@ -143,9 +152,35 @@ spec:
                           be established per worker.
                         format: int32
                         type: integer
+                      proxyEnvIgnore:
+                        description: Ignore the environment variables HTTP_PROXY,
+                          HTTPS_PROXY and NO_PROXY when set.
+                        type: boolean
                       sourceAddress:
                         description: Specify network address to bind for data traffic.
                         type: string
+                      tcpKeepalive:
+                        description: 'Enable or disable Keepalive support. Accepts
+                          string enum values: on / off.'
+                        enum:
+                        - "on"
+                        - "off"
+                        type: string
+                      tcpKeepaliveInterval:
+                        description: Interval between TCP keepalive probes when no
+                          response is received on a keepidle probe.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveProbes:
+                        description: Number of unacknowledged probes to consider a
+                          connection dead.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveTime:
+                        description: Interval between the last data packet sent and
+                          the first TCP keepalive probe.
+                        format: int32
+                        type: integer
                     type: object
                   path:
                     description: Optional path to store the blobs.
@@ -770,6 +805,10 @@ spec:
                         description: Prioritize IPv4 DNS results when trying to establish
                           a connection.
                         type: boolean
+                      DNSPreferIPv6:
+                        description: Prioritize IPv6 DNS results when trying to establish
+                          a connection.
+                        type: boolean
                       DNSResolver:
                         description: Select the primary DNS resolver type (LEGACY
                           or ASYNC).
@@ -788,9 +827,14 @@ spec:
                           an error. When disabled, the timeout is logged as a debug
                           message.
                         type: boolean
+                      ioTimeout:
+                        description: Set maximum time a connection can stay idle while
+                          assigned.
+                        format: int32
+                        type: integer
                       keepalive:
                         description: 'Enable or disable connection keepalive support.
-                          Accepts a boolean value: on / off.'
+                          Accepts string enum values: on / off.'
                         enum:
                         - "on"
                         - "off"
@@ -810,9 +854,35 @@ spec:
                           be established per worker.
                         format: int32
                         type: integer
+                      proxyEnvIgnore:
+                        description: Ignore the environment variables HTTP_PROXY,
+                          HTTPS_PROXY and NO_PROXY when set.
+                        type: boolean
                       sourceAddress:
                         description: Specify network address to bind for data traffic.
                         type: string
+                      tcpKeepalive:
+                        description: 'Enable or disable Keepalive support. Accepts
+                          string enum values: on / off.'
+                        enum:
+                        - "on"
+                        - "off"
+                        type: string
+                      tcpKeepaliveInterval:
+                        description: Interval between TCP keepalive probes when no
+                          response is received on a keepidle probe.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveProbes:
+                        description: Number of unacknowledged probes to consider a
+                          connection dead.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveTime:
+                        description: Interval between the last data packet sent and
+                          the first TCP keepalive probe.
+                        format: int32
+                        type: integer
                     type: object
                   path:
                     description: |-
@@ -992,6 +1062,16 @@ spec:
                       with no delay for networking errors, which may help improve
                       throughput when there are transient/random networking issues.
                     type: boolean
+                  compression:
+                    description: 'Compression type to use when compressing the data.
+                      Valid values are: gzip, snappy, lz4, zstd. If you do not specify
+                      a compression type, the data will be sent uncompressed.'
+                    enum:
+                    - gzip
+                    - snappy
+                    - lz4
+                    - zstd
+                    type: string
                   dataKeys:
                     description: By default, the whole log record will be sent to
                       Kinesis. If you specify a key name(s) with this option, then
@@ -1008,6 +1088,11 @@ spec:
                     description: Specify a custom endpoint for the Kinesis Firehose
                       API.
                     type: string
+                  externalID:
+                    description: Specify an external ID for the STS API, can be used
+                      with the role_arn parameter if your role requires an external
+                      ID.
+                    type: string
                   logKey:
                     description: By default, the whole log record will be sent to
                       Firehose. If you specify a key name with this option, then only
@@ -1015,12 +1100,19 @@ spec:
                       if you are using the Fluentd Docker log driver, you can specify
                       log_key log and only the log message will be sent to Firehose.
                     type: string
+                  profile:
+                    description: Option to specify an AWS Profile for credentials.
+                    type: string
                   region:
                     description: The AWS region.
                     type: string
                   roleARN:
                     description: ARN of an IAM role to assume (for cross account access).
                     type: string
+                  simpleAggregation:
+                    description: Option to enable simple aggregation for the Firehose
+                      output plugin.
+                    type: boolean
                   stsEndpoint:
                     description: Specify a custom endpoint for the STS API; used to
                       assume your custom role provided with role_arn.
@@ -1038,6 +1130,11 @@ spec:
                       ECS Container Agent v1.42.0 or later, otherwise the timestamps
                       associated with your container logs will only have second precision.
                     type: string
+                  workers:
+                    description: Specify number of worker threads to use to output
+                      to Firehose
+                    format: int32
+                    type: integer
                 required:
                 - deliveryStream
                 - region
@@ -1067,6 +1164,10 @@ spec:
                         description: Prioritize IPv4 DNS results when trying to establish
                           a connection.
                         type: boolean
+                      DNSPreferIPv6:
+                        description: Prioritize IPv6 DNS results when trying to establish
+                          a connection.
+                        type: boolean
                       DNSResolver:
                         description: Select the primary DNS resolver type (LEGACY
                           or ASYNC).
@@ -1085,9 +1186,14 @@ spec:
                           an error. When disabled, the timeout is logged as a debug
                           message.
                         type: boolean
+                      ioTimeout:
+                        description: Set maximum time a connection can stay idle while
+                          assigned.
+                        format: int32
+                        type: integer
                       keepalive:
                         description: 'Enable or disable connection keepalive support.
-                          Accepts a boolean value: on / off.'
+                          Accepts string enum values: on / off.'
                         enum:
                         - "on"
                         - "off"
@@ -1107,9 +1213,35 @@ spec:
                           be established per worker.
                         format: int32
                         type: integer
+                      proxyEnvIgnore:
+                        description: Ignore the environment variables HTTP_PROXY,
+                          HTTPS_PROXY and NO_PROXY when set.
+                        type: boolean
                       sourceAddress:
                         description: Specify network address to bind for data traffic.
                         type: string
+                      tcpKeepalive:
+                        description: 'Enable or disable Keepalive support. Accepts
+                          string enum values: on / off.'
+                        enum:
+                        - "on"
+                        - "off"
+                        type: string
+                      tcpKeepaliveInterval:
+                        description: Interval between TCP keepalive probes when no
+                          response is received on a keepidle probe.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveProbes:
+                        description: Number of unacknowledged probes to consider a
+                          connection dead.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveTime:
+                        description: Interval between the last data packet sent and
+                          the first TCP keepalive probe.
+                        format: int32
+                        type: integer
                     type: object
                   password:
                     description: Specify the password corresponding to the username.
@@ -1154,6 +1286,9 @@ spec:
                       Send "chunk"-option and wait for "ack" response from server.
                       Enables at-least-once and receiving server can control rate of traffic.
                       (Requires Fluentd v0.14.0+ server)
+                    type: boolean
+                  retainMetadataInForwardMode:
+                    description: Retain metadata when forwarding in forward mode.
                     type: boolean
                   selfHostname:
                     description: Default value of the auto-generated certificate common
@@ -1321,6 +1456,10 @@ spec:
                         description: Prioritize IPv4 DNS results when trying to establish
                           a connection.
                         type: boolean
+                      DNSPreferIPv6:
+                        description: Prioritize IPv6 DNS results when trying to establish
+                          a connection.
+                        type: boolean
                       DNSResolver:
                         description: Select the primary DNS resolver type (LEGACY
                           or ASYNC).
@@ -1339,9 +1478,14 @@ spec:
                           an error. When disabled, the timeout is logged as a debug
                           message.
                         type: boolean
+                      ioTimeout:
+                        description: Set maximum time a connection can stay idle while
+                          assigned.
+                        format: int32
+                        type: integer
                       keepalive:
                         description: 'Enable or disable connection keepalive support.
-                          Accepts a boolean value: on / off.'
+                          Accepts string enum values: on / off.'
                         enum:
                         - "on"
                         - "off"
@@ -1361,9 +1505,35 @@ spec:
                           be established per worker.
                         format: int32
                         type: integer
+                      proxyEnvIgnore:
+                        description: Ignore the environment variables HTTP_PROXY,
+                          HTTPS_PROXY and NO_PROXY when set.
+                        type: boolean
                       sourceAddress:
                         description: Specify network address to bind for data traffic.
                         type: string
+                      tcpKeepalive:
+                        description: 'Enable or disable Keepalive support. Accepts
+                          string enum values: on / off.'
+                        enum:
+                        - "on"
+                        - "off"
+                        type: string
+                      tcpKeepaliveInterval:
+                        description: Interval between TCP keepalive probes when no
+                          response is received on a keepidle probe.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveProbes:
+                        description: Number of unacknowledged probes to consider a
+                          connection dead.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveTime:
+                        description: Interval between the last data packet sent and
+                          the first TCP keepalive probe.
+                        format: int32
+                        type: integer
                     type: object
                   packetSize:
                     description: If transport protocol is udp, it sets the size of
@@ -1582,6 +1752,10 @@ spec:
                       Specify the name of the time key in the output record.
                       To disable the time key just set the value to false.
                     type: string
+                  logResponsePayload:
+                    description: Specify if the response paylod should be logged or
+                      not.
+                    type: boolean
                   networking:
                     description: Include fluentbit networking options for this output-plugin
                     properties:
@@ -1594,6 +1768,10 @@ spec:
                         type: string
                       DNSPreferIPv4:
                         description: Prioritize IPv4 DNS results when trying to establish
+                          a connection.
+                        type: boolean
+                      DNSPreferIPv6:
+                        description: Prioritize IPv6 DNS results when trying to establish
                           a connection.
                         type: boolean
                       DNSResolver:
@@ -1614,9 +1792,14 @@ spec:
                           an error. When disabled, the timeout is logged as a debug
                           message.
                         type: boolean
+                      ioTimeout:
+                        description: Set maximum time a connection can stay idle while
+                          assigned.
+                        format: int32
+                        type: integer
                       keepalive:
                         description: 'Enable or disable connection keepalive support.
-                          Accepts a boolean value: on / off.'
+                          Accepts string enum values: on / off.'
                         enum:
                         - "on"
                         - "off"
@@ -1636,9 +1819,35 @@ spec:
                           be established per worker.
                         format: int32
                         type: integer
+                      proxyEnvIgnore:
+                        description: Ignore the environment variables HTTP_PROXY,
+                          HTTPS_PROXY and NO_PROXY when set.
+                        type: boolean
                       sourceAddress:
                         description: Specify network address to bind for data traffic.
                         type: string
+                      tcpKeepalive:
+                        description: 'Enable or disable Keepalive support. Accepts
+                          string enum values: on / off.'
+                        enum:
+                        - "on"
+                        - "off"
+                        type: string
+                      tcpKeepaliveInterval:
+                        description: Interval between TCP keepalive probes when no
+                          response is received on a keepidle probe.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveProbes:
+                        description: Number of unacknowledged probes to consider a
+                          connection dead.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveTime:
+                        description: Interval between the last data packet sent and
+                          the first TCP keepalive probe.
+                        format: int32
+                        type: integer
                     type: object
                   port:
                     description: TCP port of the target HTTP Server
@@ -1729,6 +1938,12 @@ spec:
                     description: 'Specify an optional HTTP URI for the target web
                       server, e.g: /something'
                     type: string
+                  workers:
+                    description: Enables dedicated thread(s) for this output. Default
+                      value is set since version 1.8.13. For previous versions is
+                      0.
+                    format: int32
+                    type: integer
                 type: object
               influxDB:
                 description: InfluxDB defines InfluxDB Output configuration.
@@ -1857,6 +2072,10 @@ spec:
                         description: Prioritize IPv4 DNS results when trying to establish
                           a connection.
                         type: boolean
+                      DNSPreferIPv6:
+                        description: Prioritize IPv6 DNS results when trying to establish
+                          a connection.
+                        type: boolean
                       DNSResolver:
                         description: Select the primary DNS resolver type (LEGACY
                           or ASYNC).
@@ -1875,9 +2094,14 @@ spec:
                           an error. When disabled, the timeout is logged as a debug
                           message.
                         type: boolean
+                      ioTimeout:
+                        description: Set maximum time a connection can stay idle while
+                          assigned.
+                        format: int32
+                        type: integer
                       keepalive:
                         description: 'Enable or disable connection keepalive support.
-                          Accepts a boolean value: on / off.'
+                          Accepts string enum values: on / off.'
                         enum:
                         - "on"
                         - "off"
@@ -1897,9 +2121,35 @@ spec:
                           be established per worker.
                         format: int32
                         type: integer
+                      proxyEnvIgnore:
+                        description: Ignore the environment variables HTTP_PROXY,
+                          HTTPS_PROXY and NO_PROXY when set.
+                        type: boolean
                       sourceAddress:
                         description: Specify network address to bind for data traffic.
                         type: string
+                      tcpKeepalive:
+                        description: 'Enable or disable Keepalive support. Accepts
+                          string enum values: on / off.'
+                        enum:
+                        - "on"
+                        - "off"
+                        type: string
+                      tcpKeepaliveInterval:
+                        description: Interval between TCP keepalive probes when no
+                          response is received on a keepidle probe.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveProbes:
+                        description: Number of unacknowledged probes to consider a
+                          connection dead.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveTime:
+                        description: Interval between the last data packet sent and
+                          the first TCP keepalive probe.
+                        format: int32
+                        type: integer
                     type: object
                   org:
                     description: InfluxDB organization name where the bucket is (v2
@@ -2013,7 +2263,8 @@ spec:
                       So in Topics only a default topic needs to be configured
                     type: boolean
                   format:
-                    description: 'Specify data format, options available: json, msgpack.'
+                    description: 'Specify data format, options available: json, msgpack,
+                      raw.'
                     type: string
                   messageKey:
                     description: Optional key to store the message
@@ -2032,6 +2283,11 @@ spec:
                       Setting the queue_full_retries value to 0 set's an unlimited number of retries.
                     format: int64
                     type: integer
+                  rawLogKey:
+                    description: |-
+                      When using format: raw, the value of the record field specified by rawLogKey
+                      (Fluent Bit option: Raw_Log_Key) is sent to Kafka as the payload.
+                    type: string
                   rdkafka:
                     additionalProperties:
                       type: string
@@ -2297,6 +2553,10 @@ spec:
                         description: Prioritize IPv4 DNS results when trying to establish
                           a connection.
                         type: boolean
+                      DNSPreferIPv6:
+                        description: Prioritize IPv6 DNS results when trying to establish
+                          a connection.
+                        type: boolean
                       DNSResolver:
                         description: Select the primary DNS resolver type (LEGACY
                           or ASYNC).
@@ -2315,9 +2575,14 @@ spec:
                           an error. When disabled, the timeout is logged as a debug
                           message.
                         type: boolean
+                      ioTimeout:
+                        description: Set maximum time a connection can stay idle while
+                          assigned.
+                        format: int32
+                        type: integer
                       keepalive:
                         description: 'Enable or disable connection keepalive support.
-                          Accepts a boolean value: on / off.'
+                          Accepts string enum values: on / off.'
                         enum:
                         - "on"
                         - "off"
@@ -2337,9 +2602,35 @@ spec:
                           be established per worker.
                         format: int32
                         type: integer
+                      proxyEnvIgnore:
+                        description: Ignore the environment variables HTTP_PROXY,
+                          HTTPS_PROXY and NO_PROXY when set.
+                        type: boolean
                       sourceAddress:
                         description: Specify network address to bind for data traffic.
                         type: string
+                      tcpKeepalive:
+                        description: 'Enable or disable Keepalive support. Accepts
+                          string enum values: on / off.'
+                        enum:
+                        - "on"
+                        - "off"
+                        type: string
+                      tcpKeepaliveInterval:
+                        description: Interval between TCP keepalive probes when no
+                          response is received on a keepidle probe.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveProbes:
+                        description: Number of unacknowledged probes to consider a
+                          connection dead.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveTime:
+                        description: Interval between the last data packet sent and
+                          the first TCP keepalive probe.
+                        format: int32
+                        type: integer
                     type: object
                   port:
                     description: Loki TCP port
@@ -2659,6 +2950,10 @@ spec:
                         description: Prioritize IPv4 DNS results when trying to establish
                           a connection.
                         type: boolean
+                      DNSPreferIPv6:
+                        description: Prioritize IPv6 DNS results when trying to establish
+                          a connection.
+                        type: boolean
                       DNSResolver:
                         description: Select the primary DNS resolver type (LEGACY
                           or ASYNC).
@@ -2677,9 +2972,14 @@ spec:
                           an error. When disabled, the timeout is logged as a debug
                           message.
                         type: boolean
+                      ioTimeout:
+                        description: Set maximum time a connection can stay idle while
+                          assigned.
+                        format: int32
+                        type: integer
                       keepalive:
                         description: 'Enable or disable connection keepalive support.
-                          Accepts a boolean value: on / off.'
+                          Accepts string enum values: on / off.'
                         enum:
                         - "on"
                         - "off"
@@ -2699,9 +2999,35 @@ spec:
                           be established per worker.
                         format: int32
                         type: integer
+                      proxyEnvIgnore:
+                        description: Ignore the environment variables HTTP_PROXY,
+                          HTTPS_PROXY and NO_PROXY when set.
+                        type: boolean
                       sourceAddress:
                         description: Specify network address to bind for data traffic.
                         type: string
+                      tcpKeepalive:
+                        description: 'Enable or disable Keepalive support. Accepts
+                          string enum values: on / off.'
+                        enum:
+                        - "on"
+                        - "off"
+                        type: string
+                      tcpKeepaliveInterval:
+                        description: Interval between TCP keepalive probes when no
+                          response is received on a keepidle probe.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveProbes:
+                        description: Number of unacknowledged probes to consider a
+                          connection dead.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveTime:
+                        description: Interval between the last data packet sent and
+                          the first TCP keepalive probe.
+                        format: int32
+                        type: integer
                     type: object
                   path:
                     description: |-
@@ -2855,6 +3181,12 @@ spec:
                       exposed through the OpenTelemetry exporter. You may have multiple
                       of these fields.
                     type: object
+                  batchSize:
+                    description: Set the maximum number of log records to be flushed
+                      at a time.
+                    format: int32
+                    minimum: 0
+                    type: integer
                   header:
                     additionalProperties:
                       type: string
@@ -2961,6 +3293,10 @@ spec:
                         description: Prioritize IPv4 DNS results when trying to establish
                           a connection.
                         type: boolean
+                      DNSPreferIPv6:
+                        description: Prioritize IPv6 DNS results when trying to establish
+                          a connection.
+                        type: boolean
                       DNSResolver:
                         description: Select the primary DNS resolver type (LEGACY
                           or ASYNC).
@@ -2979,9 +3315,14 @@ spec:
                           an error. When disabled, the timeout is logged as a debug
                           message.
                         type: boolean
+                      ioTimeout:
+                        description: Set maximum time a connection can stay idle while
+                          assigned.
+                        format: int32
+                        type: integer
                       keepalive:
                         description: 'Enable or disable connection keepalive support.
-                          Accepts a boolean value: on / off.'
+                          Accepts string enum values: on / off.'
                         enum:
                         - "on"
                         - "off"
@@ -3001,9 +3342,35 @@ spec:
                           be established per worker.
                         format: int32
                         type: integer
+                      proxyEnvIgnore:
+                        description: Ignore the environment variables HTTP_PROXY,
+                          HTTPS_PROXY and NO_PROXY when set.
+                        type: boolean
                       sourceAddress:
                         description: Specify network address to bind for data traffic.
                         type: string
+                      tcpKeepalive:
+                        description: 'Enable or disable Keepalive support. Accepts
+                          string enum values: on / off.'
+                        enum:
+                        - "on"
+                        - "off"
+                        type: string
+                      tcpKeepaliveInterval:
+                        description: Interval between TCP keepalive probes when no
+                          response is received on a keepidle probe.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveProbes:
+                        description: Number of unacknowledged probes to consider a
+                          connection dead.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveTime:
+                        description: Interval between the last data packet sent and
+                          the first TCP keepalive probe.
+                        format: int32
+                        type: integer
                     type: object
                   port:
                     description: TCP port of the target OpenSearch instance, default
@@ -3230,6 +3597,10 @@ spec:
                         description: Prioritize IPv4 DNS results when trying to establish
                           a connection.
                         type: boolean
+                      DNSPreferIPv6:
+                        description: Prioritize IPv6 DNS results when trying to establish
+                          a connection.
+                        type: boolean
                       DNSResolver:
                         description: Select the primary DNS resolver type (LEGACY
                           or ASYNC).
@@ -3248,9 +3619,14 @@ spec:
                           an error. When disabled, the timeout is logged as a debug
                           message.
                         type: boolean
+                      ioTimeout:
+                        description: Set maximum time a connection can stay idle while
+                          assigned.
+                        format: int32
+                        type: integer
                       keepalive:
                         description: 'Enable or disable connection keepalive support.
-                          Accepts a boolean value: on / off.'
+                          Accepts string enum values: on / off.'
                         enum:
                         - "on"
                         - "off"
@@ -3270,9 +3646,35 @@ spec:
                           be established per worker.
                         format: int32
                         type: integer
+                      proxyEnvIgnore:
+                        description: Ignore the environment variables HTTP_PROXY,
+                          HTTPS_PROXY and NO_PROXY when set.
+                        type: boolean
                       sourceAddress:
                         description: Specify network address to bind for data traffic.
                         type: string
+                      tcpKeepalive:
+                        description: 'Enable or disable Keepalive support. Accepts
+                          string enum values: on / off.'
+                        enum:
+                        - "on"
+                        - "off"
+                        type: string
+                      tcpKeepaliveInterval:
+                        description: Interval between TCP keepalive probes when no
+                          response is received on a keepidle probe.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveProbes:
+                        description: Number of unacknowledged probes to consider a
+                          connection dead.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveTime:
+                        description: Interval between the last data packet sent and
+                          the first TCP keepalive probe.
+                        format: int32
+                        type: integer
                     type: object
                   port:
                     description: TCP port of the target HTTP Serveri, default:80
@@ -3490,6 +3892,100 @@ spec:
                       to S3
                     format: int32
                     type: integer
+                  networking:
+                    description: Configure Fluent Bit unified networking options for
+                      this output plugin.
+                    properties:
+                      DNSMode:
+                        description: Select the primary DNS connection type (TCP or
+                          UDP).
+                        enum:
+                        - TCP
+                        - UDP
+                        type: string
+                      DNSPreferIPv4:
+                        description: Prioritize IPv4 DNS results when trying to establish
+                          a connection.
+                        type: boolean
+                      DNSPreferIPv6:
+                        description: Prioritize IPv6 DNS results when trying to establish
+                          a connection.
+                        type: boolean
+                      DNSResolver:
+                        description: Select the primary DNS resolver type (LEGACY
+                          or ASYNC).
+                        enum:
+                        - LEGACY
+                        - ASYNC
+                        type: string
+                      connectTimeout:
+                        description: Set maximum time expressed in seconds to wait
+                          for a TCP connection to be established, this include the
+                          TLS handshake time.
+                        format: int32
+                        type: integer
+                      connectTimeoutLogError:
+                        description: On connection timeout, specify if it should log
+                          an error. When disabled, the timeout is logged as a debug
+                          message.
+                        type: boolean
+                      ioTimeout:
+                        description: Set maximum time a connection can stay idle while
+                          assigned.
+                        format: int32
+                        type: integer
+                      keepalive:
+                        description: 'Enable or disable connection keepalive support.
+                          Accepts string enum values: on / off.'
+                        enum:
+                        - "on"
+                        - "off"
+                        type: string
+                      keepaliveIdleTimeout:
+                        description: Set maximum time expressed in seconds for an
+                          idle keepalive connection.
+                        format: int32
+                        type: integer
+                      keepaliveMaxRecycle:
+                        description: Set maximum number of times a keepalive connection
+                          can be used before it is retired.
+                        format: int32
+                        type: integer
+                      maxWorkerConnections:
+                        description: Set maximum number of TCP connections that can
+                          be established per worker.
+                        format: int32
+                        type: integer
+                      proxyEnvIgnore:
+                        description: Ignore the environment variables HTTP_PROXY,
+                          HTTPS_PROXY and NO_PROXY when set.
+                        type: boolean
+                      sourceAddress:
+                        description: Specify network address to bind for data traffic.
+                        type: string
+                      tcpKeepalive:
+                        description: 'Enable or disable Keepalive support. Accepts
+                          string enum values: on / off.'
+                        enum:
+                        - "on"
+                        - "off"
+                        type: string
+                      tcpKeepaliveInterval:
+                        description: Interval between TCP keepalive probes when no
+                          response is received on a keepidle probe.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveProbes:
+                        description: Number of unacknowledged probes to consider a
+                          connection dead.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveTime:
+                        description: Interval between the last data packet sent and
+                          the first TCP keepalive probe.
+                        format: int32
+                        type: integer
+                    type: object
                   tls:
                     description: Fluent Bit provides integrated support for Transport
                       Layer Security (TLS) and it predecessor Secure Sockets Layer
@@ -3573,6 +4069,11 @@ spec:
                       is 0.
                     format: int32
                     type: integer
+                  autoExtractTimestamp:
+                    description: |-
+                      Ask Splunk to extract the timestamp from the event data by setting auto_extract_timestamp=true
+                      in the HTTP Event Collector URL and omitting the time field from the event envelope.
+                    type: boolean
                   channel:
                     description: Specify X-Splunk-Request-Channel Header for the HTTP
                       Event Collector interface.
@@ -3708,6 +4209,10 @@ spec:
                         description: Prioritize IPv4 DNS results when trying to establish
                           a connection.
                         type: boolean
+                      DNSPreferIPv6:
+                        description: Prioritize IPv6 DNS results when trying to establish
+                          a connection.
+                        type: boolean
                       DNSResolver:
                         description: Select the primary DNS resolver type (LEGACY
                           or ASYNC).
@@ -3726,9 +4231,14 @@ spec:
                           an error. When disabled, the timeout is logged as a debug
                           message.
                         type: boolean
+                      ioTimeout:
+                        description: Set maximum time a connection can stay idle while
+                          assigned.
+                        format: int32
+                        type: integer
                       keepalive:
                         description: 'Enable or disable connection keepalive support.
-                          Accepts a boolean value: on / off.'
+                          Accepts string enum values: on / off.'
                         enum:
                         - "on"
                         - "off"
@@ -3748,9 +4258,35 @@ spec:
                           be established per worker.
                         format: int32
                         type: integer
+                      proxyEnvIgnore:
+                        description: Ignore the environment variables HTTP_PROXY,
+                          HTTPS_PROXY and NO_PROXY when set.
+                        type: boolean
                       sourceAddress:
                         description: Specify network address to bind for data traffic.
                         type: string
+                      tcpKeepalive:
+                        description: 'Enable or disable Keepalive support. Accepts
+                          string enum values: on / off.'
+                        enum:
+                        - "on"
+                        - "off"
+                        type: string
+                      tcpKeepaliveInterval:
+                        description: Interval between TCP keepalive probes when no
+                          response is received on a keepidle probe.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveProbes:
+                        description: Number of unacknowledged probes to consider a
+                          connection dead.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveTime:
+                        description: Interval between the last data packet sent and
+                          the first TCP keepalive probe.
+                        format: int32
+                        type: integer
                     type: object
                   port:
                     description: TCP port of the target Splunk instance, default `8088`
@@ -3866,6 +4402,10 @@ spec:
                         description: Hostname to be used for TLS SNI extension
                         type: string
                     type: object
+                  totalLimitSize:
+                    description: Limit the maximum number of Chunks in the filesystem
+                      for the current output logical destination.
+                    type: string
                 type: object
               stackdriver:
                 description: Stackdriver defines Stackdriver Output Configuration
@@ -4069,6 +4609,10 @@ spec:
                         description: Prioritize IPv4 DNS results when trying to establish
                           a connection.
                         type: boolean
+                      DNSPreferIPv6:
+                        description: Prioritize IPv6 DNS results when trying to establish
+                          a connection.
+                        type: boolean
                       DNSResolver:
                         description: Select the primary DNS resolver type (LEGACY
                           or ASYNC).
@@ -4087,9 +4631,14 @@ spec:
                           an error. When disabled, the timeout is logged as a debug
                           message.
                         type: boolean
+                      ioTimeout:
+                        description: Set maximum time a connection can stay idle while
+                          assigned.
+                        format: int32
+                        type: integer
                       keepalive:
                         description: 'Enable or disable connection keepalive support.
-                          Accepts a boolean value: on / off.'
+                          Accepts string enum values: on / off.'
                         enum:
                         - "on"
                         - "off"
@@ -4109,9 +4658,35 @@ spec:
                           be established per worker.
                         format: int32
                         type: integer
+                      proxyEnvIgnore:
+                        description: Ignore the environment variables HTTP_PROXY,
+                          HTTPS_PROXY and NO_PROXY when set.
+                        type: boolean
                       sourceAddress:
                         description: Specify network address to bind for data traffic.
                         type: string
+                      tcpKeepalive:
+                        description: 'Enable or disable Keepalive support. Accepts
+                          string enum values: on / off.'
+                        enum:
+                        - "on"
+                        - "off"
+                        type: string
+                      tcpKeepaliveInterval:
+                        description: Interval between TCP keepalive probes when no
+                          response is received on a keepidle probe.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveProbes:
+                        description: Number of unacknowledged probes to consider a
+                          connection dead.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveTime:
+                        description: Interval between the last data packet sent and
+                          the first TCP keepalive probe.
+                        format: int32
+                        type: integer
                     type: object
                   port:
                     description: TCP or UDP port of the remote Syslog server.
@@ -4232,6 +4807,12 @@ spec:
                     description: Limit the maximum number of Chunks in the filesystem
                       for the current output logical destination.
                     type: string
+                  workers:
+                    description: Enables dedicated thread(s) for this output. Default
+                      value is set since version 1.8.13. For previous versions is
+                      0.
+                    format: int32
+                    type: integer
                 type: object
               tcp:
                 description: TCP defines TCP Output configuration.
@@ -4277,6 +4858,10 @@ spec:
                         description: Prioritize IPv4 DNS results when trying to establish
                           a connection.
                         type: boolean
+                      DNSPreferIPv6:
+                        description: Prioritize IPv6 DNS results when trying to establish
+                          a connection.
+                        type: boolean
                       DNSResolver:
                         description: Select the primary DNS resolver type (LEGACY
                           or ASYNC).
@@ -4295,9 +4880,14 @@ spec:
                           an error. When disabled, the timeout is logged as a debug
                           message.
                         type: boolean
+                      ioTimeout:
+                        description: Set maximum time a connection can stay idle while
+                          assigned.
+                        format: int32
+                        type: integer
                       keepalive:
                         description: 'Enable or disable connection keepalive support.
-                          Accepts a boolean value: on / off.'
+                          Accepts string enum values: on / off.'
                         enum:
                         - "on"
                         - "off"
@@ -4317,9 +4907,35 @@ spec:
                           be established per worker.
                         format: int32
                         type: integer
+                      proxyEnvIgnore:
+                        description: Ignore the environment variables HTTP_PROXY,
+                          HTTPS_PROXY and NO_PROXY when set.
+                        type: boolean
                       sourceAddress:
                         description: Specify network address to bind for data traffic.
                         type: string
+                      tcpKeepalive:
+                        description: 'Enable or disable Keepalive support. Accepts
+                          string enum values: on / off.'
+                        enum:
+                        - "on"
+                        - "off"
+                        type: string
+                      tcpKeepaliveInterval:
+                        description: Interval between TCP keepalive probes when no
+                          response is received on a keepidle probe.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveProbes:
+                        description: Number of unacknowledged probes to consider a
+                          connection dead.
+                        format: int32
+                        type: integer
+                      tcpKeepaliveTime:
+                        description: Interval between the last data packet sent and
+                          the first TCP keepalive probe.
+                        format: int32
+                        type: integer
                     type: object
                   port:
                     description: TCP Port of the target service.
