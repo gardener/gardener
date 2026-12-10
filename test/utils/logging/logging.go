@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	istiov1 "istio.io/client-go/pkg/apis/networking/v1alpha3"
 	corev1 "k8s.io/api/core/v1"
@@ -107,6 +108,8 @@ func GetLogCountFromSearchResponse(search *SearchResponse) int {
 
 // GetValiLogs gets logs from the last 1 hour for <key>, <value> from the vali instance in <valiNamespace>
 func GetValiLogs(ctx context.Context, valiLabels map[string]string, valiNamespace, key, value string, client kubernetes.Interface) (*SearchResponse, error) {
+	GinkgoHelper()
+
 	valiLabelsSelector := labels.SelectorFromSet(valiLabels)
 
 	query := fmt.Sprintf("query={%s=~\"%s\"}", key, value)
