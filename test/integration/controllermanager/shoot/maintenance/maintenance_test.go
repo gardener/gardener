@@ -450,7 +450,6 @@ var _ = DescribeTableSubtree("Shoot Maintenance controller tests", func(isCapabi
 			ContainElement("deployInfrastructure"),
 			ContainElement("deployDNSRecordInternal"),
 			ContainElement("deployDNSRecordExternal"),
-			ContainElement("deployDNSRecordIngress"),
 		))
 	})
 
@@ -1851,7 +1850,12 @@ var _ = DescribeTableSubtree("Shoot Maintenance controller tests", func(isCapabi
 				SSHKeypair: &gardencorev1beta1.MaintenanceRotationConfig{
 					RotationPeriod: new(metav1.Duration{Duration: time.Hour}),
 				},
-			}, "", "Credentials \"rotate-ssh-keypair\": SSH keypair rotation started", "rotate-ssh-keypair"),
+			}, "", "Credentials \"rotate-ssh-keypair-start\": SSH keypair rotation started", "rotate-ssh-keypair-start"),
+			Entry("ssh key pair with legacy maintenance operation", gardencorev1beta1.MaintenanceCredentialsAutoRotation{
+				SSHKeypair: &gardencorev1beta1.MaintenanceRotationConfig{
+					RotationPeriod: new(metav1.Duration{Duration: time.Hour}),
+				},
+			}, "rotate-ssh-keypair", "Credentials \"rotate-ssh-keypair-start\": SSH keypair rotation started", "rotate-ssh-keypair"),
 			Entry("observability credentials", gardencorev1beta1.MaintenanceCredentialsAutoRotation{
 				Observability: &gardencorev1beta1.MaintenanceRotationConfig{
 					RotationPeriod: new(metav1.Duration{Duration: time.Hour}),
@@ -1867,6 +1871,41 @@ var _ = DescribeTableSubtree("Shoot Maintenance controller tests", func(isCapabi
 					RotationPeriod: new(metav1.Duration{Duration: time.Hour}),
 				},
 			}, "rotate-etcd-encryption-key-start", "Credentials \"rotate-etcd-encryption-key\": ETCD Encryption key rotation started", "rotate-etcd-encryption-key-start"),
+		)
+
+		DescribeTable("should complete prepared SSH rotation during maintenance",
+			func(maintenanceOperation, expectedOperation string) {
+				patch := client.MergeFrom(shoot.DeepCopy())
+				shoot.Status.Credentials = &gardencorev1beta1.ShootCredentials{Rotation: &gardencorev1beta1.ShootCredentialsRotation{
+					SSHKeypair: &gardencorev1beta1.ShootSSHKeypairRotation{Phase: new(gardencorev1beta1.RotationPrepared)},
+				}}
+				Expect(testClient.Status().Patch(ctx, shoot, patch)).To(Succeed())
+
+				patch = client.MergeFrom(shoot.DeepCopy())
+				if maintenanceOperation != "" {
+					metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, v1beta1constants.GardenerMaintenanceOperation, maintenanceOperation)
+				}
+				shoot.Spec.Maintenance.AutoRotation = &gardencorev1beta1.MaintenanceAutoRotation{
+					Credentials: &gardencorev1beta1.MaintenanceCredentialsAutoRotation{
+						SSHKeypair: &gardencorev1beta1.MaintenanceRotationConfig{
+							RotationPeriod: new(metav1.Duration{Duration: time.Hour}),
+						},
+					},
+				}
+				Expect(testClient.Patch(ctx, shoot, patch)).To(Succeed())
+				fakeClock.SetTime(fakeClock.Now().Add(2 * time.Hour))
+				Expect(kubernetesutils.SetAnnotationAndUpdate(ctx, testClient, shoot, v1beta1constants.GardenerOperation, v1beta1constants.ShootOperationMaintain)).To(Succeed())
+
+				Eventually(func(g Gomega) {
+					g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(shoot), shoot)).To(Succeed())
+					g.Expect(shoot.Status.LastMaintenance).NotTo(BeNil())
+					g.Expect(shoot.Status.LastMaintenance.State).To(Equal(gardencorev1beta1.LastOperationStateSucceeded))
+					g.Expect(shoot.Status.LastMaintenance.Description).To(ContainSubstring("Credentials \"rotate-ssh-keypair-complete\": SSH keypair rotation completion triggered"))
+					g.Expect(shoot.Annotations[v1beta1constants.GardenerOperation]).To(Equal(expectedOperation))
+				}).Should(Succeed())
+			},
+			Entry("explicit completion", "", "rotate-ssh-keypair-complete"),
+			Entry("legacy maintenance operation", "rotate-ssh-keypair", "rotate-ssh-keypair"),
 		)
 
 		It("should skip the etcd encryption key rotation without failing the maintenance when a rotation is already in progress", func() {
@@ -1899,16 +1938,60 @@ var _ = DescribeTableSubtree("Shoot Maintenance controller tests", func(isCapabi
 			Eventually(func(g Gomega) {
 				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(shoot), shoot)).To(Succeed())
 				g.Expect(shoot.Status.LastMaintenance).NotTo(BeNil())
-				g.Expect(shoot.Status.LastMaintenance.Description).To(ContainSubstring("Credentials \"rotate-ssh-keypair\": SSH keypair rotation started"))
+				g.Expect(shoot.Status.LastMaintenance.Description).To(ContainSubstring("Credentials \"rotate-ssh-keypair-start\": SSH keypair rotation started"))
 				g.Expect(shoot.Status.LastMaintenance.Description).NotTo(ContainSubstring("rotate-etcd-encryption-key"))
 				g.Expect(shoot.Status.LastMaintenance.State).To(Equal(gardencorev1beta1.LastOperationStateSucceeded))
 				g.Expect(shoot.Status.LastMaintenance.FailureReason).To(BeNil())
 				g.Expect(shoot.ObjectMeta.Annotations[v1beta1constants.GardenerOperation]).To(And(
-					ContainSubstring("rotate-ssh-keypair"),
+					ContainSubstring("rotate-ssh-keypair-start"),
 					Not(ContainSubstring("rotate-etcd-encryption-key")),
 				))
 			}).Should(Succeed())
 		})
+
+		hibernationWithEnabled := func(enabled bool) *gardencorev1beta1.Hibernation {
+			return &gardencorev1beta1.Hibernation{Enabled: new(enabled)}
+		}
+
+		DescribeTable("should skip the etcd encryption key rotation without failing maintenance when the shoot is hibernating or waking up", func(hibernation *gardencorev1beta1.Hibernation, isHibernated bool) {
+			patch := client.MergeFrom(shoot.DeepCopy())
+			shoot.Status.IsHibernated = isHibernated
+			Expect(testClient.Status().Patch(ctx, shoot, patch)).To(Succeed())
+
+			patch = client.MergeFrom(shoot.DeepCopy())
+			shoot.Spec.Hibernation = hibernation.DeepCopy()
+			shoot.Spec.Maintenance.AutoRotation = &gardencorev1beta1.MaintenanceAutoRotation{
+				Credentials: &gardencorev1beta1.MaintenanceCredentialsAutoRotation{
+					SSHKeypair: &gardencorev1beta1.MaintenanceRotationConfig{
+						RotationPeriod: new(metav1.Duration{Duration: time.Hour}),
+					},
+					ETCDEncryptionKey: &gardencorev1beta1.MaintenanceRotationConfig{
+						RotationPeriod: new(metav1.Duration{Duration: time.Hour}),
+					},
+				},
+			}
+			Expect(testClient.Patch(ctx, shoot, patch)).To(Succeed())
+			fakeClock.SetTime(fakeClock.Now().Add(2 * time.Hour))
+
+			Expect(kubernetesutils.SetAnnotationAndUpdate(ctx, testClient, shoot, v1beta1constants.GardenerOperation, v1beta1constants.ShootOperationMaintain)).To(Succeed())
+
+			Eventually(func(g Gomega) {
+				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(shoot), shoot)).To(Succeed())
+				g.Expect(shoot.Status.LastMaintenance).NotTo(BeNil())
+				g.Expect(shoot.Status.LastMaintenance.FailureReason).To(BeNil())
+				g.Expect(shoot.Status.LastMaintenance.State).To(Equal(gardencorev1beta1.LastOperationStateSucceeded))
+				g.Expect(shoot.Status.LastMaintenance.Description).To(ContainSubstring("Credentials \"rotate-ssh-keypair-start\": SSH keypair rotation started"))
+				g.Expect(shoot.Status.LastMaintenance.Description).NotTo(ContainSubstring("rotate-etcd-encryption-key"))
+				g.Expect(shoot.ObjectMeta.Annotations[v1beta1constants.GardenerOperation]).To(And(
+					ContainSubstring("rotate-ssh-keypair-start"),
+					Not(ContainSubstring("rotate-etcd-encryption-key")),
+				))
+			}).Should(Succeed())
+		},
+			Entry("when hibernating", hibernationWithEnabled(true), false),
+			Entry("when waking up with hibernation disabled", hibernationWithEnabled(false), true),
+			Entry("when waking up without hibernation section", nil, true),
+		)
 
 		It("should auto rotate multiple credentials", func() {
 			patch := client.MergeFrom(shoot.DeepCopy())
@@ -1934,7 +2017,7 @@ var _ = DescribeTableSubtree("Shoot Maintenance controller tests", func(isCapabi
 				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(shoot), shoot)).To(Succeed())
 				g.Expect(shoot.Status.LastMaintenance).NotTo(BeNil())
 				g.Expect(shoot.Status.LastMaintenance.Description).To(And(
-					ContainSubstring("Credentials \"rotate-ssh-keypair\": SSH keypair rotation started"),
+					ContainSubstring("Credentials \"rotate-ssh-keypair-start\": SSH keypair rotation started"),
 					ContainSubstring("Credentials \"rotate-observability-credentials\": Observability passwords rotation started"),
 					ContainSubstring("Credentials \"rotate-etcd-encryption-key\": ETCD Encryption key rotation started"),
 				))
@@ -1942,7 +2025,7 @@ var _ = DescribeTableSubtree("Shoot Maintenance controller tests", func(isCapabi
 				g.Expect(shoot.Status.LastMaintenance.TriggeredTime).To(Equal(metav1.Time{Time: fakeClock.Now()}))
 				g.Expect(shoot.Status.LastMaintenance.LastUpdateTime).To(HaveValue(Equal(metav1.Time{Time: fakeClock.Now()})))
 				g.Expect(shoot.ObjectMeta.Annotations[v1beta1constants.GardenerOperation]).To(And(
-					ContainSubstring("rotate-ssh-keypair"),
+					ContainSubstring("rotate-ssh-keypair-start"),
 					ContainSubstring("rotate-observability-credentials"),
 					ContainSubstring("rotate-etcd-encryption-key"),
 				))

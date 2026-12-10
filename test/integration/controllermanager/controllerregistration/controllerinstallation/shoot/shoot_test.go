@@ -535,5 +535,34 @@ var _ = Describe("ControllerInstallation-Shoot controller test", func() {
 				g.Expect(configMapRefVersion).To(Equal(updatedConfigMap.ResourceVersion))
 			}).Should(Succeed())
 		})
+
+		It("should update the ResourceRefs of the ControllerInstallation when a referenced resource changes", func() {
+			By("Wait until ControllerInstallation is created")
+			controllerInstallationList := &gardencorev1beta1.ControllerInstallationList{}
+			Eventually(func(g Gomega) {
+				g.Expect(testClient.List(ctx, controllerInstallationList, client.MatchingFields{
+					core.RegistrationRefName: ctrlReg.Name,
+					core.ShootRefName:        shoot.Name,
+					core.ShootRefNamespace:   shoot.Namespace,
+				})).To(Succeed())
+				g.Expect(controllerInstallationList.Items).To(HaveLen(1))
+			}).Should(Succeed())
+			controllerInstallation := controllerInstallationList.Items[0].DeepCopy()
+
+			By("Update referenced Secret")
+			patch := client.MergeFrom(referencedSecret.DeepCopy())
+			referencedSecret.Data = map[string][]byte{"token": []byte("n3w-s3cret")}
+			Expect(testClient.Patch(ctx, referencedSecret, patch)).To(Succeed())
+
+			By("Expect ResourceRefs of ControllerInstallation to be updated")
+			Eventually(func(g Gomega) {
+				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(controllerInstallation), controllerInstallation)).To(Succeed())
+				g.Expect(controllerInstallation.Spec.ResourceRefs).To(ContainElement(MatchFields(IgnoreExtras, Fields{
+					"Kind":            Equal("Secret"),
+					"Name":            Equal(referencedSecret.Name),
+					"ResourceVersion": Equal(referencedSecret.ResourceVersion),
+				})))
+			}).Should(Succeed())
+		})
 	})
 })

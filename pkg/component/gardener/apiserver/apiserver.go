@@ -20,6 +20,7 @@ import (
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	operationsv1alpha1 "github.com/gardener/gardener/pkg/apis/operations/v1alpha1"
 	operatorv1alpha1 "github.com/gardener/gardener/pkg/apis/operator/v1alpha1"
+	resourcesv1alpha1 "github.com/gardener/gardener/pkg/apis/resources/v1alpha1"
 	securityv1alpha1 "github.com/gardener/gardener/pkg/apis/security/v1alpha1"
 	seedmanagementv1alpha1 "github.com/gardener/gardener/pkg/apis/seedmanagement/v1alpha1"
 	"github.com/gardener/gardener/pkg/component/apiserver"
@@ -202,18 +203,45 @@ func (g *gardenerAPIServer) Deploy(ctx context.Context) error {
 		return err
 	}
 
-	serviceRuntime := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: serviceName, Namespace: g.namespace}}
-	if err := retry.UntilTimeout(ctx, intervalWaitServiceRuntime, timeoutWaitServiceRuntime, func(ctx context.Context) (bool, error) {
-		if err := g.client.Get(ctx, client.ObjectKeyFromObject(serviceRuntime), serviceRuntime); err != nil {
-			if apierrors.IsNotFound(err) {
-				return retry.MinorError(fmt.Errorf("service %s was not yet created", client.ObjectKeyFromObject(serviceRuntime)))
-			}
-			return retry.SevereError(fmt.Errorf("unexpected error while retrieving service %s: %w", client.ObjectKeyFromObject(serviceRuntime), err))
-		}
-		return retry.Ok()
-	}); err != nil {
-		return fmt.Errorf("failed waiting for service %s to get created by gardener-resource-manager: %w", client.ObjectKeyFromObject(serviceRuntime), err)
+	virtualResourcesDeployed, err := g.virtualResourcesDeployed(ctx)
+	if err != nil {
+		return err
 	}
+
+	serviceRuntime := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: serviceName, Namespace: g.namespace}}
+	if virtualResourcesDeployed {
+		// Once the virtual ManagedResource has been reconciled at least once (best-effort check via non-empty
+		// .status.resources), update the virtual resources only after the runtime rollout is healthy and no longer
+		// progressing. During garden CA rotation, all gardener-apiserver pods must serve the new server certificate
+		// before the APIService CA bundles drop the previous CA.
+		timeoutCtx, cancel := context.WithTimeout(ctx, TimeoutWaitForManagedResource)
+		defer cancel()
+		if err := managedresources.WaitUntilHealthyAndNotProgressing(timeoutCtx, g.apiReader, g.namespace, ManagedResourceNameRuntime); err != nil {
+			return err
+		}
+
+		// The runtime Service's cluster IP is needed for the virtual Endpoints/EndpointSlice. Since the runtime
+		// ManagedResource is healthy, the Service is guaranteed to exist.
+		if err := g.client.Get(ctx, client.ObjectKeyFromObject(serviceRuntime), serviceRuntime); err != nil {
+			return fmt.Errorf("failed reading service %s: %w", client.ObjectKeyFromObject(serviceRuntime), err)
+		}
+	} else {
+		// Before the virtual ManagedResource has been reconciled, the pods cannot become ready (they depend on the
+		// virtual RBAC, Service, and EndpointSlice), so nothing waits for the runtime ManagedResource and the runtime
+		// Service may not exist yet. Wait for it so its cluster IP can be used for the virtual Endpoints/EndpointSlice.
+		if err := retry.UntilTimeout(ctx, intervalWaitServiceRuntime, timeoutWaitServiceRuntime, func(ctx context.Context) (bool, error) {
+			if err := g.client.Get(ctx, client.ObjectKeyFromObject(serviceRuntime), serviceRuntime); err != nil {
+				if apierrors.IsNotFound(err) {
+					return retry.MinorError(fmt.Errorf("service %s was not yet created", client.ObjectKeyFromObject(serviceRuntime)))
+				}
+				return retry.SevereError(fmt.Errorf("unexpected error while retrieving service %s: %w", client.ObjectKeyFromObject(serviceRuntime), err))
+			}
+			return retry.Ok()
+		}); err != nil {
+			return fmt.Errorf("failed waiting for service %s to get created by gardener-resource-manager: %w", client.ObjectKeyFromObject(serviceRuntime), err)
+		}
+	}
+
 	err = virtualRegistry.Add(
 		g.apiService(secretCAGardener, gardencorev1.SchemeGroupVersion.Group, gardencorev1.SchemeGroupVersion.Version),
 		g.apiService(secretCAGardener, gardencorev1beta1.SchemeGroupVersion.Group, gardencorev1beta1.SchemeGroupVersion.Version),
@@ -248,6 +276,17 @@ func (g *gardenerAPIServer) Deploy(ctx context.Context) error {
 	return managedresources.CreateForShootWithLabels(ctx, g.client, g.namespace, ManagedResourceNameVirtual, managedresources.LabelValueGardener, false, managedResourceLabels, virtualResources)
 }
 
+func (g *gardenerAPIServer) virtualResourcesDeployed(ctx context.Context) (bool, error) {
+	managedResource := &resourcesv1alpha1.ManagedResource{}
+	if err := g.client.Get(ctx, client.ObjectKey{Name: ManagedResourceNameVirtual, Namespace: g.namespace}, managedResource); err != nil {
+		if apierrors.IsNotFound(err) {
+			return false, nil
+		}
+		return false, fmt.Errorf("failed reading ManagedResource %s/%s: %w", g.namespace, ManagedResourceNameVirtual, err)
+	}
+	return len(managedResource.Status.Resources) > 0, nil
+}
+
 func (g *gardenerAPIServer) Destroy(ctx context.Context) error {
 	if err := managedresources.DeleteForShoot(ctx, g.client, g.namespace, ManagedResourceNameVirtual); err != nil {
 		return err
@@ -262,11 +301,8 @@ func (g *gardenerAPIServer) Wait(ctx context.Context) error {
 	timeoutCtx, cancel := context.WithTimeout(ctx, TimeoutWaitForManagedResource)
 	defer cancel()
 
-	// Typically, we use managedresources.WaitUntilHealthy by default everywhere/in all components.
-	// However, here we have to wait for the runtime resources to no longer be progressing before we can update the
-	// virtual resources. This is important for credentials rotation since we want all GAPI pods to run with the new
-	// server certificate before we drop the old CA from the bundle in the APIServices (which get deployed via the
-	// virtual resources).
+	// Deploy waits for the runtime rollout once the virtual ManagedResource has been reconciled at least once. Before
+	// that it cannot, so Wait still checks that the runtime ManagedResource is healthy and no longer progressing.
 	if err := managedresources.WaitUntilHealthyAndNotProgressing(timeoutCtx, g.apiReader, g.namespace, ManagedResourceNameRuntime); err != nil {
 		return err
 	}

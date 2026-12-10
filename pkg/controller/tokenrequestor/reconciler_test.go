@@ -8,6 +8,8 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"os"
+	"path/filepath"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -129,6 +131,98 @@ var _ = Describe("Reconciler", func() {
 				Name:      secret.Name,
 				Namespace: secret.Namespace,
 			}}
+		})
+
+		DescribeTable("should inject and rotate CA bundles without repeatedly requesting tokens", func(kubeconfig, target bool) {
+			ctrl.CAData = nil
+			ctrl.CAFile = filepath.Join(GinkgoT().TempDir(), "ca.crt")
+			Expect(os.WriteFile(ctrl.CAFile, []byte("file-ca"), 0600)).To(Succeed())
+			secret.Annotations["serviceaccount.resources.gardener.cloud/inject-ca-bundle"] = "true"
+			containingClient := sourceClient
+			containingSecret := secret.DeepCopy()
+			if target {
+				secret.Annotations["token-requestor.resources.gardener.cloud/target-secret-name"] = "target"
+				secret.Annotations["token-requestor.resources.gardener.cloud/target-secret-namespace"] = "target-namespace"
+				containingClient = targetClient
+				containingSecret = &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "target", Namespace: "target-namespace"}}
+			}
+			if kubeconfig {
+				containingSecret.Data = map[string][]byte{"kubeconfig": newKubeconfigRaw("", []byte("old-ca"))}
+			}
+			if target {
+				Expect(targetClient.Create(ctx, containingSecret)).To(Succeed())
+			} else {
+				secret.Data = containingSecret.Data
+			}
+			Expect(sourceClient.Create(ctx, secret)).To(Succeed())
+
+			checkData := func(expectedToken, expectedCA string) {
+				Expect(containingClient.Get(ctx, client.ObjectKeyFromObject(containingSecret), containingSecret)).To(Succeed())
+				if kubeconfig {
+					Expect(containingSecret.Data).To(HaveKeyWithValue("kubeconfig", newKubeconfigRaw(expectedToken, []byte(expectedCA))))
+				} else {
+					Expect(containingSecret.Data).To(And(HaveKeyWithValue("token", []byte(expectedToken)), HaveKeyWithValue("bundle.crt", []byte(expectedCA))))
+				}
+			}
+
+			result, err := ctrl.Reconcile(ctx, request)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(result.RequeueAfter).To(Equal(expectedRenewDuration))
+			checkData("foo", "file-ca")
+
+			// A new TokenRequest would now return a different token.
+			token = "renewed-token"
+			result, err = ctrl.Reconcile(ctx, request)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(result.RequeueAfter).To(Equal(expectedRenewDuration))
+			checkData("foo", "file-ca")
+
+			Expect(os.WriteFile(ctrl.CAFile, []byte("rotated-ca"), 0600)).To(Succeed())
+			_, err = ctrl.Reconcile(ctx, request)
+			Expect(err).NotTo(HaveOccurred())
+			checkData("renewed-token", "rotated-ca")
+			Expect(ctrl.CAData).To(BeEmpty())
+
+			token = "unexpected-token"
+			_, err = ctrl.Reconcile(ctx, request)
+			Expect(err).NotTo(HaveOccurred())
+			checkData("renewed-token", "rotated-ca")
+		},
+			Entry("plain source secret", false, false),
+			Entry("kubeconfig source secret", true, false),
+			Entry("plain target secret", false, true),
+			Entry("kubeconfig target secret", true, true),
+		)
+
+		It("should fail before requesting a token when the CA file cannot be read", func() {
+			ctrl.CAData = nil
+			ctrl.CAFile = filepath.Join(GinkgoT().TempDir(), "missing-ca.crt")
+			secret.Annotations["serviceaccount.resources.gardener.cloud/inject-ca-bundle"] = "true"
+			Expect(sourceClient.Create(ctx, secret)).To(Succeed())
+
+			_, err := ctrl.Reconcile(ctx, request)
+			Expect(err).To(MatchError(ContainSubstring("could not read CA bundle from file")))
+			Expect(targetClient.Get(ctx, client.ObjectKeyFromObject(serviceAccount), serviceAccount)).To(BeNotFoundError())
+		})
+
+		It("should prefer inline CA data over the CA file", func() {
+			ctrl.CAFile = filepath.Join(GinkgoT().TempDir(), "missing-ca.crt")
+			secret.Annotations["serviceaccount.resources.gardener.cloud/inject-ca-bundle"] = "true"
+			Expect(sourceClient.Create(ctx, secret)).To(Succeed())
+
+			_, err := ctrl.Reconcile(ctx, request)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(sourceClient.Get(ctx, client.ObjectKeyFromObject(secret), secret)).To(Succeed())
+			Expect(secret.Data).To(HaveKeyWithValue("bundle.crt", []byte("fake-ca-bundle")))
+		})
+
+		It("should not read the CA file when injection is disabled", func() {
+			ctrl.CAData = nil
+			ctrl.CAFile = filepath.Join(GinkgoT().TempDir(), "missing-ca.crt")
+			Expect(sourceClient.Create(ctx, secret)).To(Succeed())
+
+			_, err := ctrl.Reconcile(ctx, request)
+			Expect(err).NotTo(HaveOccurred())
 		})
 
 		It("should create a new service account, generate a new token and requeue", func() {

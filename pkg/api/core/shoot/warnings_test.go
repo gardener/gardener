@@ -242,6 +242,34 @@ var _ = Describe("Warnings", func() {
 			)
 		})
 
+		DescribeTable("warnings for deprecated SSH keypair rotation operation",
+			func(operation string, expectedWarning bool) {
+				for _, annotation := range []string{"gardener.cloud/operation", "maintenance.gardener.cloud/operation"} {
+					shoot.Annotations = map[string]string{annotation: operation}
+					warnings := GetWarnings(ctx, shoot, nil, credentialsRotationInterval, nil)
+					if expectedWarning {
+						Expect(warnings).To(ConsistOf("Operation rotate-ssh-keypair is deprecated. Use rotate-ssh-keypair-start to start SSH keypair rotation and rotate-ssh-keypair-complete to complete it. The legacy operation starts rotation when the SSH rotation phase is unset or Completed, and completes it when the phase is Prepared."))
+					} else {
+						Expect(warnings).To(BeEmpty())
+					}
+				}
+			},
+			Entry("legacy operation", "rotate-ssh-keypair", true),
+			Entry("legacy operation in a combined list", "reconcile; rotate-ssh-keypair ;rotate-observability-credentials", true),
+			Entry("duplicate legacy operation", "rotate-ssh-keypair;rotate-ssh-keypair", true),
+			Entry("explicit start", "rotate-ssh-keypair-start", false),
+			Entry("explicit completion", "rotate-ssh-keypair-complete", false),
+			Entry("no operation", "", false),
+		)
+
+		It("should warn only once when both operation annotations use legacy SSH rotation", func() {
+			shoot.Annotations = map[string]string{
+				"gardener.cloud/operation":             "rotate-ssh-keypair",
+				"maintenance.gardener.cloud/operation": "rotate-ssh-keypair",
+			}
+			Expect(GetWarnings(ctx, shoot, nil, credentialsRotationInterval, nil)).To(ConsistOf(ContainSubstring("Operation rotate-ssh-keypair is deprecated.")))
+		})
+
 		It("should warn when rotate-etcd-encryption-key-start operation annotation is set", func() {
 			shoot.Annotations = map[string]string{
 				"gardener.cloud/operation": "rotate-etcd-encryption-key-start",
@@ -400,51 +428,49 @@ var _ = Describe("Warnings", func() {
 			),
 		)
 
-		Describe("spec.provider.workers[].machineControllerManagerSettings.autoPreserveFailedMachineMax", func() {
-			It("should return a warning when autoPreserveFailedMachineMax is less than the number of zones", func() {
-				shoot.Spec.Provider.Workers = []core.Worker{{
-					Name:  "test",
-					Zones: []string{"zone1", "zone2", "zone3"},
-					MachineControllerManagerSettings: &core.MachineControllerManagerSettings{
-						AutoPreserveFailedMachineMax: new(int32(2)),
-					},
-				}}
-				Expect(GetWarnings(ctx, shoot, nil, credentialsRotationInterval, nil)).To(ContainElement(ContainSubstring("machineControllerManagerSettings.autoPreserveFailedMachineMax")))
-			})
+		DescribeTable("spec.provider.workers",
+			func(kubernetesVersion string, workersCount int, matcher gomegatypes.GomegaMatcher) {
+				shoot.Spec.Kubernetes.Version = kubernetesVersion
+				shoot.Spec.Provider.Workers = make([]core.Worker, workersCount)
+				Expect(GetWarnings(ctx, shoot, nil, credentialsRotationInterval, nil)).To(matcher)
+			},
 
-			It("should not return a warning when autoPreserveFailedMachineMax equals the number of zones", func() {
-				shoot.Spec.Provider.Workers = []core.Worker{{
-					Name:  "test",
-					Zones: []string{"zone1", "zone2"},
-					MachineControllerManagerSettings: &core.MachineControllerManagerSettings{
-						AutoPreserveFailedMachineMax: new(int32(2)),
-					},
-				}}
-				Expect(GetWarnings(ctx, shoot, nil, credentialsRotationInterval, nil)).To(BeEmpty())
-			})
+			Entry("should not return a warning when the worker pools count is at the maximum", "1.37.0", 300, BeEmpty()),
+			Entry("should return a warning when the worker pools count is above the maximum for Kubernetes version < 1.38", "1.37.0", 301,
+				ConsistOf(Equal("the number of worker pools (301) exceeds the maximum of 300. This limit will be enforced starting with Kubernetes 1.38 or if the current worker pool count is changed. See: https://github.com/gardener/gardener/issues/16107")),
+			),
+			Entry("should not return a warning when the worker pools count is above the maximum for Kubernetes version >= 1.38 (forbidden by validation)", "1.38.0", 301, BeEmpty()),
+		)
 
-			It("should not return a warning when autoPreserveFailedMachineMax is zero", func() {
+		DescribeTable("spec.provider.workers[].machineControllerManagerSettings.autoPreserveFailedMachineMax",
+			func(zones []string, autoPreserveFailedMachineMax int32, matcher gomegatypes.GomegaMatcher) {
 				shoot.Spec.Provider.Workers = []core.Worker{{
 					Name:  "test",
-					Zones: []string{"zone1", "zone2", "zone3"},
+					Zones: zones,
 					MachineControllerManagerSettings: &core.MachineControllerManagerSettings{
-						AutoPreserveFailedMachineMax: new(int32(0)),
+						AutoPreserveFailedMachineMax: &autoPreserveFailedMachineMax,
 					},
 				}}
-				Expect(GetWarnings(ctx, shoot, nil, credentialsRotationInterval, nil)).To(BeEmpty())
-			})
+				Expect(GetWarnings(ctx, shoot, nil, credentialsRotationInterval, nil)).To(matcher)
+			},
 
-			It("should not return a warning when autoPreserveFailedMachineMax is greater than the number of zones", func() {
-				shoot.Spec.Provider.Workers = []core.Worker{{
-					Name:  "test",
-					Zones: []string{"zone1"},
-					MachineControllerManagerSettings: &core.MachineControllerManagerSettings{
-						AutoPreserveFailedMachineMax: new(int32(2)),
-					},
-				}}
-				Expect(GetWarnings(ctx, shoot, nil, credentialsRotationInterval, nil)).To(BeEmpty())
-			})
-		})
+			Entry("should return a warning when autoPreserveFailedMachineMax is less than the number of zones",
+				[]string{"zone1", "zone2", "zone3"}, int32(2),
+				ConsistOf(Equal(`you are setting the spec.provider.workers[0].machineControllerManagerSettings.autoPreserveFailedMachineMax field to a value (2) less than the number of zones for worker "test" (3) . This could cause some zones to have an effective autoPreserveFailedMachineMax of 0.`)),
+			),
+			Entry("should not return a warning when autoPreserveFailedMachineMax equals the number of zones",
+				[]string{"zone1", "zone2"}, int32(2),
+				BeEmpty(),
+			),
+			Entry("should not return a warning when autoPreserveFailedMachineMax is greater than the number of zones",
+				[]string{"zone1"}, int32(2),
+				BeEmpty(),
+			),
+			Entry("should not return a warning when autoPreserveFailedMachineMax is zero",
+				[]string{"zone1", "zone2", "zone3"}, int32(0),
+				BeEmpty(),
+			),
+		)
 
 		It("should not return a suppressed secretName warning", func() {
 			shoot.Spec.DNS = &core.DNS{

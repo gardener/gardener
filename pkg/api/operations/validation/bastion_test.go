@@ -5,6 +5,8 @@
 package validation_test
 
 import (
+	"time"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/onsi/gomega/gstruct"
@@ -137,6 +139,105 @@ var _ = Describe("validation", func() {
 			Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
 				"Type":  Equal(field.ErrorTypeInvalid),
 				"Field": Equal("spec.sshPublicKey"),
+			}))))
+		})
+
+		Context("machine", func() {
+			It("should allow a fully specified machine", func() {
+				bastion.Spec.Machine = &operations.BastionMachine{
+					Type:  "large",
+					Image: operations.BastionMachineImage{Name: "gardenlinux", Version: "1.2.3"},
+				}
+
+				Expect(ValidateBastion(bastion)).To(BeEmpty())
+			})
+
+			It("should allow an absent machine", func() {
+				bastion.Spec.Machine = nil
+
+				Expect(ValidateBastion(bastion)).To(BeEmpty())
+			})
+
+			It("should forbid a machine with an empty type", func() {
+				bastion.Spec.Machine = &operations.BastionMachine{
+					Image: operations.BastionMachineImage{Name: "gardenlinux", Version: "1.2.3"},
+				}
+
+				Expect(ValidateBastion(bastion)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+					"Type":  Equal(field.ErrorTypeRequired),
+					"Field": Equal("spec.machine.type"),
+				}))))
+			})
+
+			It("should forbid a machine with an empty image name", func() {
+				bastion.Spec.Machine = &operations.BastionMachine{
+					Type:  "large",
+					Image: operations.BastionMachineImage{Version: "1.2.3"},
+				}
+
+				Expect(ValidateBastion(bastion)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+					"Type":  Equal(field.ErrorTypeRequired),
+					"Field": Equal("spec.machine.image.name"),
+				}))))
+			})
+
+			It("should forbid a machine with an empty image version", func() {
+				bastion.Spec.Machine = &operations.BastionMachine{
+					Type:  "large",
+					Image: operations.BastionMachineImage{Name: "gardenlinux"},
+				}
+
+				Expect(ValidateBastion(bastion)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+					"Type":  Equal(field.ErrorTypeRequired),
+					"Field": Equal("spec.machine.image.version"),
+				}))))
+			})
+
+			It("should forbid changing the machine", func() {
+				bastion.Spec.Machine = &operations.BastionMachine{
+					Type:  "large",
+					Image: operations.BastionMachineImage{Name: "gardenlinux", Version: "1.2.3"},
+				}
+				newBastion := prepareBastionForUpdate(bastion)
+				newBastion.Spec.Machine = &operations.BastionMachine{
+					Type:  "small",
+					Image: operations.BastionMachineImage{Name: "gardenlinux", Version: "1.2.3"},
+				}
+
+				errorList := ValidateBastionUpdate(newBastion, bastion)
+
+				Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+					"Type":  Equal(field.ErrorTypeInvalid),
+					"Field": Equal("spec.machine"),
+				}))))
+			})
+		})
+	})
+
+	Describe("#ValidateBastionStatusUpdate", func() {
+		It("should allow a heartbeat in the past", func() {
+			heartbeat := metav1.NewTime(metav1.Now().Add(-time.Minute))
+			bastion.Status.LastHeartbeatTimestamp = &heartbeat
+
+			Expect(ValidateBastionStatusUpdate(bastion, bastion)).To(BeEmpty())
+		})
+
+		It("should forbid a missing heartbeat", func() {
+			bastion.Status.LastHeartbeatTimestamp = nil
+
+			Expect(ValidateBastionStatusUpdate(bastion, bastion)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":  Equal(field.ErrorTypeRequired),
+				"Field": Equal("status.lastHeartbeatTimestamp"),
+			}))))
+		})
+
+		It("should forbid a heartbeat in the future", func() {
+			heartbeat := metav1.NewTime(metav1.Now().Add(time.Minute))
+			bastion.Status.LastHeartbeatTimestamp = &heartbeat
+
+			Expect(ValidateBastionStatusUpdate(bastion, bastion)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":  Equal(field.ErrorTypeInvalid),
+				"Field": Equal("status.lastHeartbeatTimestamp"),
 			}))))
 		})
 	})

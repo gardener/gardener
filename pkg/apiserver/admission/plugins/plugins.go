@@ -9,8 +9,10 @@ import (
 	"k8s.io/apiserver/pkg/admission/plugin/resourcequota"
 
 	backupbucketvalidator "github.com/gardener/gardener/plugin/pkg/backupbucket/validator"
+	bastionmutator "github.com/gardener/gardener/plugin/pkg/bastion/mutator"
 	bastionvalidator "github.com/gardener/gardener/plugin/pkg/bastion/validator"
 	controllerregistrationresources "github.com/gardener/gardener/plugin/pkg/controllerregistration/resources"
+	extensionprofilevalidator "github.com/gardener/gardener/plugin/pkg/extensionprofile/validator"
 	"github.com/gardener/gardener/plugin/pkg/global/customverbauthorizer"
 	"github.com/gardener/gardener/plugin/pkg/global/deletionconfirmation"
 	"github.com/gardener/gardener/plugin/pkg/global/extensionlabels"
@@ -61,9 +63,11 @@ func RegisterAllAdmissionPlugins(plugins *admission.Plugins) {
 	customverbauthorizer.Register(plugins)
 	managedseedvalidator.Register(plugins)
 	managedseedshoot.Register(plugins)
+	bastionmutator.Register(plugins)
 	bastionvalidator.Register(plugins)
 	resourcequota.Register(plugins)
 	shootvpa.Register(plugins)
 	shootresourcereservation.Register(plugins)
 	backupbucketvalidator.Register(plugins)
+	extensionprofilevalidator.Register(plugins)
 }

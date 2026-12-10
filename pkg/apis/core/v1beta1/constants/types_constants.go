@@ -58,6 +58,10 @@ const (
 	// SecretNameSSHKeyPair is a constant for the name of a Kubernetes secret object that contains the SSH key pair
 	// (public and private key) that can be used to SSH into the shoot nodes.
 	SecretNameSSHKeyPair = "ssh-keypair" // #nosec G101 -- No credential.
+	// SecretNameSSHHostKeyPair is a constant for the name of a Kubernetes secret object that contains the SSH host key
+	// pair injected into the first control plane machine during `gardenadm bootstrap`. The client pins the public key to
+	// authenticate the machine instead of trusting it on first use.
+	SecretNameSSHHostKeyPair = "ssh-host-keypair" // #nosec G101 -- No credential.
 	// SecretNameServiceAccountKey is a constant for the name of a Kubernetes secret object that contains a
 	// PEM-encoded private RSA or ECDSA key used by the Kube Controller Manager to sign service account tokens.
 	SecretNameServiceAccountKey = "service-account-key"
@@ -404,9 +408,6 @@ const (
 	// ShootTaskDeployDNSRecordExternal is a name for a Shoot's external DNS record deployment task. It indicates that
 	// the external DNSRecord extension resources shall be reconciled.
 	ShootTaskDeployDNSRecordExternal = "deployDNSRecordExternal"
-	// ShootTaskDeployDNSRecordIngress is a name for a Shoot's ingress DNS record deployment task. It indicates that
-	// the ingress DNSRecord extension resources shall be reconciled.
-	ShootTaskDeployDNSRecordIngress = "deployDNSRecordIngress"
 	// ShootTaskRestartControlPlanePods is a name for a Shoot task which is dedicated to restart related control plane pods.
 	ShootTaskRestartControlPlanePods = "restartControlPlanePods"
 	// ShootTaskRestartCoreAddons is a name for a Shoot task which is dedicated to restart some core addons.
@@ -433,7 +434,15 @@ const (
 	OperationRotateCredentialsComplete = "rotate-credentials-complete" // #nosec G101 -- No credential.
 	// ShootOperationRotateSSHKeypair is a constant for an annotation on a Shoot indicating that the SSH keypair for the
 	// shoot nodes shall be rotated.
+	//
+	// Deprecated: This annotation will be removed in a future release. Instead use rotate-ssh-keypair-start
+	// and rotate-ssh-keypair-complete.
+	// TODO(david-hass): Remove this annotation and its backward-compatibility after Gardener `v1.170` has been released.
 	ShootOperationRotateSSHKeypair = "rotate-ssh-keypair"
+	// OperationRotateSSHKeypairStart starts SSH keypair rotation, retaining the old keypair.
+	OperationRotateSSHKeypairStart = "rotate-ssh-keypair-start"
+	// OperationRotateSSHKeypairComplete completes SSH keypair rotation, invalidating the old keypair.
+	OperationRotateSSHKeypairComplete = "rotate-ssh-keypair-complete"
 	// OperationRotateCAStart is a constant for an annotation indicating that the rotation of the certificate
 	// authorities shall be started.
 	OperationRotateCAStart = "rotate-ca-start"
@@ -488,11 +497,15 @@ const (
 	// cluster kubeconfig of a gardenlet indicating that it should be renewed.
 	KubeconfigSecretOperationRenew = "renew"
 
-	// ConfirmationDeletion is an annotation on a Shoot, Project, and ShootState resources whose value must be set to
+	// ConfirmationDeletion is an annotation on Shoot, Project, and ShootState resources whose value must be set to
 	// "true" in order to allow deleting the resource (if the annotation is not set any DELETE request will be denied).
 	ConfirmationDeletion = "confirmation.gardener.cloud/deletion"
 	// DeletionConfirmedBy is an annotation on a resource whose value is the subject which confirmed the deletion.
 	DeletionConfirmedBy = "deletion.gardener.cloud/confirmed-by"
+
+	// ConfirmationBackupChange is an annotation on Garden or Seed resources whose value must be set to
+	// "true" in order to allow changing the backup provider/region/bucket name.
+	ConfirmationBackupChange = "confirmation.gardener.cloud/change-backup"
 
 	// SeedResourceManagerClass is the resource-class managed by the Gardener-Resource-Manager
 	// instance in the garden namespace on the seeds.
@@ -674,6 +687,8 @@ const (
 	LabelExtensionProjectRole = "extension-project-role"
 	// LabelDNSRecordExternal is a constant for a label value for external DNSRecord.
 	LabelDNSRecordExternal = "external"
+	// LabelDNSRecordPriorExternal is a constant for a label value for the prior external DNSRecord.
+	LabelDNSRecordPriorExternal = "prior-external"
 	// LabelDNSRecordInternal is a constant for a label value for internal DNSRecord.
 	LabelDNSRecordInternal = "internal"
 	// LabelDNSRecordIngress is a constant for a label value for ingress DNSRecord.
@@ -794,6 +809,11 @@ const (
 	// AnnotationShootCleanupKubernetesResourcesStartTime is a key for an annotation on a shoot Namespace
 	// that records the start time of the 'cleanup Kubernetes resources' step.
 	AnnotationShootCleanupKubernetesResourcesStartTime = "shoot.gardener.cloud/cleanup-kubernetes-resources-start-time"
+	// AnnotationShootCleanupManagedResourcesFinalizeGracePeriodSeconds is a key for an annotation on a Shoot
+	// resource that declares the grace period in seconds for finalizing the resources handled in the 'Deleting
+	// managed resources' step. Concretely, after the specified seconds, managed resources stuck in deletion are
+	// annotated for force deletion.
+	AnnotationShootCleanupManagedResourcesFinalizeGracePeriodSeconds = "shoot.gardener.cloud/cleanup-managed-resources-finalize-grace-period-seconds"
 	// AnnotationShootCloudConfigExecutionMaxDelaySeconds is a key for an annotation on a Shoot resource that declares
 	// the maximum delay in seconds when potentially updated cloud-config user data is executed on the worker nodes.
 	// Concretely, the gardener-node-agent systemd service running on all worker nodes will wait
@@ -897,13 +917,6 @@ const (
 	// ClusterIdentityOriginShoot defines a cluster-identity ConfigMap originated from shoot
 	ClusterIdentityOriginShoot = "shoot"
 
-	// SeedNginxIngressClass defines the ingress class for the seed nginx ingress controller
-	SeedNginxIngressClass = "nginx-ingress-gardener"
-	// ShootNginxIngressClass defines the ingress class for the shoot nginx ingress controller addon.
-	ShootNginxIngressClass = "nginx"
-	// IngressKindNginx defines nginx as kind as managed Seed ingress
-	IngressKindNginx = "nginx"
-
 	// SeedsGroup is the identity group for gardenlets when authenticating to the API server.
 	SeedsGroup = "gardener.cloud:system:seeds"
 	// SeedUserNamePrefix is the identity username prefix for gardenlets when authenticating to the API server.
@@ -996,6 +1009,8 @@ const (
 	DNSRecordInternalName = "internal"
 	// DNSRecordExternalName is a constant for DNSRecord objects used for the external domain name.
 	DNSRecordExternalName = "external"
+	// DNSRecordPriorExternalName is a constant for DNSRecord objects used for the prior external domain name.
+	DNSRecordPriorExternalName = "prior-external"
 
 	// ArchitectureName is a constant for the 'architecture' cloud profile capability name.
 	ArchitectureName = "architecture"
@@ -1026,6 +1041,9 @@ const (
 
 	// AdvertisedAddressExternal is a constant that represents the name of the external kube-apiserver address.
 	AdvertisedAddressExternal = "external"
+	// AdvertisedAddressPriorExternal is a constant that represents the name of the external kube-apiserver address
+	// which is replaced by a domain migration and stays valid until the migration is completed.
+	AdvertisedAddressPriorExternal = "prior-external"
 	// AdvertisedAddressInternal is a constant that represents the name of the internal kube-apiserver address.
 	AdvertisedAddressInternal = "internal"
 	// AdvertisedAddressUnmanaged is a constant that represents the name of the unmanaged kube-apiserver address.
@@ -1143,6 +1161,8 @@ const (
 	TaintNodeCriticalComponentsNotReady = "node.gardener.cloud/critical-components-not-ready"
 	// LabelNodeCriticalComponent is the label key for marking node-critical component pods.
 	LabelNodeCriticalComponent = "node.gardener.cloud/critical-component"
+	// LabelIsCriticalStaticPod is the label key for critical static pods.
+	LabelIsCriticalStaticPod = "shoot.gardener.cloud/is-critical-static-pod"
 	// AnnotationPrefixWaitForCSINode is the annotation key for csi-driver-node pods, indicating they use the driver
 	// specified in the value.
 	AnnotationPrefixWaitForCSINode = "node.gardener.cloud/wait-for-csi-node-"

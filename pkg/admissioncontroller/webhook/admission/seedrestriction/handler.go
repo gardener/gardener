@@ -21,7 +21,6 @@ import (
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	bootstraptokenapi "k8s.io/cluster-bootstrap/token/api"
 	"k8s.io/utils/ptr"
@@ -77,19 +76,6 @@ func (h *Handler) Handle(ctx context.Context, request admission.Request) admissi
 
 	log := h.Logger.WithValues("seedName", seedName, "userType", userType)
 
-	// For CREATE operations, if the object already exists, allow the request since the CREATE must have already been processed by this code previously.
-	// This avoids re-validating the object against CREATE-specific logic that may no longer apply to the current state of the object.
-	if request.Operation == admissionv1.Create {
-		obj := &unstructured.Unstructured{}
-		obj.SetGroupVersionKind(schema.GroupVersionKind{Group: request.Kind.Group, Version: request.Kind.Version, Kind: request.Kind.Kind})
-
-		if err := h.Client.Get(ctx, client.ObjectKey{Name: request.Name, Namespace: request.Namespace}, obj); err == nil {
-			return admissionwebhook.Allowed("object already exists")
-		} else if !apierrors.IsNotFound(err) {
-			log.Error(err, "Failed to get object, continuing with normal admission checks", "requestName", request.Name, "requestNamespace", request.Namespace, "requestGroup", request.Kind.Group, "requestVersion", request.Kind.Version, "requestKind", request.Kind.Kind)
-		}
-	}
-
 	requestResource := schema.GroupResource{Group: request.Resource.Group, Resource: request.Resource.Resource}
 	switch requestResource {
 	case backupBucketResource:
@@ -141,6 +127,14 @@ func (h *Handler) admitBackupBucket(ctx context.Context, seedName string, reques
 		if err := h.Decoder.Decode(request, newBucket); err != nil {
 			return admission.Errored(http.StatusBadRequest, err)
 		}
+
+		if request.SubResource == "status" {
+			if response := admissionwebhook.ForbidsForeignBackupBucketGeneratedSecretRef(newBucket.Status.GeneratedSecretRef, newBucket.Name); response != nil {
+				return *response
+			}
+			return admission.Allowed("")
+		}
+
 		return h.admitBackupBucketSpecMatchesSeedBackup(ctx, seedName, newBucket)
 
 	case admissionv1.Create:
@@ -158,13 +152,18 @@ func (h *Handler) admitBackupBucket(ctx context.Context, seedName string, reques
 		return h.admitBackupBucketSpecMatchesSeedBackup(ctx, seedName, backupBucket)
 
 	case admissionv1.Delete:
-		// If a gardenlet tries to delete a BackupBucket then it may only be allowed if the name is equal to the UID of
-		// the gardenlet's seed.
+		// If a gardenlet tries to delete a BackupBucket then it may only be allowed if the bucket is associated with
+		// the gardenlet's seed, regardless of the bucket's name.
 		seed := &gardencorev1beta1.Seed{}
 		if err := h.Client.Get(ctx, client.ObjectKey{Name: seedName}, seed); err != nil {
 			return admission.Errored(http.StatusInternalServerError, err)
 		}
-		if string(seed.UID) != request.Name {
+
+		backupBucket := &gardencorev1beta1.BackupBucket{}
+		if err := h.Decoder.DecodeRaw(request.OldObject, backupBucket); err != nil {
+			return admission.Errored(http.StatusBadRequest, err)
+		}
+		if backupBucket.Spec.SeedName == nil || seed.Name != *backupBucket.Spec.SeedName {
 			return admission.Errored(http.StatusForbidden, errors.New("cannot delete unrelated BackupBucket"))
 		}
 		return admission.Allowed("")
@@ -262,6 +261,19 @@ func (h *Handler) admitSourceBackupEntry(ctx context.Context, backupEntry *garde
 		return admission.Errored(http.StatusForbidden, fmt.Errorf("creation of source BackupEntry is only allowed during shoot Restore or LiveMigrate operation (shoot: %s)", shootName))
 	}
 
+	// If the source BackupEntry already exists, it was validated when it was first created. Its spec must not be changed:
+	// comparing against the shoot's original BackupEntry (below) would wrongly reject a retried CREATE, because the
+	// original's bucketName is repointed from the source to the destination seed during the migration.
+	existingBackupEntry := &gardencorev1beta1.BackupEntry{}
+	if err := h.Client.Get(ctx, client.ObjectKey{Namespace: backupEntry.Namespace, Name: backupEntry.Name}, existingBackupEntry); err == nil {
+		if !apiequality.Semantic.DeepEqual(backupEntry.Spec, existingBackupEntry.Spec) {
+			return admission.Errored(http.StatusForbidden, fmt.Errorf("spec of the already existing source BackupEntry %s does not match the incoming spec", backupEntry.Name))
+		}
+		return admission.Allowed("source BackupEntry already exists")
+	} else if !apierrors.IsNotFound(err) {
+		return admission.Errored(http.StatusInternalServerError, err)
+	}
+
 	// When the source BackupEntry is created it's spec is the same as that of the shoot's original BackupEntry.
 	// The original BackupEntry is modified after the source BackupEntry has been deployed and successfully reconciled.
 	shootBackupEntryName := strings.TrimPrefix(backupEntry.Name, fmt.Sprintf("%s-", v1beta1constants.BackupSourcePrefix))
@@ -340,6 +352,9 @@ func (h *Handler) admitManagedSeed(_ string, request admission.Request) admissio
 	if !apiequality.Semantic.DeepEqual(oldManagedSeed.Spec, newManagedSeed.Spec) {
 		return admission.Errored(http.StatusForbidden, errors.New("gardenlet must not modify .spec of ManagedSeed"))
 	}
+	if response := admissionwebhook.ForbidsRestrictedOperationAnnotation(oldManagedSeed.Annotations, newManagedSeed.Annotations, "ManagedSeed"); response != nil {
+		return *response
+	}
 	return admission.Allowed("")
 }
 
@@ -413,6 +428,9 @@ func (h *Handler) admitGardenlet(ctx context.Context, seedName string, request a
 		}
 		if !apiequality.Semantic.DeepEqual(oldGardenlet.Spec, newGardenlet.Spec) {
 			return admission.Errored(http.StatusForbidden, errors.New("gardenlet must not modify .spec of Gardenlet"))
+		}
+		if response := admissionwebhook.ForbidsRestrictedOperationAnnotation(oldGardenlet.Annotations, newGardenlet.Annotations, "Gardenlet"); response != nil {
+			return *response
 		}
 		return admission.Allowed("")
 

@@ -214,6 +214,10 @@ func validateShootControllerConfiguration(cfg *gardenletconfigv1alpha1.ShootCont
 		allErrs = append(allErrs, apivalidation.ValidateNonnegativeField(int64(cfg.RetryDuration.Duration), fldPath.Child("retryDuration"))...)
 	}
 
+	if cfg.FailedShootSyncPeriod != nil {
+		allErrs = append(allErrs, apivalidation.ValidateNonnegativeField(int64(cfg.FailedShootSyncPeriod.Duration), fldPath.Child("failedShootSyncPeriod"))...)
+	}
+
 	if cfg.SyncPeriod != nil {
 		allErrs = append(allErrs, apivalidation.ValidateNonnegativeField(int64(cfg.SyncPeriod.Duration), fldPath.Child("syncPeriod"))...)
 	}

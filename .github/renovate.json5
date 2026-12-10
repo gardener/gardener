@@ -1,6 +1,7 @@
 {
   $schema: 'https://docs.renovatebot.com/renovate-schema.json',
   extends: [
+    'helpers:pinGitHubActionDigests',
     'config:recommended',
     ':semanticCommitsDisabled',
     'github>gardener/ci-infra//config/renovate/makefile-versions.json5',
@@ -22,7 +23,7 @@
   // and restoring the `distroless-` prefix of the envoy image tag) when detecting whether a branch was manually
   // edited. Otherwise, Renovate would treat the branch as modified and stop updating the PR.
   gitIgnoredAuthors: [
-    '41898282+github-actions[bot]@users.noreply.github.com',
+    '248678271+federated-github-access[bot]@users.noreply.github.com',
   ],
   customManagers: [
     {
@@ -142,12 +143,14 @@
       groupName: 'istio',
       groupSlug: 'istio',
       description: 'Group Istio updates in one PR.',
+      // The istio images in imagevector track the `istio/istio` github-releases datasource (their docker
+      // datasource is disabled below), so the go modules and the images are updated together in one PR.
       matchDatasources: [
-        'docker',
+        'github-releases',
         'go',
       ],
       matchPackageNames: [
-        '/gcr\\.io/istio-release/.+/',
+        'istio/istio',
         '/istio\\.io/api/',
         '/istio\\.io/client-go/',
       ],
@@ -366,7 +369,7 @@
       dependencyDashboardApproval: true,
       matchPackageNames: [
         '/fluent/.+/',
-        '/gcr\\.io/istio-release/.+/',
+        'istio/istio',
         '/europe-docker\\.pkg\\.dev/gardener-project/releases/3rd/credativ/valitail/',
       ],
     },
@@ -411,18 +414,8 @@
       ],
       enabled: false,
       matchPackageNames: [
-        '/go/',
+        'go',
       ],
-    },
-    {
-      // Go versions must be in sync with golangci-lint.
-      matchDatasources: [
-        'golang-version',
-      ],
-      matchFileNames: [
-        'hack/tools/go\\.mod',
-      ],
-      enabled: false,
     },
     {
       // Update only patch levels for cluster-autoscaler container images.
@@ -506,6 +499,23 @@
       versioning: 'regex:^(?:distroless-)?v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$',
     },
     {
+      // Treat the `-distroless` suffixed istio tag as equal to the upstream `X.Y.Z` release so Renovate does
+      // not revert the suffix that the `renovate-post-upgrade` Action re-adds after each update. Renovate still
+      // writes the tag without the suffix on the initial update; the Action restores it, and this versioning
+      // stops subsequent runs from treating the suffixed tag as outdated and clobbering it. The images track
+      // the github-releases datasource so istio update PRs include the release notes.
+      matchDatasources: [
+        'github-releases',
+      ],
+      matchPackageNames: [
+        'istio/istio',
+      ],
+      matchFileNames: [
+        'imagevector/**',
+      ],
+      versioning: 'regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)(?:-distroless)?$',
+    },
+    {
       // Use GitHub releases only for external dependencies we mirror.
       matchDatasources: [
         'github-releases',
@@ -519,6 +529,7 @@
         '!/credativ/.+/',
         '!/envoyproxy/.+/',
         '!/fluent/.+/',
+        '!/istio/.+/',
         '!/perses/.+/',
         '!/open-telemetry/.+/',
         '!/VictoriaMetrics/.+/',

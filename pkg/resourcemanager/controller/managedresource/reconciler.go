@@ -60,6 +60,7 @@ import (
 var (
 	deletePropagationForeground = metav1.DeletePropagationForeground
 	foregroundDeletionAPIGroups = sets.New(appsv1.GroupName, extensionsv1beta1.GroupName, batchv1.GroupName)
+	errDeletedForInvalidUpdate  = errors.New("deleted for invalid update")
 )
 
 // Reconciler manages the resources reference by ManagedResources.
@@ -347,8 +348,14 @@ func (r *Reconciler) reconcile(ctx context.Context, log logr.Logger, mr *resourc
 	injectLabels := mergeMaps(mr.Spec.InjectLabels, map[string]string{resourcesv1alpha1.ManagedBy: *r.Config.ManagedByLabelValue})
 	if err := r.applyNewResources(ctx, log, origin, newResourcesObjects, injectLabels, equivalences); err != nil {
 		conditionResourcesApplied = v1beta1helper.UpdatedConditionWithClock(r.Clock, conditionResourcesApplied, gardencorev1beta1.ConditionFalse, resourcesv1alpha1.ConditionApplyFailed, err.Error())
-		if err := updateConditions(ctx, r.SourceClient, mr, conditionResourcesApplied); err != nil {
-			return reconcile.Result{}, fmt.Errorf("could not update the ManagedResource status: %w", err)
+		if updateErr := updateConditions(ctx, r.SourceClient, mr, conditionResourcesApplied); updateErr != nil {
+			return reconcile.Result{}, fmt.Errorf("could not update the ManagedResource status: %w", updateErr)
+		}
+
+		if errors.Is(err, errDeletedForInvalidUpdate) {
+			// Object was deleted because of an invalid update; requeue with a constant delay so the recreate is
+			// attempted after the deletion has settled, without entering exponential backoff.
+			return reconcile.Result{RequeueAfter: *r.RequeueAfterOnDeletionPending}, nil
 		}
 
 		return reconcile.Result{}, fmt.Errorf("could not apply all new resources: %+v", err)
@@ -520,7 +527,7 @@ func (r *Reconciler) applyNewResources(ctx context.Context, log logr.Logger, ori
 					return fmt.Errorf("error deleting object %q after 'invalid' update error: %s", resource, deleteErr)
 				}
 				// return error directly, so that the create after delete will be retried
-				return fmt.Errorf("deleted object %q because of 'invalid' update error, and 'delete-on-invalid-update' annotation on object or the resource is an immutable ConfigMap/Secret: %s", resource, err)
+				return fmt.Errorf("deleted object %q because of 'invalid' update error, and 'delete-on-invalid-update' annotation on object or the resource is an immutable ConfigMap/Secret: %s: %w", resource, err, errDeletedForInvalidUpdate)
 			}
 
 			return fmt.Errorf("error during apply of object %q: %s", resource, err)
@@ -622,6 +629,10 @@ func keepObject(meta metav1.Object) bool {
 	return keyExistsAndValueTrue(meta.GetAnnotations(), resourcesv1alpha1.KeepObject)
 }
 
+func forceDeletion(mr *resourcesv1alpha1.ManagedResource) bool {
+	return keyExistsAndValueTrue(mr.GetAnnotations(), resourcesv1alpha1.ForceDeletion)
+}
+
 func isGarbageCollectableResource(obj *unstructured.Unstructured) bool {
 	return keyExistsAndValueTrue(obj.GetLabels(), references.LabelKeyGarbageCollectable) &&
 		obj.GetAPIVersion() == "v1" && sets.New("ConfigMap", "Secret").Has(obj.GetKind())
@@ -665,6 +676,7 @@ func (r *Reconciler) cleanOldResources(ctx context.Context, log logr.Logger, mr 
 		results         = make(chan *output)
 		wg              sync.WaitGroup
 		deletePVCs      = mr.Spec.DeletePersistentVolumeClaims != nil && *mr.Spec.DeletePersistentVolumeClaims
+		isForceDeletion = forceDeletion(mr) && mr.DeletionTimestamp != nil
 		deletionPending = false
 		errorList       = &multierror.Error{
 			ErrorFormat: errorsutils.NewErrorFormatFuncWithPrefix("Could not clean all old resources"),
@@ -718,12 +730,15 @@ func (r *Reconciler) cleanOldResources(ctx context.Context, log logr.Logger, mr 
 				}
 
 				deleteOptions := &client.DeleteOptions{}
+				if isForceDeletion {
+					deleteOptions.GracePeriodSeconds = new(int64(0))
+				}
 
 				// only delete resources in specific API groups with foreground deletion propagation
 				// see https://github.com/kubernetes/kubernetes/issues/91621, https://github.com/kubernetes/kubernetes/issues/91287
 				// and similar, because of which some objects (e.g `rbac/*` or `v1/Service`) cannot be deleted reliably
 				// with foreground deletion propagation.
-				if foregroundDeletionAPIGroups.Has(obj.GroupVersionKind().Group) {
+				if !isForceDeletion && foregroundDeletionAPIGroups.Has(obj.GroupVersionKind().Group) {
 					// delete with DeletePropagationForeground to be sure to cleanup all resources (e.g. batch/v1beta1.CronJob
 					// defaults PropagationPolicy to Orphan for backwards compatibility, so it will orphan its Jobs)
 					deleteOptions.PropagationPolicy = &deletePropagationForeground
@@ -739,8 +754,10 @@ func (r *Reconciler) cleanOldResources(ctx context.Context, log logr.Logger, mr 
 					return
 				}
 
-				if err := finalizeResourceIfNecessary(ctx, logger, r.TargetClient, r.Clock, obj); err != nil {
-					logger.Error(err, "Error when finalizing resource if necessary")
+				err := finalizeResourceIfNecessary(ctx, logger, r.TargetClient, r.Clock, obj, isForceDeletion)
+
+				if err != nil {
+					logger.Error(err, "Error when finalizing resource")
 					results <- &output{obj, true, err}
 					return
 				}
@@ -1016,7 +1033,12 @@ func (d *decodingError) String() string {
 	return fmt.Sprintf("%s: %s.", d.StringShort(), d.err)
 }
 
-func finalizeResourceIfNecessary(ctx context.Context, log logr.Logger, cl client.Client, clock clock.Clock, obj *unstructured.Unstructured) error {
+func finalizeResourceIfNecessary(ctx context.Context, log logr.Logger, cl client.Client, clock clock.Clock, obj *unstructured.Unstructured, isForceDeletion bool) error {
+	if isForceDeletion {
+		log.Info("Forcefully removing all finalizers to unblock deletion of resource")
+		return finalizeResource(ctx, cl, obj)
+	}
+
 	var finalizeDeletionAfter time.Duration
 	if v, ok := obj.GetAnnotations()[resourcesv1alpha1.FinalizeDeletionAfter]; ok {
 		var err error
@@ -1032,22 +1054,41 @@ func finalizeResourceIfNecessary(ctx context.Context, log logr.Logger, cl client
 
 	log.Info("Found resources.gardener.cloud/finalize-deletion-after annotation", "gracePeriod", finalizeDeletionAfter)
 
-	finalizer := utilclient.NewFinalizer()
-	if obj.GetAPIVersion() == "v1" && obj.GetKind() == "Namespace" {
-		finalizer = utilclient.NewNamespaceFinalizer()
-	}
-
 	if obj.GetDeletionTimestamp() == nil || obj.GetDeletionTimestamp().Time.UTC().Add(finalizeDeletionAfter).After(clock.Now().UTC()) {
 		log.Info("Cannot finalize resource yet since grace period has not yet elapsed", "deletionTimestamp", obj.GetDeletionTimestamp(), "gracePeriod", finalizeDeletionAfter)
 		return nil
 	}
 
-	if hasFinalizers, err := finalizer.HasFinalizers(obj); err != nil {
-		return fmt.Errorf("failed checking whether resource has finalizers: %w", err)
-	} else if !hasFinalizers {
+	log.Info("Removing finalizers from resource since grace period has elapsed", "deletionTimestamp", obj.GetDeletionTimestamp(), "gracePeriod", finalizeDeletionAfter)
+	return finalizeResource(ctx, cl, obj)
+}
+
+// finalizeResource removes metadata.finalizers from the given resource and, for namespace resources,
+// additionally clears spec.finalizers via the /finalize subresource.
+func finalizeResource(ctx context.Context, cl client.Client, obj *unstructured.Unstructured) error {
+	if obj.GetAPIVersion() == "v1" && obj.GetKind() == "Namespace" {
+		return clearNamespaceSpecFinalizers(ctx, cl, obj)
+	}
+
+	hasFinalizers, _ := utilclient.NewFinalizer().HasFinalizers(obj)
+	if !hasFinalizers {
 		return nil
 	}
 
-	log.Info("Removing finalizers from resource since grace period has elapsed", "deletionTimestamp", obj.GetDeletionTimestamp(), "gracePeriod", finalizeDeletionAfter)
-	return finalizer.Finalize(ctx, cl, obj)
+	return utilclient.NewFinalizer().Finalize(ctx, cl, obj)
+}
+
+// clearNamespaceSpecFinalizers clears metadata.finalizers and spec.finalizers on namespace resources
+// via the /finalize subresource. It retrieves the namespace as a typed object from the API because
+// NewNamespaceFinalizer requires *corev1.Namespace (not *unstructured.Unstructured).
+func clearNamespaceSpecFinalizers(ctx context.Context, cl client.Client, obj client.Object) error {
+	namespace := &corev1.Namespace{}
+	if err := cl.Get(ctx, client.ObjectKeyFromObject(obj), namespace); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+		return fmt.Errorf("failed to get namespace %s: %w", obj.GetName(), err)
+	}
+
+	return utilclient.NewNamespaceFinalizer().Finalize(ctx, cl, namespace)
 }

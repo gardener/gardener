@@ -1278,11 +1278,12 @@ var _ = Describe("Validation Tests", func() {
 				})
 
 				It("should complain when pod network of runtime cluster intersects with service network of runtime cluster", func() {
-					garden.Spec.RuntimeCluster.Networking.Pods = garden.Spec.RuntimeCluster.Networking.Services
+					garden.Spec.RuntimeCluster.Networking.Pods = []string{"10.2.0.0/24"}
 
 					Expect(ValidateGarden(garden, extensions)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
-						"Type":  Equal(field.ErrorTypeInvalid),
-						"Field": Equal("spec.runtimeCluster.networking.pods[0]"),
+						"Type":     Equal(field.ErrorTypeInvalid),
+						"Field":    Equal("spec.runtimeCluster.networking.pods[0]"),
+						"BadValue": Equal("10.2.0.0/24"),
 					}))))
 				})
 
@@ -1563,12 +1564,13 @@ var _ = Describe("Validation Tests", func() {
 			})
 
 			Context("ETCD", func() {
-				It("should allow provider config even if bucket name is set", func() {
+				It("should allow providerConfig even if bucket name is set", func() {
 					garden.Spec.VirtualCluster.ETCD = &operatorv1alpha1.ETCD{
 						Main: &operatorv1alpha1.ETCDMain{
 							Backup: &operatorv1alpha1.Backup{
 								BucketName: new("foo"),
 								Provider:   "foo-provider",
+								SecretRef:  corev1.LocalObjectReference{Name: "backup-secret"},
 								ProviderConfig: &runtime.RawExtension{
 									Raw: []byte(`{"foo":"bar"}`),
 								},
@@ -1577,7 +1579,6 @@ var _ = Describe("Validation Tests", func() {
 					}
 
 					Expect(ValidateGarden(garden, extensions)).To(BeEmpty())
-
 				})
 
 				It("should complain if invalid autoscaling resource is configured", func() {
@@ -1636,9 +1637,10 @@ var _ = Describe("Validation Tests", func() {
 				It("should complain about an invalid service CIDR", func() {
 					garden.Spec.VirtualCluster.Networking.Services = []string{"not-parseable-cidr"}
 
-					Expect(ValidateGarden(garden, extensions)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
-						"Type":  Equal(field.ErrorTypeInvalid),
-						"Field": Equal("spec.virtualCluster.networking.services[0]"),
+					Expect(ValidateGarden(garden, extensions)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+						"Type":   Equal(field.ErrorTypeInvalid),
+						"Field":  Equal("spec.virtualCluster.networking.services[0]"),
+						"Detail": ContainSubstring("cannot parse service network cidr"),
 					}))))
 				})
 
@@ -2182,8 +2184,19 @@ var _ = Describe("Validation Tests", func() {
 					})
 
 					Context("Resource Admission Configuration", func() {
-						Context("Operation mode", func() {
-							test := func(mode string) field.ErrorList {
+						var (
+							apiGroups = []string{"core.gardener.cloud"}
+							versions  = []string{"v1beta1", "v1alpha1"}
+							resources = []string{"shoot"}
+							size      = "1Ki"
+
+							userName       = "admin"
+							namespace      = "default"
+							emptyNamespace = ""
+						)
+
+						DescribeTable("Operation mode",
+							func(mode string, matcher gomegatypes.GomegaMatcher) {
 								var (
 									admissionConfig *operatorv1alpha1.ResourceAdmissionConfiguration
 									operationMode   = operatorv1alpha1.ResourceAdmissionWebhookMode(mode)
@@ -2199,204 +2212,126 @@ var _ = Describe("Validation Tests", func() {
 									ResourceAdmissionConfiguration: admissionConfig,
 								}
 
-								return ValidateGarden(garden, extensions)
-							}
+								Expect(ValidateGarden(garden, extensions)).To(matcher)
+							},
 
-							It("should allow no mode", func() {
-								Expect(test("")).To(BeEmpty())
-							})
+							Entry("should allow no mode", "", BeEmpty()),
+							Entry("should allow blocking mode", "block", BeEmpty()),
+							Entry("should allow logging mode", "log", BeEmpty()),
+							Entry("should deny non existing mode", "foo", ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
+								"Type":  Equal(field.ErrorTypeNotSupported),
+								"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.mode"),
+							})))),
+						)
 
-							It("should allow blocking mode", func() {
-								Expect(test("block")).To(BeEmpty())
-							})
+						DescribeTable("Limits validation",
+							func(apiGroups []string, versions []string, resources []string, size string, matcher gomegatypes.GomegaMatcher) {
+								s, err := resource.ParseQuantity(size)
+								utilruntime.Must(err)
 
-							It("should allow logging mode", func() {
-								Expect(test("log")).To(BeEmpty())
-							})
-
-							It("should deny non existing mode", func() {
-								Expect(test("foo")).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
-									"Type":  Equal(field.ErrorTypeNotSupported),
-									"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.mode"),
-								}))))
-							})
-						})
-
-						Context("Limits validation", func() {
-							var (
-								apiGroups = []string{"core.gardener.cloud"}
-								versions  = []string{"v1beta1", "v1alpha1"}
-								resources = []string{"shoot"}
-								size      = "1Ki"
-
-								test = func(apiGroups []string, versions []string, resources []string, size string) field.ErrorList {
-									s, err := resource.ParseQuantity(size)
-									utilruntime.Must(err)
-
-									garden.Spec.VirtualCluster.Gardener.AdmissionController = &operatorv1alpha1.GardenerAdmissionControllerConfig{
-										ResourceAdmissionConfiguration: &operatorv1alpha1.ResourceAdmissionConfiguration{
-											Limits: []operatorv1alpha1.ResourceLimit{
-												{
-													APIGroups:   apiGroups,
-													APIVersions: versions,
-													Resources:   resources,
-													Size:        new(s),
-												},
+								garden.Spec.VirtualCluster.Gardener.AdmissionController = &operatorv1alpha1.GardenerAdmissionControllerConfig{
+									ResourceAdmissionConfiguration: &operatorv1alpha1.ResourceAdmissionConfiguration{
+										Limits: []operatorv1alpha1.ResourceLimit{
+											{
+												APIGroups:   apiGroups,
+												APIVersions: versions,
+												Resources:   resources,
+												Size:        new(s),
 											},
 										},
-									}
-
-									return ValidateGarden(garden, extensions)
+									},
 								}
-							)
 
-							It("should allow request", func() {
-								Expect(test(apiGroups, versions, resources, size)).To(BeEmpty())
-							})
+								Expect(ValidateGarden(garden, extensions)).To(matcher)
+							},
 
-							It("should deny empty apiGroup", func() {
-								Expect(test(nil, versions, resources, size)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
-									"Type":  Equal(field.ErrorTypeInvalid),
-									"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.limits[0].apiGroups"),
-								}))))
-							})
-
-							It("should allow apiGroup w/ zero length", func() {
-								Expect(test([]string{""}, versions, resources, size)).To(BeEmpty())
-							})
-
-							It("should deny empty versions", func() {
-								Expect(test(apiGroups, nil, resources, size)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
-									"Type":  Equal(field.ErrorTypeInvalid),
-									"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.limits[0].versions"),
-								}))))
-							})
-
-							It("should deny versions w/ zero length", func() {
-								Expect(test(apiGroups, []string{""}, resources, size)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
-									"Type":  Equal(field.ErrorTypeInvalid),
-									"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.limits[0].versions[0]"),
-								}))))
-							})
-
-							It("should deny empty resources", func() {
-								Expect(test(apiGroups, versions, nil, size)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
-									"Type":  Equal(field.ErrorTypeInvalid),
-									"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.limits[0].resources"),
-								}))))
-							})
-
-							It("should deny resources w/ zero length", func() {
-								Expect(test(apiGroups, versions, []string{""}, size)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
-									"Type":  Equal(field.ErrorTypeInvalid),
-									"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.limits[0].resources[0]"),
-								}))))
-							})
-
-							It("should deny invalid size", func() {
-								Expect(test(apiGroups, versions, resources, "-1k")).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+							Entry("should allow request", apiGroups, versions, resources, size, BeEmpty()),
+							Entry("should deny empty apiGroup", nil, versions, resources, size, ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+								"Type":  Equal(field.ErrorTypeInvalid),
+								"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.limits[0].apiGroups"),
+							})))),
+							Entry("should allow apiGroup w/ zero length", []string{""}, versions, resources, size, BeEmpty()),
+							Entry("should deny empty versions", apiGroups, nil, resources, size, ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+								"Type":  Equal(field.ErrorTypeInvalid),
+								"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.limits[0].versions"),
+							})))),
+							Entry("should deny versions w/ zero length", apiGroups, []string{""}, resources, size, ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+								"Type":  Equal(field.ErrorTypeInvalid),
+								"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.limits[0].versions[0]"),
+							})))),
+							Entry("should deny empty resources", apiGroups, versions, nil, size, ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+								"Type":  Equal(field.ErrorTypeInvalid),
+								"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.limits[0].resources"),
+							})))),
+							Entry("should deny resources w/ zero length", apiGroups, versions, []string{""}, size, ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+								"Type":  Equal(field.ErrorTypeInvalid),
+								"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.limits[0].resources[0]"),
+							})))),
+							Entry("should deny invalid size", apiGroups, versions, resources, "-1k", ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+								"Type":  Equal(field.ErrorTypeInvalid),
+								"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.limits[0].size"),
+							})))),
+							Entry("should deny invalid size and resources w/ zero length", apiGroups, versions, []string{resources[0], ""}, "-1k", ConsistOf(
+								PointTo(MatchFields(IgnoreExtras, Fields{
 									"Type":  Equal(field.ErrorTypeInvalid),
 									"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.limits[0].size"),
-								}))))
-							})
+								})),
+								PointTo(MatchFields(IgnoreExtras, Fields{
+									"Type":  Equal(field.ErrorTypeInvalid),
+									"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.limits[0].resources[1]"),
+								})),
+							)),
+						)
 
-							It("should deny invalid size and resources w/ zero length", func() {
-								Expect(test(apiGroups, versions, []string{resources[0], ""}, "-1k")).To(ConsistOf(
-									PointTo(MatchFields(IgnoreExtras, Fields{
-										"Type":  Equal(field.ErrorTypeInvalid),
-										"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.limits[0].size"),
-									})),
-									PointTo(MatchFields(IgnoreExtras, Fields{
-										"Type":  Equal(field.ErrorTypeInvalid),
-										"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.limits[0].resources[1]"),
-									}))))
-							})
-						})
-
-						Context("User configuration validation", func() {
-							var (
-								userName       = "admin"
-								namespace      = "default"
-								emptyNamespace = ""
-
-								test = func(kind string, name string, namespace string, apiGroup string) field.ErrorList {
-									garden.Spec.VirtualCluster.Gardener.AdmissionController = &operatorv1alpha1.GardenerAdmissionControllerConfig{
-										ResourceAdmissionConfiguration: &operatorv1alpha1.ResourceAdmissionConfiguration{
-											UnrestrictedSubjects: []rbacv1.Subject{
-												{
-													Kind:      kind,
-													Name:      name,
-													Namespace: namespace,
-													APIGroup:  apiGroup,
-												},
+						DescribeTable("User configuration validation",
+							func(kind string, name string, namespace string, apiGroup string, matcher gomegatypes.GomegaMatcher) {
+								garden.Spec.VirtualCluster.Gardener.AdmissionController = &operatorv1alpha1.GardenerAdmissionControllerConfig{
+									ResourceAdmissionConfiguration: &operatorv1alpha1.ResourceAdmissionConfiguration{
+										UnrestrictedSubjects: []rbacv1.Subject{
+											{
+												Kind:      kind,
+												Name:      name,
+												Namespace: namespace,
+												APIGroup:  apiGroup,
 											},
 										},
-									}
-
-									return ValidateGarden(garden, extensions)
+									},
 								}
-							)
 
-							It("should allow request for user", func() {
-								Expect(test(rbacv1.UserKind, userName, emptyNamespace, rbacv1.GroupName)).To(BeEmpty())
-							})
+								Expect(ValidateGarden(garden, extensions)).To(matcher)
+							},
 
-							It("should allow request for group", func() {
-								Expect(test(rbacv1.GroupKind, userName, emptyNamespace, rbacv1.GroupName)).To(BeEmpty())
-							})
-
-							It("should allow request for service account", func() {
-								Expect(test(rbacv1.ServiceAccountKind, userName, namespace, "")).To(BeEmpty())
-							})
-
-							It("should deny invalid apiGroup for user", func() {
-								Expect(test(rbacv1.UserKind, userName, emptyNamespace, "invalid")).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
-									"Type":  Equal(field.ErrorTypeNotSupported),
-									"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.unrestrictedSubjects[0].apiGroup"),
-								}))))
-							})
-
-							It("should deny invalid apiGroup for group", func() {
-								Expect(test(rbacv1.GroupKind, userName, emptyNamespace, "invalid")).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
-									"Type":  Equal(field.ErrorTypeNotSupported),
-									"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.unrestrictedSubjects[0].apiGroup"),
-								}))))
-							})
-
-							It("should deny invalid apiGroup for service account", func() {
-								Expect(test(rbacv1.ServiceAccountKind, userName, namespace, "invalid")).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
-									"Type":  Equal(field.ErrorTypeInvalid),
-									"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.unrestrictedSubjects[0].apiGroup"),
-								}))))
-							})
-
-							It("should deny invalid namespace setting for user", func() {
-								Expect(test(rbacv1.UserKind, userName, namespace, rbacv1.GroupName)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
-									"Type":  Equal(field.ErrorTypeInvalid),
-									"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.unrestrictedSubjects[0].namespace"),
-								}))))
-							})
-
-							It("should deny invalid namespace setting for group", func() {
-								Expect(test(rbacv1.GroupKind, userName, namespace, rbacv1.GroupName)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
-									"Type":  Equal(field.ErrorTypeInvalid),
-									"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.unrestrictedSubjects[0].namespace"),
-								}))))
-							})
-
-							It("should deny invalid kind", func() {
-								Expect(test("invalidKind", userName, emptyNamespace, rbacv1.GroupName)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
-									"Type":  Equal(field.ErrorTypeNotSupported),
-									"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.unrestrictedSubjects[0].kind"),
-								}))))
-							})
-
-							It("should deny empty name", func() {
-								Expect(test(rbacv1.UserKind, "", emptyNamespace, rbacv1.GroupName)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
-									"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.unrestrictedSubjects[0].name"),
-								}))))
-							})
-						})
+							Entry("should allow request for user", rbacv1.UserKind, userName, emptyNamespace, rbacv1.GroupName, BeEmpty()),
+							Entry("should allow request for group", rbacv1.GroupKind, userName, emptyNamespace, rbacv1.GroupName, BeEmpty()),
+							Entry("should allow request for service account", rbacv1.ServiceAccountKind, userName, namespace, "", BeEmpty()),
+							Entry("should deny invalid apiGroup for user", rbacv1.UserKind, userName, emptyNamespace, "invalid", ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+								"Type":  Equal(field.ErrorTypeNotSupported),
+								"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.unrestrictedSubjects[0].apiGroup"),
+							})))),
+							Entry("should deny invalid apiGroup for group", rbacv1.GroupKind, userName, emptyNamespace, "invalid", ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+								"Type":  Equal(field.ErrorTypeNotSupported),
+								"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.unrestrictedSubjects[0].apiGroup"),
+							})))),
+							Entry("should deny invalid apiGroup for service account", rbacv1.ServiceAccountKind, userName, namespace, "invalid", ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+								"Type":  Equal(field.ErrorTypeInvalid),
+								"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.unrestrictedSubjects[0].apiGroup"),
+							})))),
+							Entry("should deny invalid namespace setting for user", rbacv1.UserKind, userName, namespace, rbacv1.GroupName, ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+								"Type":  Equal(field.ErrorTypeInvalid),
+								"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.unrestrictedSubjects[0].namespace"),
+							})))),
+							Entry("should deny invalid namespace setting for group", rbacv1.GroupKind, userName, namespace, rbacv1.GroupName, ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+								"Type":  Equal(field.ErrorTypeInvalid),
+								"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.unrestrictedSubjects[0].namespace"),
+							})))),
+							Entry("should deny invalid kind", "invalidKind", userName, emptyNamespace, rbacv1.GroupName, ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+								"Type":  Equal(field.ErrorTypeNotSupported),
+								"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.unrestrictedSubjects[0].kind"),
+							})))),
+							Entry("should deny empty name", rbacv1.UserKind, "", emptyNamespace, rbacv1.GroupName, ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+								"Field": Equal("spec.virtualCluster.gardener.gardenerAdmissionController.resourceAdmissionConfiguration.unrestrictedSubjects[0].name"),
+							})))),
+						)
 					})
 				})
 
@@ -3041,6 +2976,43 @@ var _ = Describe("Validation Tests", func() {
 			})
 
 			Context("ETCD", func() {
+				DescribeTable("backup bucket prefix immutability with confirmation annotation",
+					func(oldBucketName, newBucketName *string, prefixChanged bool) {
+						oldGarden.Spec.VirtualCluster.ETCD = &operatorv1alpha1.ETCD{
+							Main: &operatorv1alpha1.ETCDMain{
+								Backup: &operatorv1alpha1.Backup{
+									Provider:   "foo-provider",
+									BucketName: oldBucketName,
+									SecretRef:  corev1.LocalObjectReference{Name: "backup-secret"},
+								},
+							},
+						}
+						newGarden.Spec.VirtualCluster.ETCD = oldGarden.Spec.VirtualCluster.ETCD.DeepCopy()
+						newGarden.Spec.VirtualCluster.ETCD.Main.Backup.BucketName = newBucketName
+						metav1.SetMetaDataAnnotation(&newGarden.ObjectMeta, "confirmation.gardener.cloud/change-backup", "true")
+
+						errs := ValidateGardenUpdate(oldGarden, newGarden, extensions)
+						if prefixChanged {
+							Expect(errs).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
+								"Type":   Equal(field.ErrorTypeForbidden),
+								"Field":  Equal("spec.virtualCluster.etcd.main.backup.bucketName"),
+								"Detail": Equal("changing the prefix of the backup bucket is not allowed"),
+							}))))
+						} else {
+							Expect(errs).To(BeEmpty())
+						}
+					},
+					Entry("changing the prefix", new("foo-bucket/backups"), new("bar-bucket/other"), true),
+					Entry("adding a prefix", new("foo-bucket"), new("bar-bucket/backups"), true),
+					Entry("removing the prefix", new("foo-bucket/backups"), new("bar-bucket"), true),
+					Entry("adding a prefix to the default bucket", nil, new("bar-bucket/backups"), true),
+					Entry("removing the prefix by using the default bucket", new("foo-bucket/backups"), nil, true),
+					Entry("keeping the prefix", new("foo-bucket/backups"), new("bar-bucket/backups"), false),
+					Entry("adding a trailing slash", new("foo-bucket/backups"), new("bar-bucket/backups/"), false),
+					Entry("using the default bucket without a prefix", new("foo-bucket"), nil, false),
+					Entry("setting a bucket without a prefix", nil, new("bar-bucket"), false),
+				)
+
 				It("should not be possible to set the backup bucket name if it was unset initially", func() {
 					oldGarden.Spec.VirtualCluster.ETCD = &operatorv1alpha1.ETCD{
 						Main: &operatorv1alpha1.ETCDMain{
@@ -3106,9 +3078,71 @@ var _ = Describe("Validation Tests", func() {
 					}
 
 					Expect(ValidateGardenUpdate(oldGarden, newGarden, extensions)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
-						"Type":  Equal(field.ErrorTypeForbidden),
+						"Type":  Equal(field.ErrorTypeInvalid),
 						"Field": Equal("spec.virtualCluster.etcd.main.backup"),
 					}))))
+				})
+
+				It("should forbid changing ETCD bucket/provider/region when no confirmation annotation is set", func() {
+					oldGarden.Spec.VirtualCluster.ETCD = &operatorv1alpha1.ETCD{
+						Main: &operatorv1alpha1.ETCDMain{
+							Backup: &operatorv1alpha1.Backup{
+								Provider:   "foo-provider",
+								BucketName: new("foo-bucket"),
+								Region:     new("foo-region"),
+							},
+						},
+					}
+					newGarden.Spec.VirtualCluster.ETCD = &operatorv1alpha1.ETCD{
+						Main: &operatorv1alpha1.ETCDMain{
+							Backup: &operatorv1alpha1.Backup{
+								Provider:   "bar-provider",
+								BucketName: new("bar-bucket"),
+								Region:     new("bar-region"),
+							},
+						},
+					}
+
+					Expect(ValidateGardenUpdate(oldGarden, newGarden, extensions)).To(ContainElements(
+						PointTo(MatchFields(IgnoreExtras, Fields{
+							"Type":  Equal(field.ErrorTypeInvalid),
+							"Field": Equal("spec.virtualCluster.etcd.main.backup.bucketName"),
+						})),
+						PointTo(MatchFields(IgnoreExtras, Fields{
+							"Type":  Equal(field.ErrorTypeInvalid),
+							"Field": Equal("spec.virtualCluster.etcd.main.backup.region"),
+						})),
+						PointTo(MatchFields(IgnoreExtras, Fields{
+							"Type":  Equal(field.ErrorTypeInvalid),
+							"Field": Equal("spec.virtualCluster.etcd.main.backup.provider"),
+						})),
+					))
+				})
+
+				It("should allow changing ETCD bucket/provider/region when confirmation annotation is set", func() {
+					oldGarden.Spec.VirtualCluster.ETCD = &operatorv1alpha1.ETCD{
+						Main: &operatorv1alpha1.ETCDMain{
+							Backup: &operatorv1alpha1.Backup{
+								Provider:   "foo-provider",
+								BucketName: new("foo-bucket"),
+								Region:     new("foo-region"),
+								SecretRef:  corev1.LocalObjectReference{Name: "backup-secret"},
+							},
+						},
+					}
+					newGarden.Spec.VirtualCluster.ETCD = &operatorv1alpha1.ETCD{
+						Main: &operatorv1alpha1.ETCDMain{
+							Backup: &operatorv1alpha1.Backup{
+								Provider:   "bar-provider",
+								BucketName: new("bar-bucket"),
+								Region:     new("bar-region"),
+								SecretRef:  corev1.LocalObjectReference{Name: "backup-secret"},
+							},
+						},
+					}
+					metav1.SetMetaDataAnnotation(&newGarden.ObjectMeta, "confirmation.gardener.cloud/change-backup", "true")
+
+					Expect(ValidateGardenUpdate(oldGarden, newGarden, extensions)).To(BeEmpty())
 				})
 			})
 

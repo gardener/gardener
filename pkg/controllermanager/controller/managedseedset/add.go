@@ -318,8 +318,8 @@ func (p *seedPredicate) filterSeed(obj client.Object) bool {
 		return false
 	}
 
-	managedSeedSet := &seedmanagementv1alpha1.ManagedSeedSet{}
-	if err := p.reader.Get(p.ctx, client.ObjectKey{Namespace: seed.Namespace, Name: controllerRef.Name}, managedSeedSet); err != nil {
+	managedSeedSet := &seedmanagementv1alpha1.ManagedSeedSet{ObjectMeta: metav1.ObjectMeta{Name: controllerRef.Name, Namespace: managedSeed.Namespace}}
+	if err := p.reader.Get(p.ctx, client.ObjectKeyFromObject(managedSeedSet), managedSeedSet); err != nil {
 		return false
 	}
 

@@ -159,7 +159,6 @@ var _ = Describe("Interface", func() {
 						Enabled: true,
 					},
 				},
-				Ingress: &gardencorev1beta1.Ingress{},
 			},
 		}
 		gardenlet = seedmanagementv1alpha1.GardenletConfig{

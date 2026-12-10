@@ -706,6 +706,11 @@ func (in *ExtensionDeploymentSpec) DeepCopyInto(out *ExtensionDeploymentSpec) {
 		*out = new(bool)
 		**out = **in
 	}
+	if in.InjectGardenKubeconfigInRuntimeCluster != nil {
+		in, out := &in.InjectGardenKubeconfigInRuntimeCluster, &out.InjectGardenKubeconfigInRuntimeCluster
+		*out = new(bool)
+		**out = **in
+	}
 	return
 }
 
@@ -1354,7 +1359,11 @@ func (in *Ingress) DeepCopyInto(out *Ingress) {
 			(*in)[i].DeepCopyInto(&(*out)[i])
 		}
 	}
-	in.Controller.DeepCopyInto(&out.Controller)
+	if in.Controller != nil {
+		in, out := &in.Controller, &out.Controller
+		*out = new(v1beta1.IngressController)
+		(*in).DeepCopyInto(*out)
+	}
 	return
 }
 

@@ -524,7 +524,7 @@ func (g *garden) Start(ctx context.Context) error {
 		return err
 	}
 
-	if err := g.runMigrations(ctx, gardenCluster.GetClient()); err != nil {
+	if err := g.runMigrations(ctx, log, gardenCluster.GetClient()); err != nil {
 		return err
 	}
 
@@ -621,6 +621,12 @@ func (g *garden) registerSeed(ctx context.Context, gardenClient client.Client, i
 	}
 
 	if _, err := controllerutils.GetAndCreateOrMergePatch(ctx, gardenClient, seed, func() error {
+		// Gardenlet owns this annotation. If its not present in the SeedConfig, it should not be present in the Seed.
+		_, found := g.config.SeedConfig.Annotations[v1beta1constants.ConfirmationBackupChange]
+		if !found {
+			delete(seed.Annotations, v1beta1constants.ConfirmationBackupChange)
+		}
+
 		seed.Annotations = utils.MergeStringMaps(seed.Annotations, g.config.SeedConfig.Annotations)
 		seed.Labels = utils.MergeStringMaps(map[string]string{
 			v1beta1constants.GardenRole: v1beta1constants.GardenRoleSeed,
@@ -809,7 +815,10 @@ func addAllFieldIndexesToGardenClient(ctx context.Context, i client.FieldIndexer
 func addAllFieldIndexesToSeedClient(ctx context.Context, i client.FieldIndexer) error {
 	var fns []func(context.Context, client.FieldIndexer) error
 	if gardenlet.IsResponsibleForSelfHostedShoot() {
-		fns = append(fns, indexer.AddPodNodeName)
+		fns = append(fns,
+			indexer.AddPodNodeName,
+			indexer.AddConfigMapName,
+		)
 	}
 
 	for _, fn := range fns {

@@ -286,7 +286,7 @@ var _ = Describe("Etcd", func() {
 
 			switch class {
 			case ClassImportant:
-				if replicas == 1 {
+				if replicas == 1 && staticPodConfig == nil {
 					obj.Spec.Annotations = map[string]string{"cluster-autoscaler.kubernetes.io/safe-to-evict": "false"}
 				}
 				obj.Spec.Backup.Resources = &corev1.ResourceRequirements{
@@ -301,7 +301,7 @@ var _ = Describe("Etcd", func() {
 				metav1.SetMetaDataAnnotation(&obj.ObjectMeta, "resources.druid.gardener.cloud/allow-unhealthy-pod-eviction", "")
 			}
 
-			if replicas == 3 {
+			if replicas == 3 && staticPodConfig == nil {
 				obj.Spec.Labels = utils.MergeStringMaps(obj.Spec.Labels, map[string]string{
 					"networking.resources.gardener.cloud/to-etcd-" + role + "-client-tcp-2379": "allowed",
 					"networking.resources.gardener.cloud/to-etcd-" + role + "-client-tcp-2380": "allowed",
@@ -372,6 +372,9 @@ var _ = Describe("Etcd", func() {
 
 			if staticPodConfig != nil {
 				obj.Spec.RunAsRoot = new(true)
+				obj.Spec.Labels = utils.MergeStringMaps(obj.Spec.Labels, map[string]string{
+					"shoot.gardener.cloud/is-critical-static-pod": "true",
+				})
 
 				if controlPlaneNodeIP != nil {
 					obj.Spec.ExternallyManagedMemberAddresses = []string{controlPlaneNodeIP.String()}
@@ -459,6 +462,7 @@ var _ = Describe("Etcd", func() {
 			if class == ClassImportant {
 				vpa.Spec.ResourcePolicy.ContainerPolicies[0].MinAllowed = corev1.ResourceList{
 					corev1.ResourceMemory: resource.MustParse("300M"),
+					corev1.ResourceCPU:    resource.MustParse("150m"),
 				}
 			}
 
@@ -1386,9 +1390,38 @@ var _ = Describe("Etcd", func() {
 					Expect(accessSecret.Annotations).To(HaveKeyWithValue("serviceaccount.resources.gardener.cloud/namespace", "kube-system"))
 				})
 
+				When("etcd is important", func() {
+					BeforeEach(func() {
+						class = ClassImportant
+					})
+
+					It("should not set the safe-to-evict annotation", func() {
+						Expect(etcd.Deploy(ctx)).To(Succeed())
+
+						etcdObj := &druidcorev1alpha1.Etcd{}
+						Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: etcdName}, etcdObj)).To(Succeed())
+						Expect(etcdObj.Spec.Annotations).NotTo(HaveKey("cluster-autoscaler.kubernetes.io/safe-to-evict"))
+					})
+				})
+
+				When("HA setup is configured", func() {
+					BeforeEach(func() {
+						highAvailabilityEnabled = true
+						replicas = new(int32(3))
+					})
+
+					It("should not add the peer-to-peer network policy labels", func() {
+						Expect(etcd.Deploy(ctx)).To(Succeed())
+
+						etcdObj := &druidcorev1alpha1.Etcd{}
+						Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: etcdName}, etcdObj)).To(Succeed())
+						Expect(etcdObj.Spec.Labels).NotTo(HaveKey("networking.resources.gardener.cloud/to-etcd-" + role + "-client-tcp-2380"))
+					})
+				})
+
 				It("should set ExternallyManagedMemberAddresses and derive Replicas from controlPlaneNodeIP", func() {
 					nodeIP := net.ParseIP("1.2.3.4")
-					etcd.SetStaticPodControlPlaneNodesIPAddresses(nodeIP)
+					etcd.SetStaticPodFirstControlPlaneMachineIP(nodeIP)
 
 					Expect(etcd.Deploy(ctx)).To(Succeed())
 
@@ -1398,9 +1431,26 @@ var _ = Describe("Etcd", func() {
 					Expect(etcdObj.Spec.Replicas).To(Equal(int32(1)))
 				})
 
+				It("should label the etcd as a critical static pod", func() {
+					Expect(etcd.Deploy(ctx)).To(Succeed())
+
+					etcdObj := &druidcorev1alpha1.Etcd{}
+					Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: etcdName}, etcdObj)).To(Succeed())
+					Expect(etcdObj.Spec.Labels).To(HaveKeyWithValue("shoot.gardener.cloud/is-critical-static-pod", "true"))
+				})
+
+				It("should keep Replicas at zero without member addresses when no control plane machine IP is set", func() {
+					Expect(etcd.Deploy(ctx)).To(Succeed())
+
+					etcdObj := &druidcorev1alpha1.Etcd{}
+					Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: etcdName}, etcdObj)).To(Succeed())
+					Expect(etcdObj.Spec.ExternallyManagedMemberAddresses).To(BeEmpty())
+					Expect(etcdObj.Spec.Replicas).To(Equal(int32(0)))
+				})
+
 				It("should not duplicate an address when the same IP is deployed twice", func() {
 					nodeIP := net.ParseIP("1.2.3.4")
-					etcd.SetStaticPodControlPlaneNodesIPAddresses(nodeIP)
+					etcd.SetStaticPodFirstControlPlaneMachineIP(nodeIP)
 
 					Expect(etcd.Deploy(ctx)).To(Succeed())
 					Expect(etcd.Deploy(ctx)).To(Succeed())
@@ -1413,7 +1463,7 @@ var _ = Describe("Etcd", func() {
 
 				It("should preserve existing addresses and append a new IP on subsequent deploy", func() {
 					firstIP := net.ParseIP("1.2.3.4")
-					etcd.SetStaticPodControlPlaneNodesIPAddresses(firstIP)
+					etcd.SetStaticPodFirstControlPlaneMachineIP(firstIP)
 					Expect(etcd.Deploy(ctx)).To(Succeed())
 
 					etcd2 := New(log, c, c, testNamespace, sm, Values{
@@ -1429,7 +1479,7 @@ var _ = Describe("Etcd", func() {
 						StaticPodConfig:         &StaticPodConfig{},
 					})
 					secondIP := net.ParseIP("5.6.7.8")
-					etcd2.SetStaticPodControlPlaneNodesIPAddresses(secondIP)
+					etcd2.SetStaticPodFirstControlPlaneMachineIP(secondIP)
 					Expect(etcd2.Deploy(ctx)).To(Succeed())
 
 					etcdObj := &druidcorev1alpha1.Etcd{}
@@ -1923,6 +1973,31 @@ var _ = Describe("Etcd", func() {
 
 				Expect(etcd.Snapshot(ctx, mockHttpClient)).To(MatchError(fakeErr))
 			})
+
+			When("etcd runs as static pod", func() {
+				BeforeEach(func() {
+					staticPodConfig = &StaticPodConfig{}
+				})
+
+				It("should target a member address from the Etcd resource", func() {
+					etcdObj := &druidcorev1alpha1.Etcd{
+						ObjectMeta: metav1.ObjectMeta{Name: etcdName, Namespace: testNamespace},
+						Spec:       druidcorev1alpha1.EtcdSpec{ExternallyManagedMemberAddresses: []string{"1.2.3.4"}},
+					}
+					Expect(c.Create(ctx, etcdObj)).To(Succeed())
+
+					request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://1.2.3.4:8080/snapshot/full?final=true", nil)
+					Expect(err).ToNot(HaveOccurred())
+
+					mockHttpClient.EXPECT().Do(request)
+
+					Expect(etcd.Snapshot(ctx, mockHttpClient)).To(Succeed())
+				})
+
+				It("should return an error when the Etcd resource cannot be retrieved", func() {
+					Expect(etcd.Snapshot(ctx, mockHttpClient)).To(MatchError(ContainSubstring("failed to get etcd object")))
+				})
+			})
 		})
 	})
 
@@ -2005,60 +2080,108 @@ var _ = Describe("Etcd", func() {
 				DefragmentationSchedule: &defragmentationSchedule,
 				PriorityClassName:       priorityClassName,
 				HighAvailabilityEnabled: highAvailability,
+				StaticPodConfig:         staticPodConfig,
 			})
 		})
 
-		Context("when HA control-plane is not requested", func() {
-			BeforeEach(func() {
-				replicas = new(int32(1))
-			})
-
-			It("should do nothing and succeed without expectations", func() {
-				Expect(etcd.RolloutPeerCA(ctx)).To(Succeed())
-			})
-		})
-
-		Context("when HA control-plane is requested", func() {
-			BeforeEach(func() {
-				highAvailability = true
-			})
-
-			createEtcdObj := func(caName string) *druidcorev1alpha1.Etcd {
-				return &druidcorev1alpha1.Etcd{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:       etcdName,
-						Namespace:  testNamespace,
-						Generation: 1,
-					},
-					Spec: druidcorev1alpha1.EtcdSpec{
-						Etcd: druidcorev1alpha1.EtcdConfig{
-							PeerUrlTLS: &druidcorev1alpha1.PeerTLSConfig{
-								TLSConfig: druidcorev1alpha1.TLSConfig{
-									TLSCASecretRef: druidcorev1alpha1.SecretReference{
-										SecretReference: corev1.SecretReference{
-											Name:      caName,
-											Namespace: testNamespace,
-										},
-										DataKey: new(secretsutils.DataKeyCertificateBundle),
+		createEtcdObj := func(caName string) *druidcorev1alpha1.Etcd {
+			return &druidcorev1alpha1.Etcd{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:       etcdName,
+					Namespace:  testNamespace,
+					Generation: 1,
+				},
+				Spec: druidcorev1alpha1.EtcdSpec{
+					Etcd: druidcorev1alpha1.EtcdConfig{
+						PeerUrlTLS: &druidcorev1alpha1.PeerTLSConfig{
+							TLSConfig: druidcorev1alpha1.TLSConfig{
+								TLSCASecretRef: druidcorev1alpha1.SecretReference{
+									SecretReference: corev1.SecretReference{
+										Name:      caName,
+										Namespace: testNamespace,
 									},
+									DataKey: new(secretsutils.DataKeyCertificateBundle),
 								},
 							},
 						},
 					},
-					Status: druidcorev1alpha1.EtcdStatus{
-						ObservedGeneration: new(int64(1)),
-						Ready:              new(true),
-						Conditions: []druidcorev1alpha1.Condition{
-							{
-								Type:   druidcorev1alpha1.ConditionTypeAllMembersUpdated,
-								Status: druidcorev1alpha1.ConditionTrue,
-							},
+				},
+				Status: druidcorev1alpha1.EtcdStatus{
+					ObservedGeneration: new(int64(1)),
+					Ready:              new(true),
+					Conditions: []druidcorev1alpha1.Condition{
+						{
+							Type:   druidcorev1alpha1.ConditionTypeAllMembersUpdated,
+							Status: druidcorev1alpha1.ConditionTrue,
 						},
 					},
-				}
+				},
 			}
+		}
 
+		When("HA control-plane is not requested and the shoot is hosted", func() {
 			BeforeEach(func() {
+				replicas = new(int32(1))
+			})
+
+			It("should do nothing because a hosted non-HA shoot has no peer CA", func() {
+				Expect(etcd.RolloutPeerCA(ctx)).To(Succeed())
+			})
+		})
+
+		When("HA control-plane is not requested and the shoot is self-hosted", func() {
+			BeforeEach(func() {
+				replicas = new(int32(1))
+				staticPodConfig = &StaticPodConfig{}
+			})
+
+			It("should patch the etcd resource with the new peer CA secret name because a self-hosted shoot always has a peer CA", func() {
+				Expect(c.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "ca-etcd-peer", Namespace: testNamespace}})).To(Succeed())
+
+				existingEtcd := createEtcdObj("old-ca")
+				Expect(c.Create(ctx, existingEtcd)).To(Succeed())
+
+				var patchData []byte
+				callCount := 0
+				c = fakeclient.NewClientBuilder().WithScheme(c.Scheme()).WithObjects(existingEtcd).WithStatusSubresource(&druidcorev1alpha1.Etcd{}).WithInterceptorFuncs(interceptor.Funcs{
+					Patch: func(ctx context.Context, cl client.WithWatch, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
+						if e, ok := obj.(*druidcorev1alpha1.Etcd); ok {
+							var err error
+							patchData, err = patch.Data(e)
+							Expect(err).ToNot(HaveOccurred())
+						}
+						return cl.Patch(ctx, obj, patch, opts...)
+					},
+					Get: func(ctx context.Context, cl client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+						if err := cl.Get(ctx, key, obj, opts...); err != nil {
+							return err
+						}
+						if e, ok := obj.(*druidcorev1alpha1.Etcd); ok {
+							callCount++
+							if callCount > 1 {
+								delete(e.Annotations, v1beta1constants.GardenerOperation)
+							}
+						}
+						return nil
+					},
+				}).Build()
+				Expect(c.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "ca-etcd", Namespace: testNamespace}})).To(Succeed())
+
+				etcd = New(log, c, c, testNamespace, sm, Values{
+					Role: role, Class: class, Replicas: replicas, PriorityClassName: priorityClassName,
+					StorageCapacity: storageCapacity, StorageClassName: &storageClassName,
+					DefragmentationSchedule: &defragmentationSchedule, StaticPodConfig: staticPodConfig,
+				})
+
+				Expect(etcd.RolloutPeerCA(ctx)).To(Succeed())
+
+				Expect(patchData).To(MatchJSON("{\"metadata\":{\"annotations\":{\"gardener.cloud/operation\":\"reconcile\",\"gardener.cloud/timestamp\":\"0001-01-01T00:00:00Z\"}},\"spec\":{\"etcd\":{\"peerUrlTls\":{\"tlsCASecretRef\":{\"name\":\"ca-etcd-peer\"}}}}}"))
+			})
+		})
+
+		When("HA control-plane is requested", func() {
+			BeforeEach(func() {
+				highAvailability = true
 				replicas = new(int32(3))
 			})
 

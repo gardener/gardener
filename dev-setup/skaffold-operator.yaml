@@ -10,6 +10,7 @@ build:
           paths:
             - cmd/gardener-operator
             - cmd/gardener-operator/app
+            - cmd/internal/migration
             - cmd/utils
             - cmd/utils/initrun
             - extensions/pkg/apis/config/v1alpha1
@@ -43,6 +44,7 @@ build:
             - pkg/apis/config/admissioncontroller/v1alpha1
             - pkg/apis/config/controllermanager/v1alpha1
             - pkg/apis/config/gardenlet/v1alpha1
+            - pkg/apis/config/nodeagent/v1alpha1
             - pkg/apis/config/operator/v1alpha1
             - pkg/apis/config/resourcemanager/v1alpha1
             - pkg/apis/config/scheduler/v1alpha1
@@ -117,7 +119,6 @@ build:
             - pkg/component/networking/coredns/constants
             - pkg/component/networking/istio
             - pkg/component/networking/istiobasicauthserver
-            - pkg/component/networking/nginxingress
             - pkg/component/networking/nodelocaldns/constants
             - pkg/component/networking/vpn/envoy
             - pkg/component/networking/vpn/seedserver
@@ -206,6 +207,8 @@ build:
             - pkg/resourcemanager/webhook/extensionvalidation
             - pkg/resourcemanager/webhook/highavailabilityconfig
             - pkg/resourcemanager/webhook/kubernetesservicehost
+            - pkg/resourcemanager/webhook/nodeagentauthorizer
+            - pkg/resourcemanager/webhook/nodeagentrestriction
             - pkg/resourcemanager/webhook/podkubeapiserverloadbalancing
             - pkg/resourcemanager/webhook/podschedulername
             - pkg/resourcemanager/webhook/podtopologyspreadconstraints
@@ -213,6 +216,7 @@ build:
             - pkg/resourcemanager/webhook/seccompprofile
             - pkg/resourcemanager/webhook/systemcomponentsconfig
             - pkg/utils
+            - pkg/utils/cel
             - pkg/utils/chart
             - pkg/utils/context
             - pkg/utils/errors
@@ -246,7 +250,9 @@ build:
             - pkg/utils/validation/kubernetes/core
             - pkg/utils/validation/kubernetesversion
             - pkg/utils/version
+            - pkg/utils/vpa
             - pkg/utils/workloadidentity
+            - pkg/webhook/authorizer
             - pkg/webhook/configvalidator
             - plugin/pkg
             - VERSION
@@ -306,8 +312,6 @@ build:
             - pkg/client/core/listers/core/v1beta1
             - pkg/client/kubernetes
             - pkg/client/kubernetes/cache
-            - pkg/component
-            - pkg/component/kubernetes/adminaccess
             - pkg/controller/tokenrequestor
             - pkg/controllerutils
             - pkg/controllerutils/predicate
@@ -341,6 +345,7 @@ build:
             - pkg/resourcemanager/webhook/highavailabilityconfig
             - pkg/resourcemanager/webhook/kubernetesservicehost
             - pkg/resourcemanager/webhook/nodeagentauthorizer
+            - pkg/resourcemanager/webhook/nodeagentrestriction
             - pkg/resourcemanager/webhook/podkubeapiserverloadbalancing
             - pkg/resourcemanager/webhook/podschedulername
             - pkg/resourcemanager/webhook/podtopologyspreadconstraints
@@ -348,19 +353,16 @@ build:
             - pkg/resourcemanager/webhook/seccompprofile
             - pkg/resourcemanager/webhook/systemcomponentsconfig
             - pkg/utils
-            - pkg/utils/chart
+            - pkg/utils/cel
             - pkg/utils/context
             - pkg/utils/errors
             - pkg/utils/flow
             - pkg/utils/gardener
-            - pkg/utils/imagevector
             - pkg/utils/istio
             - pkg/utils/kubernetes
             - pkg/utils/kubernetes/client
             - pkg/utils/kubernetes/health
             - pkg/utils/kubernetes/unstructured
-            - pkg/utils/managedresources
-            - pkg/utils/managedresources/builder
             - pkg/utils/retry
             - pkg/utils/secrets
             - pkg/utils/secrets/manager
@@ -458,6 +460,8 @@ build:
             - pkg/apiserver/registry/core/controllerregistration/storage
             - pkg/apiserver/registry/core/exposureclass
             - pkg/apiserver/registry/core/exposureclass/storage
+            - pkg/apiserver/registry/core/extensionprofile
+            - pkg/apiserver/registry/core/extensionprofile/storage
             - pkg/apiserver/registry/core/internalsecret
             - pkg/apiserver/registry/core/internalsecret/storage
             - pkg/apiserver/registry/core/namespacedcloudprofile
@@ -529,6 +533,7 @@ build:
             - pkg/logger
             - pkg/resourcemanager/controller/garbagecollector/references
             - pkg/utils
+            - pkg/utils/cel
             - pkg/utils/context
             - pkg/utils/errors
             - pkg/utils/flow
@@ -551,8 +556,10 @@ build:
             - pkg/utils/workloadidentity
             - plugin/pkg
             - plugin/pkg/backupbucket/validator
+            - plugin/pkg/bastion/mutator
             - plugin/pkg/bastion/validator
             - plugin/pkg/controllerregistration/resources
+            - plugin/pkg/extensionprofile/validator
             - plugin/pkg/global/customverbauthorizer
             - plugin/pkg/global/deletionconfirmation
             - plugin/pkg/global/extensionlabels
@@ -1046,6 +1053,7 @@ build:
             - pkg/apis/authentication/v1alpha1
             - pkg/apis/config
             - pkg/apis/config/gardenlet/v1alpha1
+            - pkg/apis/config/nodeagent/v1alpha1
             - pkg/apis/core
             - pkg/apis/core/install
             - pkg/apis/core/v1

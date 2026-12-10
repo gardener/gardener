@@ -16,6 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
+	"github.com/gardener/gardener/cmd/internal/migration"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	resourcesv1alpha1 "github.com/gardener/gardener/pkg/apis/resources/v1alpha1"
 	"github.com/gardener/gardener/pkg/utils/flow"
@@ -24,8 +25,17 @@ import (
 
 func runMigrations(ctx context.Context, c client.Client, log logr.Logger) manager.RunnableFunc {
 	return func(context.Context) error {
-		// TODO(timuthy): Remove migration after Gardener v1.155 has been released.
-		return DeleteStaleShootAccessSecrets(ctx, c, log)
+		// TODO(timuthy): Remove migration after Gardener v1.156 has been released.
+		if err := DeleteStaleShootAccessSecrets(ctx, c, log); err != nil {
+			return err
+		}
+
+		// TODO(DobromirNPeev): Remove this migration after Gardener v1.159 has been released.
+		if err := migration.RemoveVPAInPlaceUpdatesMutatedLabel(ctx, c, log); err != nil {
+			return err
+		}
+
+		return nil
 	}
 }
 
@@ -82,7 +92,7 @@ func deleteStaleShootAccessSecret(ctx context.Context, c client.Client, log logr
 
 func isValidGardenAccessReplacement(stale, replacement *corev1.Secret) bool {
 	return replacement.Labels[resourcesv1alpha1.ResourceManagerPurpose] == resourcesv1alpha1.LabelPurposeTokenRequest &&
-		replacement.Labels[resourcesv1alpha1.ResourceManagerClass] == resourcesv1alpha1.ResourceManagerClassGardenTransitional &&
+		replacement.Labels[resourcesv1alpha1.ResourceManagerClass] == "garden-transitional" &&
 		replacement.Annotations[resourcesv1alpha1.ServiceAccountName] == stale.Annotations[resourcesv1alpha1.ServiceAccountName] &&
 		replacement.Annotations[resourcesv1alpha1.ServiceAccountNamespace] == stale.Annotations[resourcesv1alpha1.ServiceAccountNamespace] &&
 		metav1.HasAnnotation(replacement.ObjectMeta, resourcesv1alpha1.ServiceAccountTokenRenewTimestamp)

@@ -11,6 +11,7 @@
   - [Certificate Authorities](#certificate-authorities)
     - [Triggering Worker Node Rollout Individually](#triggering-worker-node-rollout-individually)
     - [Worker Node with ManualInPlaceUpdate Update Strategy](#worker-node-with-manualinplaceupdate-update-strategy)
+    - [Changing the External Domain](#changing-the-external-domain)
   - [Observability Password(s) For Plutono and Prometheus](#observability-passwords-for-plutono-and-prometheus)
   - [SSH Key Pair for Worker Nodes](#ssh-key-pair-for-worker-nodes)
   - [ETCD Encryption Key](#etcd-encryption-key)
@@ -187,7 +188,20 @@ kubectl -n <shoot-namespace> annotate shoot <shoot-name> gardener.cloud/operatio
 
 This will trigger another `Shoot` reconciliation and performs stage three.
 After it is completed, the `.status.credentials.rotation.certificateAuthorities.phase` is set to `Completed`.
-You could update your API clients again and drop the old CA from their bundle.
+Update your API clients again to remove the old CA from their trust bundle.
+
+If you use gardenlogin version >= 0.12.0, you must refresh your Shoot kubeconfig after rotation reaches `Completed`.
+This also applies to kubeconfigs obtained during rotation, which contain both the old and new CAs.
+
+Cached credentials may continue to be returned until certificate expiry, but the next request for a new credential will fail unless you refresh your kubeconfig, as gardenlogin checks its CAs against Gardener's current CA bundle.
+
+To refresh your kubeconfig:
+- For a gardenctl session, run `gardenctl target shoot <shoot-name>` again
+  in the correct garden and project.
+- If you downloaded the kubeconfig, download a fresh copy and replace the old file.
+- If you generated it with `gardenctl kubeconfig --raw`, rerun that command
+  and replace the old file with its output.
+
 
 > Note that the CA rotation also rotates all internal CAs and signed certificates.
 Hence, most of the components need to be restarted (including etcd and `kube-apiserver`).
@@ -220,6 +234,47 @@ In case of manual in-place update, shoot CA rotation phase will be at `Preparing
 You can check which worker pools still need to be updated by reading `.status.inPlaceUpdates.pendingWorkerUpdates.manualInPlaceUpdate`.
 Once this list is empty, the `phase` transitions to `Prepared`.
 After this rotation will be completed as usual (see above).
+
+#### Changing the External Domain
+
+> [!NOTE]
+> This is an alpha feature. It requires the `MutableShootDomains` feature gate in `gardener-apiserver` and `gardenlet`, see [GEP-0066](https://github.com/gardener/enhancements/tree/main/geps/0066-make-shoot-domains-mutable).
+
+The external domain of a `Shoot` (`.spec.dns.domain`) can be changed as part of a CA rotation.
+A CA rotation requires all API clients to be updated anyway, so the domain migration uses the same phases to move the clients to the new domain without downtime.
+
+To start the migration, change `.spec.dns.domain` and set the operation annotation in the **same** request:
+
+```bash
+kubectl -n <shoot-namespace> patch shoot <shoot-name> --type=merge \
+  -p '{"metadata":{"annotations":{"gardener.cloud/operation":"rotate-ca-start"}},"spec":{"dns":{"domain":"<new-domain>"}}}'
+```
+
+Besides `rotate-ca-start`, the operations `rotate-ca-start-without-workers-rollout`, `rotate-credentials-start`, and `rotate-credentials-start-without-workers-rollout` are accepted as well.
+A domain change without one of these operations is rejected.
+
+While the CA rotation is in one of the phases `Preparing`, `PreparingWithoutWorkersRollout`, `WaitingForWorkersRollout`, or `Prepared`, the `Shoot` is reachable under both the old and the new domain:
+
+- DNS records exist for both domains.
+- The server certificate of the `kube-apiserver` is valid for both domains.
+- `.status.advertisedAddresses` contains the new domain as `external` and the old domain as `prior-external`.
+- `kubeconfig`s issued in this phase (e.g., via the `shoots/adminkubeconfig` subresource) use the new domain in their current context. They also contain a context `<namespace>--<shoot-name>-prior-external` for the old domain, which can be used as a fallback if the new domain is not reachable yet.
+
+Update all API clients to the new domain together with the new CA bundle (see above).
+When you complete the rotation with `rotate-ca-complete`, the old domain is removed: its DNS record is deleted, and it is dropped from the server certificate and from `.status.advertisedAddresses`.
+API clients that still use the old domain stop working.
+
+The internal domain of the `Shoot` and all components using it (e.g., the `kubelet`s and the default `ServiceAccount` token issuer) are not affected by the domain change.
+
+The following restrictions apply:
+
+- A `Shoot` with a default domain can only move to another default domain of its `Seed`, following the scheme `<shoot-name>.<project-name>.<default-domain>`.
+- A `Shoot` with a custom domain can only move to another custom domain of its primary DNS provider.
+- A `Shoot` cannot move between a default domain and a custom domain: a default domain must not be combined with a primary DNS provider, the primary DNS provider cannot be removed, and `.spec.dns.providers` cannot change together with the domain.
+- `.spec.dns.providers` cannot be changed in the same request.
+- The domain cannot be removed.
+- The domain cannot be changed while a CA rotation is already in progress.
+- The domain of self-hosted `Shoot`s cannot be changed yet.
 
 ### Observability Password(s) For Plutono and Prometheus
 
@@ -256,17 +311,34 @@ The private key is stored in a `Secret` with the name `<shoot-name>.ssh-keypair`
 
 **Unless automatic credentials rotation is enabled, it is the responsibility of the end-user to regularly rotate those credentials.**
 Refer to [Automatic Credentials Rotation](../shoot/shoot_maintenance.md#automatic-credentials-rotation) for instructions on enabling automatic rotation for ssh keypair.
-Manual rotation can be requested by annotating the `Shoot` with`gardener.cloud/operation=rotate-ssh-keypair`.
-This will propagate a new key to all worker nodes while keeping the old key active and valid as well (it will only be invalidated/removed with the next rotation).
-This operation is not allowed for `Shoot`s that are already marked for deletion.
+Manual rotation uses two phases. Start it with `rotate-ssh-keypair-start`:
 
 ```bash
-kubectl -n <shoot-namespace> annotate shoot <shoot-name> gardener.cloud/operation=rotate-ssh-keypair
+kubectl -n <shoot-namespace> annotate shoot <shoot-name> gardener.cloud/operation=rotate-ssh-keypair-start
 ```
 
-> You can check the `.status.credentials.rotation.sshKeypair` field in the `Shoot` to see when the rotation was last initiated or last completed.
+This creates a new key pair and distributes its public key alongside the old key to all worker nodes without rolling them.
+Once `.status.credentials.rotation.sshKeypair.phase` is `Prepared`, both keys are valid and both key pairs are accessible in the garden cluster.
+When started as part of `rotate-credentials-start`, worker nodes are rolled out: nodes being replaced accept only the old key until their replacements are ready with the new key.
 
 The old key is stored in a `Secret` with the name `<shoot-name>.ssh-keypair.old` in the project namespace in the garden cluster and has the same data keys as the regular `Secret`.
+
+After switching SSH clients to the new key, complete the rotation:
+
+```bash
+kubectl -n <shoot-namespace> annotate shoot <shoot-name> gardener.cloud/operation=rotate-ssh-keypair-complete
+```
+
+This removes the old key pair and invalidates it on all worker nodes. Once the phase is `Completed`, only the new key pair remains; completion does not generate another key pair.
+`rotate-credentials-complete` also completes SSH key pair rotation.
+The `.status.credentials.rotation.sshKeypair` field records the phase and initiation/completion timestamps.
+These operations are not allowed for `Shoot`s marked for deletion and have no effect when SSH access is disabled.
+
+> [!WARNING]
+> The `rotate-ssh-keypair` operation is deprecated. Use `rotate-ssh-keypair-start` and `rotate-ssh-keypair-complete` instead.
+> The deprecated operation remains supported: its first invocation starts rotation, and its second invocation completes it without creating another key pair. As a result, at most one SSH key-pair exists in the cluster at any point in time.
+
+Automatic SSH key pair rotation uses the same alternating lifecycle during maintenance windows, skipping rotations still being prepared or completed. 
 
 ### ETCD Encryption Key
 
@@ -276,7 +348,7 @@ The encryption key has no expiration date.
 **Unless automatic credentials rotation is enabled, it is the responsibility of the end-user to regularly rotate those credentials.**
 Refer to [Automatic Credentials Rotation](../shoot/shoot_maintenance.md#automatic-credentials-rotation) for instructions on enabling automatic rotation for etcd encryption key.
 
-Automatic ETCD encryption key rotation requires a running ETCD and `kube-apiserver`, so it is skipped while the Shoot is hibernated. If an overdue automatic rotation cannot run during the next maintenance window because of the hibernation schedule, Gardener reports the `AutomaticCredentialsRotationPossible` constraint in the Shoot status. Adjust the maintenance window or hibernation schedule so that maintenance runs while the Shoot is awake.
+Automatic ETCD encryption key rotation requires a running ETCD and `kube-apiserver`, so it is skipped while the Shoot is hibernated or waking up. If an overdue automatic rotation cannot run during the next maintenance window because of the hibernation schedule, Gardener reports the `AutomaticCredentialsRotationPossible` constraint in the Shoot status. Adjust the maintenance window or hibernation schedule so that maintenance runs while the Shoot is awake.
 
 The rotation happens in three stages:
 

@@ -223,10 +223,6 @@ func (r *Reconciler) reconcile(
 				return r.deployOperatorServiceMonitor(ctx)
 			},
 		})
-		deployNginxIngressController = g.Add(flow.Task{
-			Name: "Deploying nginx-ingress controller",
-			Fn:   c.nginxIngressController.Deploy,
-		})
 		deployVPA = g.Add(flow.Task{
 			Name: "Reconciling Kubernetes vertical pod autoscaler",
 			Fn:   c.verticalPodAutoscaler.Deploy,
@@ -245,7 +241,6 @@ func (r *Reconciler) reconcile(
 			deployVPA,
 			deployEtcdDruid,
 			deployIstio,
-			deployNginxIngressController,
 			reconcileIstioInternalLoadBalancingConfigMap,
 		)
 
@@ -426,17 +421,10 @@ func (r *Reconciler) reconcile(
 		renewVirtualClusterAccess = g.Add(flow.Task{
 			Name: "Renewing virtual garden access secrets after creation of new ServiceAccount signing key",
 			Fn: flow.TaskFn(func(ctx context.Context) error {
-				// TODO(timuthy): Drop renewing secrets with class `shoot` when the TokenRequestor controller is disabled in GRM, after release v1.154
+				// TODO(timuthy): Drop renewing secrets with class `shoot` when the TokenRequestor controller is disabled in GRM, after release v1.162
 				if err := tokenrequest.RenewAccessSecrets(ctx, r.RuntimeClientSet.Client(),
 					client.InNamespace(r.GardenNamespace),
 					client.MatchingLabels{resourcesv1alpha1.ResourceManagerClass: resourcesv1alpha1.ResourceManagerClassShoot},
-				); err != nil {
-					return err
-				}
-				// TODO(timuthy): Drop renewing secrets with class `garden-transitional` when gardener-operator managed access secrets are migrated to the `garden` class, after release v1.154
-				if err := tokenrequest.RenewAccessSecrets(ctx, r.RuntimeClientSet.Client(),
-					client.InNamespace(r.GardenNamespace),
-					client.MatchingLabels{resourcesv1alpha1.ResourceManagerClass: resourcesv1alpha1.ResourceManagerClassGardenTransitional},
 				); err != nil {
 					return err
 				}
@@ -711,18 +699,7 @@ func (r *Reconciler) reconcile(
 			Dependencies: flow.NewTaskIDs(initializeVirtualClusterClient, waitUntilGardenerAPIServerReady, snapshotETCD),
 		})
 
-		_ = g.Add(flow.Task{
-			Name: "Deploying fluent-operator",
-			Fn:   c.fluentOperator.Deploy,
-		})
-		_ = g.Add(flow.Task{
-			Name: "Deploying fluent-operator CustomResources",
-			Fn:   c.fluentOperatorCustomResources.Deploy,
-		})
-		_ = g.Add(flow.Task{
-			Name: "Deploying fluent-bit",
-			Fn:   c.fluentBit.Deploy,
-		})
+		_ = g.AddGroup(reconcileFluentTaskGroup(c, isLoggingEnabled(r.Config.Logging)))
 		_ = g.Add(flow.Task{
 			Name: "Deploying VictoriaLogs",
 			Fn:   c.victoriaLogs.Deploy,
@@ -1049,21 +1026,8 @@ func (r *Reconciler) deployEtcdMainBackupBucket(ctx context.Context, garden *ope
 }
 
 func etcdMainBackupBucket(garden *operatorv1alpha1.Garden) *extensionsv1alpha1.BackupBucket {
-	name, _ := etcdMainBackupBucketNameAndPrefix(garden)
+	name, _ := helper.EtcdMainBackupBucketNameAndPrefix(garden)
 	return &extensionsv1alpha1.BackupBucket{ObjectMeta: metav1.ObjectMeta{Name: name}}
-}
-
-func etcdMainBackupBucketNameAndPrefix(garden *operatorv1alpha1.Garden) (string, string) {
-	prefix := operatorv1alpha1.VirtualGardenETCDMain
-	if backup := helper.GetETCDMainBackup(garden); backup != nil && backup.BucketName != nil {
-		name := *backup.BucketName
-		if idx := strings.Index(name, "/"); idx != -1 {
-			prefix = fmt.Sprintf("%s/%s", strings.TrimSuffix(name[idx+1:], "/"), prefix)
-			name = name[:idx]
-		}
-		return name, prefix
-	}
-	return "garden-" + string(garden.UID), prefix
 }
 
 func (r *Reconciler) deployEtcdsFunc(garden *operatorv1alpha1.Garden, etcdMain, etcdEvents etcd.Interface) func(context.Context) error {
@@ -1086,7 +1050,7 @@ func (r *Reconciler) deployEtcdsFunc(garden *operatorv1alpha1.Garden, etcdMain, 
 				backupLeaderElection = r.Config.Controllers.Garden.ETCDConfig.BackupLeaderElection
 			}
 
-			container, prefix := etcdMainBackupBucketNameAndPrefix(garden)
+			container, prefix := helper.EtcdMainBackupBucketNameAndPrefix(garden)
 
 			etcdMain.SetBackupConfig(&etcd.BackupConfig{
 				Provider:             backup.Provider,
@@ -1245,7 +1209,7 @@ func (r *Reconciler) deployGardenerAPIServerFunc(garden *operatorv1alpha1.Garden
 }
 
 func (r *Reconciler) deployGardenPrometheus(ctx context.Context, prometheus prometheus.Interface, virtualGardenClient client.Client, aggregatePrometheusHost string, dashboardDomain string, discoveryServerEnabled bool) error {
-	if err := gardenerutils.NewGardenTransitionalAccessSecret(gardenprometheus.AccessSecretName, r.GardenNamespace).Reconcile(ctx, r.RuntimeClientSet.Client()); err != nil {
+	if err := gardenerutils.NewGardenAccessSecret(gardenprometheus.AccessSecretName, r.GardenNamespace).Reconcile(ctx, r.RuntimeClientSet.Client()); err != nil {
 		return fmt.Errorf("failed reconciling access secret for garden prometheus: %w", err)
 	}
 
@@ -1706,4 +1670,43 @@ func (r *Reconciler) cleanupKubeAPIServerTLSServices(ctx context.Context, log lo
 		component.OpDestroy(mutualTLSService),
 		component.OpDestroy(upgradeService),
 	).Deploy(ctx)
+}
+
+// reconcileFluentTaskGroup returns the flow.TaskGroup for reconciling fluent-operator, fluent-bit and the fluent-operator
+// custom resources. They are deployed if the logging stack is enabled and destroyed otherwise.
+func reconcileFluentTaskGroup(c components, loggingEnabled bool) flow.TaskGroup {
+	group := flow.NewTaskGroup("TaskGroupReconcileFluent")
+
+	if loggingEnabled {
+		group.Add(flow.Task{
+			Name: "Deploying fluent-operator",
+			Fn:   c.fluentOperator.Deploy,
+		})
+		group.Add(flow.Task{
+			Name: "Deploying fluent-operator CustomResources",
+			Fn:   c.fluentOperatorCustomResources.Deploy,
+		})
+		group.Add(flow.Task{
+			Name: "Deploying fluent-bit",
+			Fn:   c.fluentBit.Deploy,
+		})
+		return group
+	}
+
+	destroyFluentOperatorCustomResources := group.Add(flow.Task{
+		Name: "Destroying fluent-operator CustomResources",
+		Fn:   component.OpDestroyAndWait(c.fluentOperatorCustomResources).Destroy,
+	})
+	destroyFluentBit := group.Add(flow.Task{
+		Name: "Destroying fluent-bit",
+		Fn:   component.OpDestroyAndWait(c.fluentBit).Destroy,
+	})
+	group.Add(flow.Task{
+		Name: "Destroying fluent-operator",
+		Fn:   component.OpDestroyAndWait(c.fluentOperator).Destroy,
+		// The fluent-operator removes the finalizers from its custom resources, hence it must only be destroyed after they
+		// are gone.
+		Dependencies: flow.NewTaskIDs(destroyFluentOperatorCustomResources, destroyFluentBit),
+	})
+	return group
 }

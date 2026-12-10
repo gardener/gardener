@@ -61,6 +61,7 @@
 * [Trigger shoot operations](usage/shoot-operations/shoot_operations.md)
 * [Shoot Updates and Upgrades](usage/shoot-operations/shoot_updates.md)
 * [Shoot Kubernetes and Operating System Versioning](usage/shoot-operations/shoot_versions.md)
+* [Extension Component Version Profiles](usage/shoot-operations/extension-profiles.md)
 * [Supported Kubernetes versions](usage/shoot-operations/supported_k8s_versions.md)
 * [Controlling the Kubernetes versions for specific worker pools](usage/shoot-operations/worker_pool_k8s_versions.md)
 * [Migration from SecretBinding to CredentialsBinding](usage/shoot-operations/secretbinding-to-credentialsbinding-migration.md)
@@ -242,7 +243,7 @@
 * [Trusted TLS certificate for garden runtime cluster](operations/trusted-tls-for-garden-runtime.md)
 * [Overlapping Network Ranges between Seeds and Shoots](operations/overlapping-network-ranges.md)
 * [Disaster Recovery: Restoring a Garden Cluster to a new Runtime Cluster](operations/disaster_recovery_garden.md)
-* [Nginx Ingress Retirement and Migration Guide](operations/nginx_ingress.md)
+* [Nginx Ingress Migration Guide](operations/nginx_ingress.md)
 
 ## Monitoring
 

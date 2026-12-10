@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Masterminds/semver/v3"
@@ -162,6 +163,14 @@ func MutateShootCARotation(shoot *gardencorev1beta1.Shoot, f func(*gardencorev1b
 	}
 
 	f(shoot.Status.Credentials.Rotation.CertificateAuthorities)
+}
+
+// GetShootSSHKeypairRotationPhase returns the specified shoot SSH keypair rotation phase or an empty string.
+func GetShootSSHKeypairRotationPhase(credentials *gardencorev1beta1.ShootCredentials) gardencorev1beta1.CredentialsRotationPhase {
+	if credentials != nil && credentials.Rotation != nil && credentials.Rotation.SSHKeypair != nil && credentials.Rotation.SSHKeypair.Phase != nil {
+		return *credentials.Rotation.SSHKeypair.Phase
+	}
+	return ""
 }
 
 // MutateShootSSHKeypairRotation mutates the .status.credentials.rotation.sshKeypair field based on the provided
@@ -474,11 +483,6 @@ func ShootConfinesSpecUpdateRollout(maintenance *gardencorev1beta1.Maintenance) 
 // KubernetesDashboardEnabled returns true if the kubernetes-dashboard addon is enabled in the Shoot manifest.
 func KubernetesDashboardEnabled(addons *gardencorev1beta1.Addons) bool {
 	return addons != nil && addons.KubernetesDashboard != nil && addons.KubernetesDashboard.Enabled
-}
-
-// NginxIngressEnabled returns true if the nginx-ingress addon is enabled in the Shoot manifest.
-func NginxIngressEnabled(addons *gardencorev1beta1.Addons) bool {
-	return addons != nil && addons.NginxIngress != nil && addons.NginxIngress.Enabled
 }
 
 // KubeProxyEnabled returns true if the kube-proxy is enabled in the Shoot manifest.
@@ -917,6 +921,12 @@ func GetBackupConfigForShoot(shoot *gardencorev1beta1.Shoot, seed *gardencorev1b
 // end result is 'api.<domain>'.
 func GetAPIServerDomain(domain string) string {
 	return fmt.Sprintf("%s.%s", v1beta1constants.APIServerFQDNPrefix, domain)
+}
+
+// GetDomainFromAPIServerURL returns the domain for an api-server URL as it is advertised in
+// Shoot.status.advertisedAddresses, i.e. it reverses "https://" + GetAPIServerDomain(domain).
+func GetDomainFromAPIServerURL(url string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(url, "https://"), v1beta1constants.APIServerFQDNPrefix+".")
 }
 
 // IsKubeProxyIPVSMode checks if the shoot is running with kube-proxy in IPVS mode.

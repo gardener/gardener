@@ -156,15 +156,21 @@ func (c *CustomVerbAuthorizer) admitProjects(ctx context.Context, a admission.At
 	}
 
 	if mustCheckProjectTolerationsWhitelist(oldObj.Spec.Tolerations, obj.Spec.Tolerations) {
-		return c.authorize(ctx, a, CustomVerbModifyProjectTolerationsWhitelist, "modify .spec.tolerations.whitelist")
+		if err := c.authorize(ctx, a, CustomVerbModifyProjectTolerationsWhitelist, "modify .spec.tolerations.whitelist"); err != nil {
+			return err
+		}
 	}
 
 	if mustCheckProjectMembers(oldObj.Spec.Members, obj.Spec.Members, obj.Spec.Owner, a.GetUserInfo()) {
-		return c.authorize(ctx, a, CustomVerbProjectManageMembers, "manage human users or groups in .spec.members")
+		if err := c.authorize(ctx, a, CustomVerbProjectManageMembers, "manage human users or groups in .spec.members"); err != nil {
+			return err
+		}
 	}
 
 	if mustCheckProjectOwner(oldObj.Spec.Owner, obj.Spec.Owner, a.GetUserInfo()) {
-		return c.authorize(ctx, a, CustomVerbProjectManageMembers, "manage owner in .spec.owner")
+		if err := c.authorize(ctx, a, CustomVerbProjectManageMembers, "manage owner in .spec.owner"); err != nil {
+			return err
+		}
 	}
 
 	return nil

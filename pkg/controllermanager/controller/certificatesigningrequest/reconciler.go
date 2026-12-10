@@ -33,6 +33,7 @@ import (
 	certificatesv1 "k8s.io/api/certificates/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	certificatesclientv1 "k8s.io/client-go/kubernetes/typed/certificates/v1"
 	bootstraptokenapi "k8s.io/cluster-bootstrap/token/api"
@@ -44,6 +45,7 @@ import (
 	controllermanagerconfigv1alpha1 "github.com/gardener/gardener/pkg/apis/config/controllermanager/v1alpha1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	"github.com/gardener/gardener/pkg/client/kubernetes"
+	gardenletbootstraputil "github.com/gardener/gardener/pkg/gardenlet/bootstrap/util"
 	"github.com/gardener/gardener/pkg/utils"
 	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
 	gardenletutils "github.com/gardener/gardener/pkg/utils/gardener/gardenlet"
@@ -107,6 +109,13 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 	switch {
 	case isSeedClient:
 		subResource = "seedclient"
+		if isRequestedBySameSeed(csr, x509cr) {
+			log.Info("CSR was requested by the seed's gardenlet with its current client certificate, i.e., it is a certificate renewal")
+		} else if ok, reason, err := r.isBootstrapTokenForThisSeedCSR(ctx, csr, x509cr); err != nil {
+			return reconcile.Result{}, fmt.Errorf("failed checking bootstrap token description: %w", err)
+		} else if !ok {
+			return reconcile.Result{}, r.denyCSR(ctx, log, csr, fmt.Sprintf("Bootstrap token does not fulfill requirements for auto-approval: %s", reason))
+		}
 
 	case isShootClient, isGardenadmClient:
 		subResource = "shootclient"
@@ -137,11 +146,51 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 	return reconcile.Result{}, r.approveCSR(ctx, log, csr)
 }
 
+// isRequestedBySameSeed checks if the CSR was requested by the seed whose identity the certificate is meant for, i.e.,
+// the gardenlet renews its client certificate using its current one. The CSR's username must match the common name in
+// the certificate request, and the requester must be in the seeds group.
+func isRequestedBySameSeed(csr *certificatesv1.CertificateSigningRequest, x509cr *x509.CertificateRequest) bool {
+	return csr.Spec.Username == x509cr.Subject.CommonName && slices.Contains(csr.Spec.Groups, v1beta1constants.SeedsGroup)
+}
+
 // isRequestedBySameShoot checks if the CSR was requested by the self-hosted shoot whose identity the certificate is
 // meant for, i.e., the gardenlet renews its client certificate using its current one. The CSR's username must match the
 // common name in the certificate request, and the requester must be in the shoots group.
 func isRequestedBySameShoot(csr *certificatesv1.CertificateSigningRequest, x509cr *x509.CertificateRequest) bool {
 	return csr.Spec.Username == x509cr.Subject.CommonName && slices.Contains(csr.Spec.Groups, v1beta1constants.ShootsGroup)
+}
+
+// isBootstrapTokenForThisSeedCSR checks if the seed client CSR was requested via a bootstrap token. If yes, it extracts
+// the seed name from the bootstrap token secret's description. The common name in the certificate request must be
+// derived from exactly this seed name to ensure that the bootstrap token was created for exactly this seed (a gardenlet
+// may only create bootstrap tokens for its own identity or for the `ManagedSeed`/`Gardenlet` resources it manages).
+func (r *Reconciler) isBootstrapTokenForThisSeedCSR(ctx context.Context, csr *certificatesv1.CertificateSigningRequest, x509cr *x509.CertificateRequest) (bool, string, error) {
+	if !strings.HasPrefix(csr.Spec.Username, bootstraptokenapi.BootstrapUserPrefix) || !slices.Contains(csr.Spec.Groups, bootstraptokenapi.BootstrapDefaultGroup) {
+		return false, "CSR does not seem to be requested via a bootstrap token", nil
+	}
+
+	bootstrapTokenSecret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
+		Name:      bootstraptokenutil.BootstrapTokenSecretName(strings.TrimPrefix(csr.Spec.Username, bootstraptokenapi.BootstrapUserPrefix)),
+		Namespace: metav1.NamespaceSystem,
+	}}
+	if err := r.Client.Get(ctx, client.ObjectKeyFromObject(bootstrapTokenSecret), bootstrapTokenSecret); err != nil {
+		if apierrors.IsNotFound(err) {
+			return false, "bootstrap token secret not found", nil
+		}
+		return false, "", err
+	}
+
+	description := string(bootstrapTokenSecret.Data[bootstraptokenapi.BootstrapTokenDescriptionKey])
+	kind, _, seedName := gardenletbootstraputil.MetadataFromDescription(description)
+	if (kind != gardenletbootstraputil.KindGardenlet && kind != gardenletbootstraputil.KindManagedSeed) || seedName == "" {
+		return false, "bootstrap token does not contain seed metadata", nil
+	}
+
+	if commonName := v1beta1constants.SeedUserNamePrefix + seedName; x509cr.Subject.CommonName != commonName {
+		return false, fmt.Sprintf("the common name in the certificate request (%s) does not match the expected common name (%s)", x509cr.Subject.CommonName, commonName), nil
+	}
+
+	return true, "all requirements met", nil
 }
 
 // isBootstrapTokenForThisCSR checks if the CSR was requested via a bootstrap token. If yes, it extracts the

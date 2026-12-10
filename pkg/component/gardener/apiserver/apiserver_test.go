@@ -716,6 +716,95 @@ var _ = Describe("GardenerAPIServer", func() {
 			patch := client.MergeFrom(svcRuntime.DeepCopy())
 			svcRuntime.Spec.ClusterIP = clusterIP
 			Expect(fakeClient.Patch(ctx, svcRuntime, patch)).To(Succeed())
+
+			// Deploy waits on this reader (not fakeClient) until the runtime ManagedResource is healthy and not
+			// progressing before it writes the virtual resources.
+			Expect(fakeAPIReader.Create(ctx, &resourcesv1alpha1.ManagedResource{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:       managedResourceNameRuntime,
+					Namespace:  namespace,
+					Generation: 1,
+				},
+				Status: healthyManagedResourceStatus,
+			})).To(Succeed())
+		})
+
+		Context("runtime ManagedResource is still progressing", func() {
+			BeforeEach(func() {
+				runtimeManagedResource := &resourcesv1alpha1.ManagedResource{}
+				Expect(fakeAPIReader.Get(ctx, client.ObjectKey{Name: managedResourceNameRuntime, Namespace: namespace}, runtimeManagedResource)).To(Succeed())
+				runtimeManagedResource.Status.Conditions = []gardencorev1beta1.Condition{
+					{
+						Type:   resourcesv1alpha1.ResourcesApplied,
+						Status: gardencorev1beta1.ConditionTrue,
+					},
+					{
+						Type:   resourcesv1alpha1.ResourcesHealthy,
+						Status: gardencorev1beta1.ConditionTrue,
+					},
+					{
+						Type:   resourcesv1alpha1.ResourcesProgressing,
+						Status: gardencorev1beta1.ConditionTrue,
+					},
+				}
+				Expect(fakeAPIReader.Update(ctx, runtimeManagedResource)).To(Succeed())
+			})
+
+			It("should fail and not update the virtual resources when they were already reconciled", func() {
+				Expect(fakeClient.Create(ctx, &resourcesv1alpha1.ManagedResource{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:       managedResourceNameVirtual,
+						Namespace:  namespace,
+						Generation: 1,
+					},
+					Status: resourcesv1alpha1.ManagedResourceStatus{
+						Resources: []resourcesv1alpha1.ObjectReference{
+							{
+								ObjectReference: corev1.ObjectReference{
+									APIVersion: "v1",
+									Kind:       "Service",
+									Namespace:  "kube-system",
+									Name:       "gardener-apiserver",
+								},
+							},
+						},
+					},
+				})).To(Succeed())
+
+				Expect(deployer.Deploy(ctx)).To(MatchError(ContainSubstring("still progressing")))
+
+				secretList := &corev1.SecretList{}
+				Expect(fakeClient.List(ctx, secretList, client.InNamespace(namespace))).To(Succeed())
+				for _, secret := range secretList.Items {
+					Expect(secret.Name).NotTo(HavePrefix(managedResourceSecretVirtual.Name))
+				}
+			})
+
+			It("should not wait and deploy the virtual resources when the virtual ManagedResource exists but was not reconciled yet", func() {
+				Expect(fakeClient.Create(ctx, &resourcesv1alpha1.ManagedResource{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:       managedResourceNameVirtual,
+						Namespace:  namespace,
+						Generation: 1,
+					},
+				})).To(Succeed())
+
+				Expect(deployer.Deploy(ctx)).To(Succeed())
+
+				Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(managedResourceVirtual), managedResourceVirtual)).To(Succeed())
+				Expect(managedResourceVirtual.Spec.SecretRefs).To(HaveLen(1))
+				Expect(managedResourceVirtual.Spec.SecretRefs[0].Name).To(HavePrefix(managedResourceSecretVirtual.Name))
+			})
+
+			It("should not wait and deploy the virtual resources on the first deployment", func() {
+				Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(managedResourceVirtual), managedResourceVirtual)).To(BeNotFoundError())
+
+				Expect(deployer.Deploy(ctx)).To(Succeed())
+
+				Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(managedResourceVirtual), managedResourceVirtual)).To(Succeed())
+				Expect(managedResourceVirtual.Spec.SecretRefs).To(HaveLen(1))
+				Expect(managedResourceVirtual.Spec.SecretRefs[0].Name).To(HavePrefix(managedResourceSecretVirtual.Name))
+			})
 		})
 
 		Context("deployment", func() {
@@ -899,7 +988,7 @@ resources:
 							Namespace: namespace,
 							Labels: map[string]string{
 								"resources.gardener.cloud/purpose": "token-requestor",
-								"resources.gardener.cloud/class":   "garden-transitional",
+								"resources.gardener.cloud/class":   "garden",
 							},
 							Annotations: map[string]string{
 								"serviceaccount.resources.gardener.cloud/name":      "gardener-apiserver",

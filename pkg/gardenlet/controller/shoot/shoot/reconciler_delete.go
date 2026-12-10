@@ -453,7 +453,7 @@ func (r *Reconciler) runDeleteShootFlow(ctx context.Context, o *operation.Operat
 		})
 		deleteManagedResources = g.Add(flow.Task{
 			Name:         "Deleting managed resources",
-			Fn:           flow.TaskFn(botanist.DeleteManagedResources).RetryUntilTimeout(defaultInterval, defaultTimeout),
+			Fn:           flow.TaskFn(botanist.DeleteManagedResourcesWithForceDeletion).Timeout(10 * time.Minute),
 			Dependencies: flow.NewTaskIDs(syncPointCleanedKubernetesResources, waitUntilWorkerDeleted),
 		})
 		deleteDWDResources = g.Add(flow.Task{
@@ -464,15 +464,10 @@ func (r *Reconciler) runDeleteShootFlow(ctx context.Context, o *operation.Operat
 			SkipIf:       botanist.Shoot.IsWorkerless,
 			Dependencies: flow.NewTaskIDs(deleteManagedResources),
 		})
-		waitUntilManagedResourcesDeleted = g.Add(flow.Task{
-			Name:         "Waiting until managed resources have been deleted",
-			Fn:           flow.TaskFn(botanist.WaitUntilManagedResourcesDeleted).Timeout(10 * time.Minute),
-			Dependencies: flow.NewTaskIDs(deleteDWDResources),
-		})
 		deleteExtensionResourcesBeforeKubeAPIServer = g.Add(flow.Task{
 			Name:         "Deleting extension resources before kube-apiserver",
 			Fn:           flow.TaskFn(botanist.Shoot.Components.Extensions.Extension.DestroyBeforeKubeAPIServer).RetryUntilTimeout(defaultInterval, defaultTimeout),
-			Dependencies: flow.NewTaskIDs(cleanKubernetesResources, waitUntilOperatingSystemConfigsAreDeleted, waitUntilManagedResourcesDeleted),
+			Dependencies: flow.NewTaskIDs(cleanKubernetesResources, waitUntilOperatingSystemConfigsAreDeleted, deleteManagedResources),
 		})
 		waitUntilExtensionResourcesBeforeKubeAPIServerDeleted = g.Add(flow.Task{
 			Name:         "Waiting until extension resources that should be handled before kube-apiserver have been deleted",
@@ -482,7 +477,7 @@ func (r *Reconciler) runDeleteShootFlow(ctx context.Context, o *operation.Operat
 		deleteStaleExtensionResources = g.Add(flow.Task{
 			Name:         "Deleting stale extension resources",
 			Fn:           flow.TaskFn(botanist.Shoot.Components.Extensions.Extension.DeleteStaleResources).RetryUntilTimeout(defaultInterval, defaultTimeout),
-			Dependencies: flow.NewTaskIDs(cleanKubernetesResources, waitUntilManagedResourcesDeleted),
+			Dependencies: flow.NewTaskIDs(cleanKubernetesResources, deleteManagedResources),
 		})
 		waitUntilStaleExtensionResourcesDeleted = g.Add(flow.Task{
 			Name:         "Waiting until all stale extension resources have been deleted",
@@ -510,7 +505,8 @@ func (r *Reconciler) runDeleteShootFlow(ctx context.Context, o *operation.Operat
 			syncPointCleanedKubernetesResources,
 			deleteAllOperatingSystemConfigs,
 			waitUntilWorkerDeleted,
-			waitUntilManagedResourcesDeleted,
+			deleteManagedResources,
+			deleteDWDResources,
 			destroyNetwork,
 			waitUntilNetworkIsDestroyed,
 			waitUntilExtensionResourcesBeforeKubeAPIServerDeleted,
@@ -586,12 +582,6 @@ func (r *Reconciler) runDeleteShootFlow(ctx context.Context, o *operation.Operat
 			Dependencies: flow.NewTaskIDs(waitUntilKubeAPIServerDeleted),
 		})
 
-		destroyIngressDomainDNSRecord = g.Add(flow.Task{
-			Name:         "Destroying nginx ingress DNS record",
-			Fn:           botanist.DestroyIngressDNSRecord,
-			SkipIf:       botanist.Shoot.IsWorkerless || !nonTerminatingNamespace,
-			Dependencies: flow.NewTaskIDs(syncPointCleaned),
-		})
 		deleteInfrastructure = g.Add(flow.Task{
 			Name: "Destroying shoot infrastructure",
 			Fn: flow.TaskFn(func(ctx context.Context) error {
@@ -614,14 +604,20 @@ func (r *Reconciler) runDeleteShootFlow(ctx context.Context, o *operation.Operat
 			SkipIf:       !nonTerminatingNamespace,
 			Dependencies: flow.NewTaskIDs(syncPointCleaned, waitUntilKubeAPIServerDeleted),
 		})
+		destroyPriorExternalDomainDNSRecord = g.Add(flow.Task{
+			Name:         "Destroying prior external domain DNS record",
+			Fn:           botanist.DestroyPriorExternalDNSRecord,
+			SkipIf:       !nonTerminatingNamespace,
+			Dependencies: flow.NewTaskIDs(syncPointCleaned, waitUntilKubeAPIServerDeleted),
+		})
 
 		syncPointControlPlaneDown = flow.NewTaskIDs(
 			waitUntilKubeAPIServerDeleted,
 			waitUntilControlPlaneDeleted,
 			waitUntilExtensionResourcesAfterKubeAPIServerDeleted,
 			waitUntilExtensionResourcesDeleted,
-			destroyIngressDomainDNSRecord,
 			destroyExternalDomainDNSRecord,
+			destroyPriorExternalDomainDNSRecord,
 			waitUntilInfrastructureDeleted,
 		)
 

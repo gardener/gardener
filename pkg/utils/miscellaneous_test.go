@@ -5,6 +5,7 @@
 package utils_test
 
 import (
+	"fmt"
 	"net"
 	"strings"
 
@@ -356,6 +357,108 @@ baz`, spaces)).To(Equal(`foo
 		Entry("prefer IPv6, IPv4 first then IPv6 → returns IPv6", true, []net.IP{net.ParseIP("1.2.3.4"), net.ParseIP("2001:db8::1")}, net.ParseIP("2001:db8::1")),
 		Entry("prefer IPv4, multiple IPv4 → returns first match", false, []net.IP{net.ParseIP("10.0.0.1"), net.ParseIP("10.0.0.2")}, net.ParseIP("10.0.0.1")),
 		Entry("prefer IPv6, multiple IPv6 → returns first match", true, []net.IP{net.ParseIP("2001:db8::1"), net.ParseIP("2001:db8::2")}, net.ParseIP("2001:db8::1")),
+	)
+
+	DescribeTable("#MachineIP",
+		func(
+			preferIPv6 bool,
+			lookupIP func(string) ([]net.IP, error),
+			resolveBindAddress func(net.IP) (net.IP, error),
+			expectedIP net.IP,
+			expectedErr string,
+		) {
+			originalLookupIP := LookupIP
+			originalResolveBindAddress := ResolveBindAddress
+			DeferCleanup(func() {
+				LookupIP = originalLookupIP
+				ResolveBindAddress = originalResolveBindAddress
+			})
+
+			LookupIP = lookupIP
+			ResolveBindAddress = resolveBindAddress
+
+			ip, err := MachineIP("foo.example.com", preferIPv6)
+			if expectedErr != "" {
+				Expect(err).To(MatchError(ContainSubstring(expectedErr)))
+				Expect(ip).To(BeNil())
+				return
+			}
+			Expect(err).NotTo(HaveOccurred())
+			Expect(ip).To(Equal(expectedIP))
+		},
+		Entry("should prefer IPv4 from LookupIP when preferIPv6 is false",
+			false,
+			func(host string) ([]net.IP, error) {
+				Expect(host).To(Equal("foo.example.com"))
+				return []net.IP{net.ParseIP("2001:db8::1"), net.ParseIP("1.2.3.4")}, nil
+			},
+			func(net.IP) (net.IP, error) {
+				Fail("ResolveBindAddress should not be called when LookupIP succeeds")
+				return nil, nil
+			},
+			net.ParseIP("1.2.3.4"),
+			"",
+		),
+		Entry("should prefer IPv6 from LookupIP when preferIPv6 is true",
+			true,
+			func(host string) ([]net.IP, error) {
+				Expect(host).To(Equal("foo.example.com"))
+				return []net.IP{net.ParseIP("1.2.3.4"), net.ParseIP("2001:db8::1")}, nil
+			},
+			func(net.IP) (net.IP, error) {
+				Fail("ResolveBindAddress should not be called when LookupIP succeeds")
+				return nil, nil
+			},
+			net.ParseIP("2001:db8::1"),
+			"",
+		),
+		Entry("should fall back to chooseHostIP (IPv4) when LookupIP fails",
+			false,
+			func(string) ([]net.IP, error) {
+				return nil, fmt.Errorf("fake")
+			},
+			func(bindAddress net.IP) (net.IP, error) {
+				Expect(bindAddress).To(Equal(net.IPv4zero))
+				return net.ParseIP("10.0.0.2"), nil
+			},
+			net.ParseIP("10.0.0.2"),
+			"",
+		),
+		Entry("should fall back to chooseHostIP (IPv6) when LookupIP fails and preferIPv6 is true",
+			true,
+			func(string) ([]net.IP, error) {
+				return nil, fmt.Errorf("fake")
+			},
+			func(bindAddress net.IP) (net.IP, error) {
+				Expect(bindAddress).To(Equal(net.IPv6unspecified))
+				return net.ParseIP("2001:db8::2"), nil
+			},
+			net.ParseIP("2001:db8::2"),
+			"",
+		),
+		Entry("should fall back to chooseHostIP when LookupIP returns no addresses",
+			false,
+			func(string) ([]net.IP, error) {
+				return nil, nil
+			},
+			func(bindAddress net.IP) (net.IP, error) {
+				Expect(bindAddress).To(Equal(net.IPv4zero))
+				return net.ParseIP("10.0.0.3"), nil
+			},
+			net.ParseIP("10.0.0.3"),
+			"",
+		),
+		Entry("should return an error when both LookupIP and chooseHostIP fail",
+			false,
+			func(string) ([]net.IP, error) {
+				return nil, fmt.Errorf("fake")
+			},
+			func(net.IP) (net.IP, error) {
+				return nil, fmt.Errorf("no default route")
+			},
+			nil,
+			"failed to determine IP address for machine foo.example.com from default route: no default route",
+		),
 	)
 
 	DescribeTable("#SplitAndTrimString",

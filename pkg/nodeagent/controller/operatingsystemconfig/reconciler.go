@@ -47,6 +47,7 @@ import (
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
 	"github.com/gardener/gardener/pkg/client/kubernetes"
+	etcdconstants "github.com/gardener/gardener/pkg/component/etcd/etcd/constants"
 	kubeletcomponent "github.com/gardener/gardener/pkg/component/extensions/operatingsystemconfig/original/components/kubelet"
 	"github.com/gardener/gardener/pkg/gardenadm/staticpod"
 	"github.com/gardener/gardener/pkg/nodeagent"
@@ -55,6 +56,7 @@ import (
 	"github.com/gardener/gardener/pkg/nodeagent/dbus"
 	filespkg "github.com/gardener/gardener/pkg/nodeagent/files"
 	"github.com/gardener/gardener/pkg/nodeagent/registry"
+	"github.com/gardener/gardener/pkg/utils"
 	"github.com/gardener/gardener/pkg/utils/flow"
 	kubernetesutils "github.com/gardener/gardener/pkg/utils/kubernetes"
 	"github.com/gardener/gardener/pkg/utils/kubernetes/health"
@@ -90,6 +92,16 @@ var (
 	// ready.
 	// Exposed for testing.
 	RequeueAfterWaitForStaticPods = 5 * time.Second
+	// LeaseDurationSeconds is the duration of the serial reconciliation Lease in seconds. Exposed for testing.
+	LeaseDurationSeconds int32 = 600
+	// RequeueAfterLeaseAcquisitionSkipped defines when to requeue in case Lease acquisition is skipped.
+	// Exposed for testing.
+	RequeueAfterLeaseAcquisitionSkipped = time.Minute
+	// StaleThresholdCriticalControlPlanePodsCondition is the duration after which a sibling node's
+	// 'CriticalControlPlanePodsUnhealthy' condition is considered stale (i.e., its gardener-node-agent stopped
+	// refreshing the heartbeat). It is derived from the health check interval so that we do not tolerate a single
+	// missed heartbeat. Exposed for testing.
+	StaleThresholdCriticalControlPlanePodsCondition = healthcheckcontroller.DefaultHealthCheckIntervalSeconds * time.Second
 )
 
 // Reconciler decodes the OperatingSystemConfig resources from secrets and applies the systemd units and files to the
@@ -205,18 +217,51 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 
 		if serialReconciliationLease.acquiredByAnotherInstance() {
 			if serialReconciliationLease.renewedInTime() {
-				requeueAfter := serialReconciliationLease.durationUntilLeaseExpires()
-				serialReconciliationLease.logger().Info("Lease was acquired by another instance, exiting early and requeue when Lease expires", "requeueAfter", requeueAfter)
-				return reconcile.Result{RequeueAfter: requeueAfter}, nil
-			}
+				// The Lease holder identity is the hostname of the gardener-node-agent instance holding it. If it has
+				// not been renewed recently, the holder might have been removed from the cluster (e.g., during a control
+				// plane node rollout) without releasing the Lease. In this case, we must not respect the stale Lease -
+				// otherwise serial reconciliation would be blocked until it expires. We only perform this (uncached)
+				// lookup once renewals lag behind to avoid querying the API server on every reconciliation.
+				holderNodeExists := true
+				if !serialReconciliationLease.renewedRecently() {
+					var err error
+					if holderNodeExists, err = r.holderNodeExists(ctx, serialReconciliationLease.holderIdentity()); err != nil {
+						return reconcile.Result{}, fmt.Errorf("failed checking whether the Lease holder node still exists: %w", err)
+					}
+				}
 
-			serialReconciliationLease.logger().Info("Lease was acquired by another instance, but it was not renewed in time")
+				if holderNodeExists {
+					// If the Lease was renewed recently, requeue when the holder node existence should be rechecked.
+					// Otherwise, requeue when the Lease expires.
+					requeueAfter := serialReconciliationLease.durationUntilLeaseExpires()
+					if durationUntilRecheck := serialReconciliationLease.durationUntilNotRenewedRecently(); durationUntilRecheck > 0 {
+						requeueAfter = durationUntilRecheck
+					}
+
+					serialReconciliationLease.logger().Info("Lease was acquired by another instance, exiting early and requeue when Lease expires", "requeueAfter", requeueAfter)
+					return reconcile.Result{RequeueAfter: requeueAfter}, nil
+				}
+
+				serialReconciliationLease.logger().Info("Lease was acquired by another instance, but its holder node no longer exists in the cluster")
+			} else {
+				serialReconciliationLease.logger().Info("Lease was acquired by another instance, but it was not renewed in time")
+			}
+		}
+
+		if unhealthyNode, err := r.skipLeaseAcquisitionIfEtcdQuorumAtRisk(ctx, node); err != nil {
+			return reconcile.Result{}, fmt.Errorf("failed to check whether Lease acquisition should be skipped if etcd quorum is at risk: %w", err)
+		} else if unhealthyNode != nil {
+			serialReconciliationLease.logger().Info("Another node has unhealthy critical pods, do not even attempt "+
+				"acquiring the Lease to prevent breaking etcd quorum - requeuing to retry later",
+				"unhealthyNode", unhealthyNode.Name, "requeueAfter", RequeueAfterLeaseAcquisitionSkipped,
+			)
+			return reconcile.Result{RequeueAfter: RequeueAfterLeaseAcquisitionSkipped}, nil
 		}
 
 		// For control-plane nodes doing an in-place update the lease has no timeout and is only released on success.
 		// If a control-plane node fails to update, it keeps the lease and blocks others — operator intervention is required.
 		// In all other cases a 600s timeout ensures a crashed node does not block others.
-		leaseDurationSeconds := new(int32(600))
+		leaseDurationSeconds := new(LeaseDurationSeconds)
 		if isControlPlaneNode {
 			if inPlaceUpdate, err := r.isInPlaceUpdatePending(log, osc, oscChecksum, osVersion); err != nil {
 				return reconcile.Result{}, err
@@ -462,6 +507,17 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 	return reconcile.Result{RequeueAfter: r.Config.SyncPeriod.Duration}, serialReconciliationLease.release(ctx)
 }
 
+// holderNodeExists returns whether a node whose hostname matches the given Lease holder identity still exists in the
+// cluster. It uses the uncached APIReader because the manager's node cache is restricted to this instance's own node.
+func (r *Reconciler) holderNodeExists(ctx context.Context, holderIdentity string) (bool, error) {
+	node, err := nodeagent.FetchNodeByHostName(ctx, r.APIReader, holderIdentity)
+	if err != nil {
+		return false, err
+	}
+
+	return node != nil, nil
+}
+
 func (r *Reconciler) getNode(ctx context.Context) (*corev1.Node, bool, error) {
 	if r.NodeName != "" {
 		node := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: r.NodeName}}
@@ -585,6 +641,16 @@ func (r *Reconciler) applyChangedInlineFiles(ctx context.Context, log logr.Logge
 		}
 		if !ok {
 			continue
+		}
+
+		// POD_IP is not properly set in the static pod manifest of ETCDs (it points to `.status.podIP` but this does
+		// not work for static pods). To make it be able to start up with the right configuration, we have to set it to
+		// the machine's address.
+		if strings.HasPrefix(file.Path, filepath.Join(kubeletcomponent.FilePathKubernetesManifests, "etcd-")) {
+			data, err = r.mutateETCDStaticPodManifest(data)
+			if err != nil {
+				return fmt.Errorf("unable to mutate etcd static pod manifest %s: %w", file.Path, err)
+			}
 		}
 
 		if err := r.FS.MkdirAll(filepath.Dir(file.Path), defaultDirPermissions); err != nil {
@@ -1369,4 +1435,66 @@ func (r *Reconciler) getActualStaticPodHashes(ctx context.Context, log logr.Logg
 	}
 
 	return staticPodNameToHash, staticPodList, nil
+}
+
+// skipLeaseAcquisitionIfEtcdQuorumAtRisk returns a sibling node object when another node in the same worker pool puts
+// the etcd quorum at risk. This is the case when the sibling reports its critical control plane pods as unhealthy, or
+// when we cannot trust its health report at all: its 'CriticalControlPlanePodsUnhealthy' condition is missing or its
+// heartbeat is stale (indicating the sibling's gardener-node-agent is down, in which case its etcd might be broken
+// without being reported). In all these cases, attempting to acquire the Lease and eventually updating our node could
+// break the quorum, so we better don't update until we are certain all members are healthy.
+func (r *Reconciler) skipLeaseAcquisitionIfEtcdQuorumAtRisk(ctx context.Context, node *corev1.Node) (*corev1.Node, error) {
+	if node == nil {
+		return nil, nil
+	}
+
+	// The manager's Node cache is restricted to this instance's own node, so we must use the uncached APIReader to see
+	// the sibling nodes in this worker pool.
+	nodeList := &corev1.NodeList{}
+	if err := r.APIReader.List(ctx, nodeList, client.MatchingLabels{v1beta1constants.LabelWorkerPool: node.Labels[v1beta1constants.LabelWorkerPool]}); err != nil {
+		return nil, fmt.Errorf("failed to list other nodes in this worker pool: %w", err)
+	}
+
+	// A healthy gardener-node-agent refreshes the condition's heartbeat every health check interval. We do not tolerate
+	// a single missed heartbeat, because a sibling which stopped reporting might have a broken etcd we cannot see.
+	for _, n := range nodeList.Items {
+		if n.Name == node.Name {
+			continue
+		}
+
+		idx := slices.IndexFunc(n.Status.Conditions, func(condition corev1.NodeCondition) bool {
+			return condition.Type == nodeagentconfigv1alpha1.ConditionTypeCriticalControlPlanePodsUnhealthy
+		})
+
+		if idx == -1 {
+			return &n, nil
+		}
+
+		condition := n.Status.Conditions[idx]
+		if condition.Status == corev1.ConditionTrue || r.Clock.Since(condition.LastHeartbeatTime.Time) > StaleThresholdCriticalControlPlanePodsCondition {
+			return &n, nil
+		}
+	}
+
+	return nil, nil
+}
+
+func (r *Reconciler) mutateETCDStaticPodManifest(data []byte) ([]byte, error) {
+	machineIP, err := utils.MachineIP(r.HostName, ptr.Deref(r.Config.PreferIPv6, false))
+	if err != nil {
+		return nil, fmt.Errorf("failed determining the machine IP: %w", err)
+	}
+
+	pod := &corev1.Pod{}
+	if err := runtime.DecodeInto(nodeagent.Codec, data, pod); err != nil {
+		return nil, fmt.Errorf("failed decoding the data into a corev1.Pod object: %w", err)
+	}
+
+	utilruntime.Must(kubernetesutils.VisitPodSpec(pod, func(podSpec *corev1.PodSpec) {
+		kubernetesutils.VisitContainers(podSpec, func(container *corev1.Container) {
+			kubernetesutils.AddEnvVar(container, corev1.EnvVar{Name: "POD_IP", Value: machineIP.String()}, true)
+		}, etcdconstants.ContainerNameBackupRestore)
+	}))
+
+	return runtime.Encode(nodeagent.Codec, pod)
 }

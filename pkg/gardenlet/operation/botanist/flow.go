@@ -458,21 +458,20 @@ func (b *Botanist) ReconcileControlPlaneTaskGroup(skipReadiness bool) flow.TaskG
 			)
 
 		deployControlPlane = g.Add(flow.Task{
-			Name:   "Deploying shoot control plane components",
-			Fn:     b.DeployControlPlane,
-			SkipIf: b.Shoot.IsWorkerless,
+			Name: "Deploying shoot control plane components",
+			Fn:   b.DeployControlPlane,
 		})
 		_ = g.Add(flow.Task{
 			Name: "Waiting until shoot control plane has been reconciled",
 			Fn: func(ctx context.Context) error {
 				return b.Shoot.Components.Extensions.ControlPlane.Wait(ctx)
 			},
-			SkipIf:       b.Shoot.IsWorkerless || skipReadiness,
+			SkipIf:       skipReadiness,
 			Dependencies: flow.NewTaskIDs(deployControlPlane),
 		})
 	)
 
-	return g
+	return g.SkipIf(b.Shoot.IsWorkerless)
 }
 
 // TaskGroupReconcileDNSRecords is a flow.TaskID for a logical flow.TaskGroup.
@@ -497,6 +496,10 @@ func (b *Botanist) ReconcileDNSRecordsTaskGroup() flow.TaskGroup {
 				return b.RemoveTaskAnnotation(ctx, v1beta1constants.ShootTaskDeployDNSRecordInternal)
 			},
 		})
+		handlePriorExternalDNSRecord = g.Add(flow.Task{
+			Name: "Handle prior external domain DNS record",
+			Fn:   b.DeployOrDestroyPriorExternalDNSRecord,
+		})
 		_ = g.Add(flow.Task{
 			Name: "Deploying external domain DNS record",
 			Fn: func(ctx context.Context) error {
@@ -505,6 +508,7 @@ func (b *Botanist) ReconcileDNSRecordsTaskGroup() flow.TaskGroup {
 				}
 				return b.RemoveTaskAnnotation(ctx, v1beta1constants.ShootTaskDeployDNSRecordExternal)
 			},
+			Dependencies: flow.NewTaskIDs(handlePriorExternalDNSRecord),
 		})
 	)
 
@@ -536,6 +540,82 @@ func (b *Botanist) ReconcileExtensionsBeforeKubeAPIServerTaskGroup(skipReadiness
 			Fn:           b.Shoot.Components.Extensions.Extension.WaitBeforeKubeAPIServer,
 			SkipIf:       skipReadiness,
 			Dependencies: flow.NewTaskIDs(deployExtensionResources),
+		})
+	)
+
+	return g
+}
+
+// TaskGroupReconcileKubeAPIServer is a flow.TaskID for a logical flow.TaskGroup.
+const TaskGroupReconcileKubeAPIServer flow.TaskID = "TaskGroupReconcileKubeAPIServer"
+
+// ReconcileKubeAPIServerTaskGroup returns the flow.TaskGroup for deploying the kube-apiserver,
+// SNI resources, and cleaning up stale load-balancing services.
+func (b *Botanist) ReconcileKubeAPIServerTaskGroup(skipReadiness bool, deployTimeout time.Duration) flow.TaskGroup {
+	var (
+		g = flow.NewTaskGroup(TaskGroupReconcileKubeAPIServer)
+
+		deployKubeAPIServer = g.Add(flow.Task{
+			Name: "Deploying Kubernetes API server",
+			Fn:   flow.TaskFn(b.DeployKubeAPIServer).RetryUntilTimeout(defaultInterval, deployTimeout),
+		})
+		waitUntilKubeAPIServerIsReady = g.Add(flow.Task{
+			Name:         "Waiting until Kubernetes API server rolled out",
+			Fn:           b.Shoot.Components.ControlPlane.KubeAPIServer.Wait,
+			SkipIf:       b.Shoot.HibernationEnabled || skipReadiness,
+			Dependencies: flow.NewTaskIDs(deployKubeAPIServer),
+		})
+		deployKubeAPIServerServiceSNISettings = g.Add(flow.Task{
+			Name:         "Deploying and waiting for Kubernetes API server service SNI settings in the Seed cluster",
+			Fn:           flow.TaskFn(b.DeployKubeAPIServerSNI).RetryUntilTimeout(defaultInterval, defaultTimeout),
+			Dependencies: flow.NewTaskIDs(waitUntilKubeAPIServerIsReady),
+		})
+		_ = g.Add(flow.Task{
+			Name:         "Cleaning up stale Kubernetes API server services in the Seed cluster",
+			Fn:           flow.TaskFn(b.CleanupKubeAPIServerLoadBalancingServices).RetryUntilTimeout(defaultInterval, defaultTimeout),
+			SkipIf:       b.ShootUsesIstioTLSTermination(),
+			Dependencies: flow.NewTaskIDs(deployKubeAPIServerServiceSNISettings),
+		})
+	)
+
+	return g.SkipIf(b.Shoot.IsSelfHosted())
+}
+
+// TaskGroupDeployControlPlaneComponents is a flow.TaskID for a logical flow.TaskGroup.
+const TaskGroupDeployControlPlaneComponents flow.TaskID = "TaskGroupDeployControlPlaneComponents"
+
+// DeployControlPlaneComponentsTaskGroup deploys kube-controller-manager, kube-scheduler,
+// vertical-pod-autoscaler, and dependency-watchdog.
+func (b *Botanist) DeployControlPlaneComponentsTaskGroup(shootIsGarden bool) flow.TaskGroup {
+	var (
+		g = flow.NewTaskGroup(TaskGroupDeployControlPlaneComponents).
+			WithDependencies(
+				TaskGroupInitializeSecretsManagement,
+				TaskGroupDeployCloudProviderSecret,
+				TaskGroupReconcileGardenerResourceManager,
+			)
+
+		_ = g.Add(flow.Task{
+			Name:   "Deploying Kubernetes controller manager",
+			Fn:     flow.TaskFn(b.DeployKubeControllerManager).RetryUntilTimeout(defaultInterval, defaultTimeout),
+			SkipIf: b.Shoot.IsSelfHosted(),
+		})
+		_ = g.Add(flow.Task{
+			Name: "Deploying Kubernetes scheduler",
+			Fn: flow.TaskFn(func(ctx context.Context) error {
+				return b.Shoot.Components.ControlPlane.KubeScheduler.Deploy(ctx)
+			}).RetryUntilTimeout(defaultInterval, defaultTimeout),
+			SkipIf: b.Shoot.IsWorkerless || b.Shoot.IsSelfHosted(),
+		})
+		_ = g.Add(flow.Task{
+			Name:   "Reconciling Kubernetes vertical pod autoscaler",
+			Fn:     flow.TaskFn(b.DeployVerticalPodAutoscaler).RetryUntilTimeout(defaultInterval, defaultTimeout),
+			SkipIf: b.Shoot.IsWorkerless || shootIsGarden,
+		})
+		_ = g.Add(flow.Task{
+			Name:   "Deploying dependency-watchdog shoot access resources",
+			Fn:     flow.TaskFn(b.DeployDependencyWatchdogAccess).RetryUntilTimeout(defaultInterval, defaultTimeout),
+			SkipIf: b.Shoot.IsWorkerless || b.Shoot.IsSelfHosted(),
 		})
 	)
 
@@ -676,7 +756,7 @@ const TaskGroupReconcileOperatingSystemConfig flow.TaskID = "TaskGroupReconcileO
 
 // ReconcileOperatingSystemConfigTaskGroup returns the flow.TaskGroup for deploying the OperatingSystemConfig extension
 // resource and waiting for its readiness.
-func (b *Botanist) ReconcileOperatingSystemConfigTaskGroup(skipReadiness bool) flow.TaskGroup {
+func (b *Botanist) ReconcileOperatingSystemConfigTaskGroup() flow.TaskGroup {
 	var (
 		g = flow.
 			NewTaskGroup(TaskGroupReconcileOperatingSystemConfig).
@@ -710,22 +790,6 @@ func (b *Botanist) ReconcileOperatingSystemConfigTaskGroup(skipReadiness bool) f
 			},
 			SkipIf:       b.Shoot.IsWorkerless,
 			Dependencies: flow.NewTaskIDs(deployOperatingSystemConfig),
-		})
-		deleteStaleOperatingSystemConfigResources = g.Add(flow.Task{
-			Name: "Delete stale OperatingSystemConfig resources",
-			Fn: func(ctx context.Context) error {
-				return b.Shoot.Components.Extensions.OperatingSystemConfig.DeleteStaleResources(ctx)
-			},
-			SkipIf:       b.Shoot.IsWorkerless || b.isGardenadmBootstrap(),
-			Dependencies: flow.NewTaskIDs(deployOperatingSystemConfig),
-		})
-		_ = g.Add(flow.Task{
-			Name: "Waiting until stale OperatingSystemConfig resources are deleted",
-			Fn: func(ctx context.Context) error {
-				return b.Shoot.Components.Extensions.OperatingSystemConfig.WaitCleanupStaleResources(ctx)
-			},
-			SkipIf:       b.Shoot.IsWorkerless || b.Shoot.HibernationEnabled || skipReadiness || b.isGardenadmBootstrap(),
-			Dependencies: flow.NewTaskIDs(deleteStaleOperatingSystemConfigResources),
 		})
 	)
 
@@ -823,6 +887,35 @@ func (b *Botanist) ReconcileWorkerTaskGroup(skipReadiness bool) flow.TaskGroup {
 	return g
 }
 
+// TaskGroupDeleteStaleOperatingSystemConfigResources is a flow.TaskID for a logical flow.TaskGroup.
+const TaskGroupDeleteStaleOperatingSystemConfigResources flow.TaskID = "TaskGroupDeleteStaleOperatingSystemConfigResources"
+
+// DeleteStaleOperatingSystemConfigResourcesTaskGroup returns the flow.TaskGroup for deleting stale OperatingSystemConfig resources.
+func (b *Botanist) DeleteStaleOperatingSystemConfigResourcesTaskGroup(skipReadiness bool) flow.TaskGroup {
+	var (
+		g = flow.NewTaskGroup(TaskGroupDeleteStaleOperatingSystemConfigResources).
+			SkipIf(b.Shoot.IsWorkerless).
+			WithDependencies(TaskGroupReconcileWorker)
+
+		deleteStaleOperatingSystemConfigResources = g.Add(flow.Task{
+			Name: "Delete stale OperatingSystemConfig resources",
+			Fn: func(ctx context.Context) error {
+				return b.Shoot.Components.Extensions.OperatingSystemConfig.DeleteStaleResources(ctx)
+			},
+		})
+		_ = g.Add(flow.Task{
+			Name: "Waiting until stale OperatingSystemConfig resources are deleted",
+			Fn: func(ctx context.Context) error {
+				return b.Shoot.Components.Extensions.OperatingSystemConfig.WaitCleanupStaleResources(ctx)
+			},
+			SkipIf:       b.Shoot.HibernationEnabled || skipReadiness,
+			Dependencies: flow.NewTaskIDs(deleteStaleOperatingSystemConfigResources),
+		})
+	)
+
+	return g
+}
+
 // TaskGroupReconcileShootNamespaces is a flow.TaskID for a logical flow.TaskGroup.
 const TaskGroupReconcileShootNamespaces flow.TaskID = "TaskGroupReconcileShootNamespaces"
 
@@ -886,6 +979,19 @@ func (b *Botanist) ReconcileSystemComponentsTaskGroup(kubeProxyEnabled, skipRead
 			Name:   "Deploying kube-proxy system component",
 			Fn:     b.DeployKubeProxy,
 			SkipIf: b.Shoot.IsWorkerless || b.Shoot.HibernationEnabled || !kubeProxyEnabled,
+		})
+		// For self-hosted shoots, the init flow redeploys gardener-resource-manager into the Pod network after this
+		// task group. Its Pods might be scheduled to worker Nodes, so the kube-apiserver (running in the host network of
+		// the control plane Node) can only reach its webhooks once kube-proxy runs on the control plane Node. Otherwise,
+		// the webhooks would be unreachable, blocking the flow (e.g., during `gardenadm restore`). Only the control plane
+		// worker pool is waited for since the other worker Nodes might not be healthy (e.g., after a disaster event).
+		_ = g.Add(flow.Task{
+			Name: "Waiting until kube-proxy for the control plane worker pool is ready",
+			Fn: func(ctx context.Context) error {
+				return b.Shoot.Components.SystemComponents.KubeProxy.WaitForControlPlanePool(ctx)
+			},
+			SkipIf:       !b.Shoot.IsSelfHosted() || b.Shoot.IsWorkerless || b.Shoot.HibernationEnabled || !kubeProxyEnabled || skipReadiness,
+			Dependencies: flow.NewTaskIDs(deployKubeProxy),
 		})
 		_ = g.Add(flow.Task{
 			Name: "Deleting stale kube-proxy DaemonSets",
@@ -974,11 +1080,6 @@ func (b *Botanist) ReconcileSystemComponentsTaskGroup(kubeProxyEnabled, skipRead
 			Fn:     flow.TaskFn(b.DeployKubernetesDashboard).RetryUntilTimeout(defaultInterval, defaultTimeout),
 			SkipIf: b.Shoot.IsWorkerless || b.Shoot.HibernationEnabled || b.Shoot.IsSelfHosted(),
 		})
-		_ = g.Add(flow.Task{
-			Name:   "Deploying addon Nginx Ingress Controller",
-			Fn:     flow.TaskFn(b.DeployNginxIngressAddon).RetryUntilTimeout(defaultInterval, defaultTimeout),
-			SkipIf: b.Shoot.IsWorkerless || b.Shoot.HibernationEnabled || b.Shoot.IsSelfHosted(),
-		})
 	)
 
 	return g
@@ -1049,7 +1150,7 @@ func (b *Botanist) ReconcileETCDsTaskGroup(shootIsGarden, isRestoringHAControlPl
 			SkipIf: shootIsGarden || !b.Shoot.IsSelfHosted(),
 		})
 		configureEtcd = g.Add(flow.Task{
-			Name: "Configuring static pod control plane node IP addresses for ETCDs",
+			Name: "Configuring first control plane machine IP address for ETCDs",
 			Fn: func(ctx context.Context) error {
 				nodes, err := b.ListControlPlaneNodes(ctx)
 				if err != nil {
@@ -1061,11 +1162,11 @@ func (b *Botanist) ReconcileETCDsTaskGroup(shootIsGarden, isRestoringHAControlPl
 					return fmt.Errorf("failed determining IP address of first control plane node: %w", err)
 				}
 
-				b.Shoot.Components.ControlPlane.EtcdMain.SetStaticPodControlPlaneNodesIPAddresses(ip)
-				b.Shoot.Components.ControlPlane.EtcdEvents.SetStaticPodControlPlaneNodesIPAddresses(ip)
+				b.Shoot.Components.ControlPlane.EtcdMain.SetStaticPodFirstControlPlaneMachineIP(ip)
+				b.Shoot.Components.ControlPlane.EtcdEvents.SetStaticPodFirstControlPlaneMachineIP(ip)
 				return nil
 			},
-			SkipIf: !b.Shoot.IsSelfHosted(),
+			SkipIf: !b.Shoot.IsSelfHosted() || b.isGardenlet(),
 		})
 		deployEtcds = g.Add(flow.Task{
 			Name:         "Deploying main and events ETCDs",
@@ -1216,13 +1317,13 @@ func (b *Botanist) HibernateControlPlaneTaskGroup(skipReadiness bool) flow.TaskG
 			Dependencies: flow.NewTaskIDs(hibernateExtensionResourcesAfterKAPIHibernation),
 		})
 		_ = g.Add(flow.Task{
-			Name:         "Destroying ingress domain DNS record if hibernated",
-			Fn:           b.DestroyIngressDNSRecord,
+			Name:         "Destroying external domain DNS record if hibernated",
+			Fn:           b.DestroyExternalDNSRecord,
 			Dependencies: flow.NewTaskIDs(hibernateControlPlane),
 		})
 		_ = g.Add(flow.Task{
-			Name:         "Destroying external domain DNS record if hibernated",
-			Fn:           b.DestroyExternalDNSRecord,
+			Name:         "Destroying prior external domain DNS record if hibernated",
+			Fn:           b.DestroyPriorExternalDNSRecord,
 			Dependencies: flow.NewTaskIDs(hibernateControlPlane),
 		})
 		_ = g.Add(flow.Task{
@@ -1233,6 +1334,356 @@ func (b *Botanist) HibernateControlPlaneTaskGroup(skipReadiness bool) flow.TaskG
 	)
 
 	return g
+}
+
+// TaskGroupDeleteMachineControllerManager is a flow.TaskID for a logical flow.TaskGroup.
+const TaskGroupDeleteMachineControllerManager flow.TaskID = "TaskGroupDeleteMachineControllerManager"
+
+// DeleteMachineControllerManagerTaskGroup returns the flow.TaskGroup for deleting the machine-controller-manager and
+// waiting until it is gone. It is skipped for workerless shoots.
+func (b *Botanist) DeleteMachineControllerManagerTaskGroup() flow.TaskGroup {
+	var (
+		g = flow.NewTaskGroup(TaskGroupDeleteMachineControllerManager).WithDependencies(TaskGroupMigrateAndDeleteManagedResources)
+
+		deleteMachineControllerManager = g.Add(flow.Task{
+			Name: "Deleting machine-controller-manager",
+			Fn: flow.TaskFn(func(ctx context.Context) error {
+				return b.Shoot.Components.ControlPlane.MachineControllerManager.Destroy(ctx)
+			}),
+		})
+		_ = g.Add(flow.Task{
+			Name: "Waiting until machine-controller-manager has been deleted",
+			Fn: flow.TaskFn(func(ctx context.Context) error {
+				return b.Shoot.Components.ControlPlane.MachineControllerManager.WaitCleanup(ctx)
+			}),
+			Dependencies: flow.NewTaskIDs(deleteMachineControllerManager),
+		})
+	)
+
+	return g.SkipIf(b.Shoot.IsWorkerless)
+}
+
+// TaskGroupMigrateExtensionResources is a flow.TaskID for a logical flow.TaskGroup.
+const TaskGroupMigrateExtensionResources flow.TaskID = "TaskGroupMigrateExtensionResources"
+
+// MigrateExtensionResourcesTaskGroup migrates all extension resources so the destination seed can restore them.
+func (b *Botanist) MigrateExtensionResourcesTaskGroup() flow.TaskGroup {
+	var (
+		g = flow.NewTaskGroup(TaskGroupMigrateExtensionResources).WithDependencies(TaskGroupDeleteMachineControllerManager)
+
+		migrateExtensionResources = g.Add(flow.Task{
+			Name: "Migrating extension resources",
+			Fn:   b.MigrateExtensionResourcesInParallel,
+		})
+		_ = g.Add(flow.Task{
+			Name:         "Waiting until extension resources have been migrated",
+			Fn:           b.WaitUntilExtensionResourcesMigrated,
+			Dependencies: flow.NewTaskIDs(migrateExtensionResources),
+		})
+	)
+
+	return g
+}
+
+// TaskGroupMigrateExtensionsBeforeKubeAPIServer is a flow.TaskID for a logical flow.TaskGroup.
+const TaskGroupMigrateExtensionsBeforeKubeAPIServer flow.TaskID = "TaskGroupMigrateExtensionsBeforeKubeAPIServer"
+
+// MigrateExtensionsBeforeKubeAPIServerTaskGroup migrates the source extensions needed before the kube-apiserver and
+// persists the resulting shoot state so the destination can restore them.
+func (b *Botanist) MigrateExtensionsBeforeKubeAPIServerTaskGroup(requireManagedResourcesCleanup bool) flow.TaskGroup {
+	g := flow.NewTaskGroup(TaskGroupMigrateExtensionsBeforeKubeAPIServer)
+	if requireManagedResourcesCleanup {
+		g = g.WithDependencies(TaskGroupMigrateAndDeleteManagedResources)
+	}
+
+	migrateExtensionsBeforeKubeAPIServer := g.Add(flow.Task{
+		Name: "Migrating extensions before kube-apiserver",
+		Fn:   b.Shoot.Components.Extensions.Extension.MigrateBeforeKubeAPIServer,
+	})
+	_ = g.Add(flow.Task{
+		Name:         "Waiting until extensions before kube-apiserver have been migrated",
+		Fn:           b.Shoot.Components.Extensions.Extension.WaitMigrateBeforeKubeAPIServer,
+		Dependencies: flow.NewTaskIDs(migrateExtensionsBeforeKubeAPIServer),
+	})
+
+	return g
+}
+
+// TaskGroupMigrateAndDeleteManagedResources is a flow.TaskID for a logical flow.TaskGroup.
+const TaskGroupMigrateAndDeleteManagedResources flow.TaskID = "TaskGroupMigrateAndDeleteManagedResources"
+
+// MigrateAndDeleteManagedResourcesTaskGroup handles the migration and deletion of managed resources.
+func (b *Botanist) MigrateAndDeleteManagedResourcesTaskGroup(cleanupShootResources bool) flow.TaskGroup {
+	var (
+		g = flow.NewTaskGroup(TaskGroupMigrateAndDeleteManagedResources)
+
+		// Deploy gardener-resource-manager to re-run the bootstrap logic if needed (e.g. when the token is expired because of hibernation).
+		// This fixes https://github.com/gardener/gardener/issues/7606
+		deployGardenerResourceManager = g.Add(flow.Task{
+			Name:   "Deploying gardener-resource-manager",
+			Fn:     b.DeployGardenerResourceManager,
+			SkipIf: !cleanupShootResources,
+		})
+		ensureResourceManagerScaledUp = g.Add(flow.Task{
+			Name:         "Ensuring that the gardener-resource-manager is scaled to 1",
+			Fn:           b.ScaleGardenerResourceManagerToOne,
+			SkipIf:       !cleanupShootResources,
+			Dependencies: flow.NewTaskIDs(deployGardenerResourceManager),
+		})
+		keepManagedResourcesObjectsInShoot = g.Add(flow.Task{
+			Name:         "Configuring Managed Resources objects to be kept in the Shoot",
+			Fn:           b.KeepObjectsForManagedResources,
+			SkipIf:       !cleanupShootResources,
+			Dependencies: flow.NewTaskIDs(ensureResourceManagerScaledUp),
+		})
+		deleteManagedResources = g.Add(flow.Task{
+			Name:         "Deleting all Managed Resources from the Shoot's namespace",
+			Fn:           b.DeleteManagedResourcesWithoutForceDeletion,
+			Dependencies: flow.NewTaskIDs(keepManagedResourcesObjectsInShoot, ensureResourceManagerScaledUp),
+		})
+		_ = g.Add(flow.Task{
+			Name:         "Waiting until ManagedResources are deleted",
+			Fn:           flow.TaskFn(b.WaitUntilManagedResourcesDeleted).Timeout(10 * time.Minute),
+			Dependencies: flow.NewTaskIDs(deleteManagedResources),
+		})
+	)
+
+	return g
+}
+
+// TaskGroupMigrateAndDeleteInfrastructure is a flow.TaskID for a logical flow.TaskGroup.
+const TaskGroupMigrateAndDeleteInfrastructure flow.TaskID = "TaskGroupMigrateAndDeleteInfrastructure"
+
+// MigrateAndDeleteInfrastructureTaskGroup handles the migration and deletion of the shoot infrastructure.
+func (b *Botanist) MigrateAndDeleteInfrastructureTaskGroup() flow.TaskGroup {
+	var (
+		g = flow.NewTaskGroup(TaskGroupMigrateAndDeleteInfrastructure)
+
+		migrateInfrastructure = g.Add(flow.Task{
+			Name: "Migrating shoot infrastructure",
+			Fn: flow.TaskFn(func(ctx context.Context) error {
+				return b.Shoot.Components.Extensions.Infrastructure.Migrate(ctx)
+			}),
+		})
+		waitUntilInfrastructureMigrated = g.Add(flow.Task{
+			Name: "Waiting until shoot infrastructure has been migrated",
+			Fn: flow.TaskFn(func(ctx context.Context) error {
+				return b.Shoot.Components.Extensions.Infrastructure.WaitMigrate(ctx)
+			}),
+			Dependencies: flow.NewTaskIDs(migrateInfrastructure),
+		})
+		deleteInfrastructure = g.Add(flow.Task{
+			Name: "Deleting shoot infrastructure",
+			Fn: flow.TaskFn(func(ctx context.Context) error {
+				return b.Shoot.Components.Extensions.Infrastructure.Destroy(ctx)
+			}),
+			Dependencies: flow.NewTaskIDs(waitUntilInfrastructureMigrated),
+		})
+		_ = g.Add(flow.Task{
+			Name: "Waiting until shoot infrastructure has been deleted",
+			Fn: func(ctx context.Context) error {
+				return b.Shoot.Components.Extensions.Infrastructure.WaitCleanup(ctx)
+			},
+			Dependencies: flow.NewTaskIDs(deleteInfrastructure),
+		})
+	)
+
+	return g.SkipIf(b.Shoot.IsWorkerless)
+}
+
+// TaskGroupMigrateDNSRecords is a flow.TaskID for a logical flow.TaskGroup.
+const TaskGroupMigrateDNSRecords flow.TaskID = "TaskGroupMigrateDNSRecords"
+
+// MigrateDNSRecordsTaskGroup handles the migration of the shoot's DNS records.
+func (b *Botanist) MigrateDNSRecordsTaskGroup() flow.TaskGroup {
+	g := flow.NewTaskGroup(TaskGroupMigrateDNSRecords)
+
+	g.Add(flow.Task{
+		Name: "Migrating external domain DNS record",
+		Fn:   b.MigrateExternalDNSRecord,
+	})
+	g.Add(flow.Task{
+		Name: "Migrating internal domain DNS record",
+		Fn:   b.MigrateInternalDNSRecord,
+	})
+
+	return g
+}
+
+// TaskGroupMigrateAndDeleteControlPlane is a flow.TaskID for a logical flow.TaskGroup.
+const TaskGroupMigrateAndDeleteControlPlane flow.TaskID = "TaskGroupMigrateAndDeleteControlPlane"
+
+// MigrateAndDeleteControlPlaneTaskGroup handles the migration and deletion of the shoot control plane.
+func (b *Botanist) MigrateAndDeleteControlPlaneTaskGroup() flow.TaskGroup {
+	var (
+		g = flow.NewTaskGroup(TaskGroupMigrateAndDeleteControlPlane).WithDependencies(TaskGroupDestroyExtensionsAndMachineResources)
+
+		migrateControlPlane = g.Add(flow.Task{
+			Name: "Migrating shoot control plane",
+			Fn: flow.TaskFn(func(ctx context.Context) error {
+				return b.Shoot.Components.Extensions.ControlPlane.Migrate(ctx)
+			}),
+		})
+		deleteControlPlane = g.Add(flow.Task{
+			Name: "Deleting shoot control plane",
+			Fn: flow.TaskFn(func(ctx context.Context) error {
+				return b.Shoot.Components.Extensions.ControlPlane.Destroy(ctx)
+			}).RetryUntilTimeout(defaultInterval, defaultTimeout),
+			Dependencies: flow.NewTaskIDs(migrateControlPlane),
+		})
+		_ = g.Add(flow.Task{
+			Name: "Waiting until shoot control plane has been deleted",
+			Fn: flow.TaskFn(func(ctx context.Context) error {
+				return b.Shoot.Components.Extensions.ControlPlane.WaitCleanup(ctx)
+			}),
+			Dependencies: flow.NewTaskIDs(deleteControlPlane),
+		})
+	)
+
+	return g.SkipIf(b.Shoot.IsWorkerless)
+}
+
+// TaskMigrateAndDeleteExtensionsAfterKubeAPIServer is a flow.TaskID for a logical flow.TaskGroup.
+const TaskMigrateAndDeleteExtensionsAfterKubeAPIServer flow.TaskID = "TaskMigrateAndDeleteExtensionsAfterKubeAPIServer"
+
+// MigrateAndDeleteExtensionsAfterKubeAPIServerTaskGroup handles the migration and deletion of extensions that should be applied after the kube-apiserver.
+func (b *Botanist) MigrateAndDeleteExtensionsAfterKubeAPIServerTaskGroup() flow.TaskGroup {
+	var (
+		g = flow.NewTaskGroup(TaskMigrateAndDeleteExtensionsAfterKubeAPIServer)
+
+		migrateExtensionsAfterKubeAPIServer = g.Add(flow.Task{
+			Name: "Migrating extensions after kube-apiserver",
+			Fn:   b.Shoot.Components.Extensions.Extension.MigrateAfterKubeAPIServer,
+		})
+		waitUntilExtensionsAfterKubeAPIServerMigrated = g.Add(flow.Task{
+			Name:         "Waiting until extensions that should be handled after kube-apiserver have been migrated",
+			Fn:           b.Shoot.Components.Extensions.Extension.WaitMigrateAfterKubeAPIServer,
+			Dependencies: flow.NewTaskIDs(migrateExtensionsAfterKubeAPIServer),
+		})
+		deleteExtensionsAfterKubeAPIServer = g.Add(flow.Task{
+			Name:         "Deleting extensions after kube-apiserver",
+			Fn:           b.Shoot.Components.Extensions.Extension.DestroyAfterKubeAPIServer,
+			Dependencies: flow.NewTaskIDs(waitUntilExtensionsAfterKubeAPIServerMigrated),
+		})
+		_ = g.Add(flow.Task{
+			Name:         "Waiting until extensions that should be handled after kube-apiserver have been deleted",
+			Fn:           b.Shoot.Components.Extensions.Extension.WaitCleanupAfterKubeAPIServer,
+			Dependencies: flow.NewTaskIDs(deleteExtensionsAfterKubeAPIServer),
+		})
+	)
+
+	return g
+}
+
+// TaskGroupDestroyExtensionsAndMachineResources is a flow.TaskID for a logical flow.TaskGroup.
+const TaskGroupDestroyExtensionsAndMachineResources flow.TaskID = "TaskGroupDestroyExtensionsAndMachineResources"
+
+// DestroyExtensionsAndMachineResourcesTaskGroup deletes extension resources, machine resources, extensions before
+// kube-apiserver, and stale extensions in parallel. This group follows the migration of extensions before
+// kube-apiserver and prepares for the deletion of the control plane.
+func (b *Botanist) DestroyExtensionsAndMachineResourcesTaskGroup() flow.TaskGroup {
+	var (
+		g = flow.NewTaskGroup(TaskGroupDestroyExtensionsAndMachineResources).WithDependencies(TaskGroupMigrateExtensionsBeforeKubeAPIServer)
+
+		deleteExtensionResources = g.Add(flow.Task{
+			Name: "Deleting extension resources from the Shoot namespace",
+			Fn:   b.DestroyExtensionResourcesInParallel,
+		})
+		waitUntilExtensionResourcesDeleted = g.Add(flow.Task{
+			Name:         "Waiting until extension resources have been deleted",
+			Fn:           b.WaitUntilExtensionResourcesDeleted,
+			Dependencies: flow.NewTaskIDs(deleteExtensionResources),
+		})
+		deleteMachineResources = g.Add(flow.Task{
+			Name: "Shallow-deleting machine resources from the Shoot namespace",
+			Fn:   b.ShallowDeleteMachineResources,
+		})
+		_ = g.Add(flow.Task{
+			Name: "Waiting until machine resources have been deleted",
+			Fn: func(ctx context.Context) error {
+				return gardenerutils.WaitUntilMachineResourcesDeleted(ctx, b.Logger, b.SeedClientSet.Client(), b.Shoot.ControlPlaneNamespace)
+			},
+			Dependencies: flow.NewTaskIDs(deleteMachineResources),
+		})
+		deleteExtensionsBeforeKubeAPIServer = g.Add(flow.Task{
+			Name:         "Deleting extensions before kube-apiserver",
+			Fn:           b.Shoot.Components.Extensions.Extension.DestroyBeforeKubeAPIServer,
+			Dependencies: flow.NewTaskIDs(waitUntilExtensionResourcesDeleted),
+		})
+		_ = g.Add(flow.Task{
+			Name:         "Waiting until extensions that should be handled before kube-apiserver have been deleted",
+			Fn:           b.Shoot.Components.Extensions.Extension.WaitCleanupBeforeKubeAPIServer,
+			Dependencies: flow.NewTaskIDs(deleteExtensionsBeforeKubeAPIServer),
+		})
+		deleteStaleExtensionResources = g.Add(flow.Task{
+			Name: "Deleting stale extensions",
+			Fn:   b.Shoot.Components.Extensions.Extension.DeleteStaleResources,
+		})
+		_ = g.Add(flow.Task{
+			Name:         "Waiting until all stale extensions have been deleted",
+			Fn:           b.Shoot.Components.Extensions.Extension.WaitCleanupStaleResources,
+			Dependencies: flow.NewTaskIDs(deleteStaleExtensionResources),
+		})
+	)
+
+	return g
+}
+
+// TaskGroupReconcileObservability is a flow.TaskID for a logical flow.TaskGroup.
+const TaskGroupReconcileObservability flow.TaskID = "TaskGroupReconcileObservability"
+
+// ReconcileObservabilityTaskGroup returns the flow.TaskGroup for deploying the shoot monitoring stack
+// (Alertmanager, Prometheus, blackbox-exporter, kube-state-metrics, Plutono, istio-basic-auth-server).
+func (b *Botanist) ReconcileObservabilityTaskGroup() flow.TaskGroup {
+	var (
+		g = flow.NewTaskGroup(TaskGroupReconcileObservability)
+
+		deployAlertManager = g.Add(flow.Task{
+			Name: "Reconciling shoot Alertmanager",
+			Fn:   flow.TaskFn(b.DeployAlertManager).RetryUntilTimeout(defaultInterval, 2*time.Minute),
+		})
+		waitUntilAlertmanagerReconciled = g.Add(flow.Task{
+			Name:         "Waiting until shoot Alertmanager is reconciled",
+			Fn:           b.WaitForAlertManager,
+			Dependencies: flow.NewTaskIDs(deployAlertManager),
+		})
+		deployPrometheus = g.Add(flow.Task{
+			Name: "Reconciling shoot Prometheus",
+			Fn:   flow.TaskFn(b.DeployPrometheus).RetryUntilTimeout(defaultInterval, 2*time.Minute),
+		})
+		waitUntilPrometheusReconciled = g.Add(flow.Task{
+			Name:         "Waiting until shoot Prometheus is reconciled",
+			Fn:           b.WaitForPrometheus,
+			Dependencies: flow.NewTaskIDs(deployPrometheus),
+		})
+		_ = g.Add(flow.Task{
+			Name: "Deploying control plane blackbox-exporter",
+			Fn:   flow.TaskFn(b.ReconcileBlackboxExporterControlPlane).RetryUntilTimeout(defaultInterval, 2*time.Minute),
+		})
+		_ = g.Add(flow.Task{
+			Name:         "Reconciling kube-state-metrics for shoot in seed",
+			Fn:           flow.TaskFn(b.DeployKubeStateMetrics).RetryUntilTimeout(defaultInterval, 2*time.Minute),
+			SkipIf:       b.Shoot.IsWorkerless,
+			Dependencies: flow.NewTaskIDs(deployAlertManager, deployPrometheus),
+		})
+		deployPlutonoForMonitoring = g.Add(flow.Task{
+			Name:         "Reconciling Plutono for shoot in seed",
+			Fn:           flow.TaskFn(b.DeployPlutono).RetryUntilTimeout(defaultInterval, 2*time.Minute),
+			Dependencies: flow.NewTaskIDs(deployAlertManager, deployPrometheus),
+		})
+		waitUntilPlutonoReconciled = g.Add(flow.Task{
+			Name:         "Waiting until Plutono for shoot in seed is reconciled",
+			Fn:           b.WaitForPlutono,
+			Dependencies: flow.NewTaskIDs(deployPlutonoForMonitoring),
+		})
+		_ = g.Add(flow.Task{
+			Name:         "Deploying istio-basic-auth-server",
+			Fn:           flow.TaskFn(b.Shoot.Components.ControlPlane.IstioBasicAuthServer.Deploy).RetryUntilTimeout(defaultInterval, 2*time.Minute),
+			Dependencies: flow.NewTaskIDs(waitUntilAlertmanagerReconciled, waitUntilPrometheusReconciled, waitUntilPlutonoReconciled),
+		})
+	)
+
+	return g.SkipIf(b.Shoot.IsSelfHosted())
 }
 
 func (b *Botanist) isGardenadmBootstrap() bool {

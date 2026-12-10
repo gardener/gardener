@@ -10,7 +10,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/onsi/gomega/gstruct"
-	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
@@ -600,29 +599,6 @@ var _ = Describe("Shoot defaulting", func() {
 			Expect(obj.Spec.Addons.KubernetesDashboard.AuthenticationMode).To(PointTo(Equal("foo")))
 		})
 
-		It("should default the nginxIngress field for shoot with workers", func() {
-			obj.Spec.Addons = &Addons{}
-			obj.Spec.Addons.NginxIngress = &NginxIngress{}
-
-			SetObjectDefaults_Shoot(obj)
-
-			Expect(obj.Spec.Addons.NginxIngress).NotTo(BeNil())
-			Expect(obj.Spec.Addons.NginxIngress.ExternalTrafficPolicy).NotTo(BeNil())
-			Expect(obj.Spec.Addons.NginxIngress.ExternalTrafficPolicy).To(PointTo(Equal(corev1.ServiceExternalTrafficPolicyCluster)))
-		})
-
-		It("should not overwrite the already set values for nginxIngress field", func() {
-			s := corev1.ServiceExternalTrafficPolicyLocal
-			obj.Spec.Addons = &Addons{}
-			obj.Spec.Addons.NginxIngress = &NginxIngress{ExternalTrafficPolicy: &s}
-
-			SetObjectDefaults_Shoot(obj)
-
-			Expect(obj.Spec.Addons.NginxIngress).NotTo(BeNil())
-			Expect(obj.Spec.Addons.NginxIngress.ExternalTrafficPolicy).NotTo(BeNil())
-			Expect(obj.Spec.Addons.NginxIngress.ExternalTrafficPolicy).To(PointTo(Equal(corev1.ServiceExternalTrafficPolicyLocal)))
-		})
-
 		It("should not default the addons field for workerless Shoot", func() {
 			obj.Spec.Provider.Workers = nil
 			obj.Spec.Addons = nil
@@ -842,36 +818,6 @@ var _ = Describe("Shoot defaulting", func() {
 			SetObjectDefaults_Shoot(obj)
 
 			Expect(obj.Spec.Kubernetes.KubeAPIServer.DefaultUnreachableTolerationSeconds).To(BeNil())
-		})
-	})
-
-	Describe("WorkerSettings defaulting", func() {
-		It("should default the workers settings field for shoot with workers", func() {
-			obj.Spec.Provider.WorkersSettings = nil
-
-			SetObjectDefaults_Shoot(obj)
-
-			Expect(obj.Spec.Provider.WorkersSettings).To(Equal(&WorkersSettings{SSHAccess: &SSHAccess{Enabled: true}}))
-		})
-
-		It("should not default the workers settings field for workerless Shoot", func() {
-			obj.Spec.Provider.Workers = nil
-
-			SetObjectDefaults_Shoot(obj)
-
-			Expect(obj.Spec.Provider.WorkersSettings).To(BeNil())
-		})
-
-		It("should not overwrite the already set values for ssh access field in workers settings", func() {
-			obj.Spec.Provider.WorkersSettings = &WorkersSettings{
-				SSHAccess: &SSHAccess{
-					Enabled: false,
-				},
-			}
-
-			SetObjectDefaults_Shoot(obj)
-
-			Expect(obj.Spec.Provider.WorkersSettings).To(Equal(&WorkersSettings{SSHAccess: &SSHAccess{Enabled: false}}))
 		})
 	})
 

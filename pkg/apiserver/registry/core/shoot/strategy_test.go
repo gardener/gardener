@@ -566,6 +566,12 @@ var _ = Describe("Strategy", func() {
 					true,
 					[]string{v1beta1constants.ShootOperationRotateSSHKeypair},
 				),
+				Entry("rotate-ssh-keypair-start (ssh enabled)", v1beta1constants.OperationRotateSSHKeypairStart, nil, true, []string{v1beta1constants.OperationRotateSSHKeypairStart}),
+				Entry("rotate-ssh-keypair-complete (ssh enabled)", v1beta1constants.OperationRotateSSHKeypairComplete, nil, true, []string{v1beta1constants.OperationRotateSSHKeypairComplete}),
+				Entry("rotate-ssh-keypair-start (ssh disabled)", v1beta1constants.OperationRotateSSHKeypairStart, func(s *core.Shoot) { s.Spec.Provider.Workers = nil }, false, nil),
+				Entry("rotate-ssh-keypair-complete (ssh disabled)", v1beta1constants.OperationRotateSSHKeypairComplete, func(s *core.Shoot) { s.Spec.Provider.Workers = nil }, false, nil),
+				Entry("credentials start covers SSH start", "rotate-ssh-keypair-start;rotate-credentials-start", nil, true, []string{v1beta1constants.OperationRotateCredentialsStart}),
+				Entry("credentials complete covers SSH complete", "rotate-ssh-keypair-complete;rotate-credentials-complete", nil, true, []string{v1beta1constants.OperationRotateCredentialsComplete}),
 				Entry("rotate-ssh-keypair (ssh is not enabled)",
 					v1beta1constants.ShootOperationRotateSSHKeypair,
 					func(s *core.Shoot) { s.Spec.Provider.Workers = nil },
@@ -680,7 +686,7 @@ var _ = Describe("Strategy", func() {
 						v1beta1constants.OperationRotateETCDEncryptionKeyComplete, v1beta1constants.ShootOperationRotateSSHKeypair),
 					nil,
 					true,
-					[]string{v1beta1constants.OperationRotateCredentialsComplete, v1beta1constants.ShootOperationRotateSSHKeypair},
+					[]string{v1beta1constants.OperationRotateCredentialsComplete},
 				),
 
 				Entry("remove duplicate operations",
@@ -688,7 +694,7 @@ var _ = Describe("Strategy", func() {
 						v1beta1constants.OperationRotateCredentialsComplete, v1beta1constants.ShootOperationRotateSSHKeypair),
 					nil,
 					true,
-					[]string{v1beta1constants.OperationRotateCredentialsComplete, v1beta1constants.ShootOperationRotateSSHKeypair},
+					[]string{v1beta1constants.OperationRotateCredentialsComplete},
 				),
 
 				Entry("reconcile and rotate-ssh-keypair (ssh is not enabled)",
@@ -859,25 +865,6 @@ var _ = Describe("Strategy", func() {
 
 				Expect(func() { strategy.Canonicalize(shoot) }).NotTo(Panic())
 				Expect(shoot.Spec.Addons).To(BeNil())
-			})
-
-			It("should not set spec.addons to nil because Nginx is configured", func() {
-				shoot.Spec.Addons = &core.Addons{
-					KubernetesDashboard: &core.KubernetesDashboard{
-						Addon: core.Addon{
-							Enabled: false,
-						},
-						AuthenticationMode: new("foo"),
-					},
-					NginxIngress: &core.NginxIngress{
-						Addon: core.Addon{
-							Enabled: true,
-						},
-					},
-				}
-
-				Expect(func() { strategy.Canonicalize(shoot) }).NotTo(Panic())
-				Expect(shoot.Spec.Addons).NotTo(BeNil())
 			})
 
 			It("should not set spec.addons to nil because the Kubernetes dashboard is configured", func() {
@@ -1107,6 +1094,23 @@ var _ = Describe("Strategy", func() {
 				Expect(newShoot.Spec.DNS.Providers[0].SecretName).To(BeNil())
 			})
 		})
+
+		Context("nodes CIDR back-fill", func() {
+			It("should back-fill the spec nodes CIDR from the status", func() {
+				oldShoot := &core.Shoot{
+					Spec: core.ShootSpec{
+						Networking: &core.Networking{},
+					},
+				}
+
+				newShoot := oldShoot.DeepCopy()
+				newShoot.Status.Networking = &core.NetworkingStatus{Nodes: []string{"10.250.0.0/16"}}
+
+				strategy.PrepareForUpdate(ctx, newShoot, oldShoot)
+
+				Expect(newShoot.Spec.Networking.Nodes).To(Equal(new("10.250.0.0/16")))
+			})
+		})
 	})
 })
 
@@ -1328,6 +1332,52 @@ var _ = Describe("SyncDNSProviderCredentials", func() {
 			}},
 		),
 	)
+})
+
+var _ = Describe("#SyncNodesCIDRFromStatus", func() {
+	var shoot core.Shoot
+
+	BeforeEach(func() {
+		shoot = core.Shoot{
+			Spec: core.ShootSpec{
+				Networking: &core.Networking{},
+			},
+			Status: core.ShootStatus{
+				Networking: &core.NetworkingStatus{
+					Nodes: []string{"10.250.0.0/16"},
+				},
+			},
+		}
+	})
+
+	It("should back-fill the spec nodes CIDR from the status when the spec field is unset", func() {
+		SyncNodesCIDRFromStatus(&shoot)
+		Expect(shoot.Spec.Networking.Nodes).To(Equal(new("10.250.0.0/16")))
+	})
+
+	It("should not overwrite an already set spec nodes CIDR", func() {
+		shoot.Spec.Networking.Nodes = new("192.168.0.0/16")
+		SyncNodesCIDRFromStatus(&shoot)
+		Expect(shoot.Spec.Networking.Nodes).To(Equal(new("192.168.0.0/16")))
+	})
+
+	It("should do nothing when the status has no nodes CIDR", func() {
+		shoot.Status.Networking.Nodes = nil
+		SyncNodesCIDRFromStatus(&shoot)
+		Expect(shoot.Spec.Networking.Nodes).To(BeNil())
+	})
+
+	It("should do nothing when status networking is nil", func() {
+		shoot.Status.Networking = nil
+		SyncNodesCIDRFromStatus(&shoot)
+		Expect(shoot.Spec.Networking.Nodes).To(BeNil())
+	})
+
+	It("should not panic when spec networking is nil (workerless shoot)", func() {
+		shoot.Spec.Networking = nil
+		SyncNodesCIDRFromStatus(&shoot)
+		Expect(shoot.Spec.Networking).To(BeNil())
+	})
 })
 
 func createNewShootObject(seedName string) *core.Shoot {

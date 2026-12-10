@@ -367,7 +367,7 @@ func (c *Constraint) CheckForProblematicWebhooks(ctx context.Context) (gardencor
 
 	for _, webhookConfig := range validatingWebhookConfigs {
 		for _, w := range webhookConfig.Webhooks {
-			if IsProblematicWebhook(w.FailurePolicy, w.ObjectSelector, w.NamespaceSelector, w.Rules, w.TimeoutSeconds) {
+			if IsProblematicWebhook(w.FailurePolicy, w.ObjectSelector, w.NamespaceSelector, w.Rules, w.TimeoutSeconds, w.MatchConditions) {
 				msg := buildProblematicWebhookMessage("ValidatingWebhookConfiguration", webhookConfig.Name, w.Name, w.FailurePolicy, w.TimeoutSeconds)
 				return gardencorev1beta1.ConditionFalse,
 					"ProblematicWebhooks",
@@ -393,7 +393,7 @@ func (c *Constraint) CheckForProblematicWebhooks(ctx context.Context) (gardencor
 
 	for _, webhookConfig := range mutatingWebhookConfigs {
 		for _, w := range webhookConfig.Webhooks {
-			if IsProblematicWebhook(w.FailurePolicy, w.ObjectSelector, w.NamespaceSelector, w.Rules, w.TimeoutSeconds) {
+			if IsProblematicWebhook(w.FailurePolicy, w.ObjectSelector, w.NamespaceSelector, w.Rules, w.TimeoutSeconds, w.MatchConditions) {
 				msg := buildProblematicWebhookMessage("MutatingWebhookConfiguration", webhookConfig.Name, w.Name, w.FailurePolicy, w.TimeoutSeconds)
 				return gardencorev1beta1.ConditionFalse,
 					"ProblematicWebhooks",
@@ -448,6 +448,7 @@ func IsProblematicWebhook(
 	nsSelector *metav1.LabelSelector,
 	rules []admissionregistrationv1.RuleWithOperations,
 	timeoutSeconds *int32,
+	matchConditions []admissionregistrationv1.MatchCondition,
 ) bool {
 	// this is a special case, webhook affecting lease in kube-system namespace can block hibernation
 	// even if FailurePolicy is set to `Ignore` and timeoutSeconds is 10 seconds.
@@ -478,15 +479,42 @@ func IsProblematicWebhook(
 		}
 	}
 
+	present := make(map[string]string, len(matchConditions))
+	for _, mc := range matchConditions {
+		present[mc.Name] = mc.Expression
+	}
+
 	for _, rule := range rules {
 		for _, matcher := range matchers.WebhookConstraintMatchers {
-			if matcher.Match(rule, objSelector, nsSelector) {
+			// A name-scoped matcher (e.g. kube-root-ca.crt) is remediated via a CEL matchCondition
+			// that excludes exactly that object. If the webhook already carries that exclusion, this
+			// matcher no longer contributes to "problematic". Non-name-scoped matchers (e.g. kube-system
+			// configmaps) are never discounted, so a webhook dangerous for other reasons stays flagged.
+			if matcher.Match(rule, objSelector, nsSelector) && !isNameScopedMatcherFullyExcluded(matcher, present) {
 				return true
 			}
 		}
 	}
 
 	return false
+}
+
+// isNameScopedMatcherFullyExcluded reports whether matcher is name-scoped and the webhook already
+// carries, for every one of its object names, the exact CEL matchCondition the remediator would have
+// written. It verifies both the condition name and its expression (via newExcludeObjectNameMatchCondition)
+// so a hand-written condition that merely reuses the gardener-exclude-* name but not the real exclusion
+// expression is not trusted - the check fails toward "still problematic".
+func isNameScopedMatcherFullyExcluded(matcher matchers.WebhookConstraintMatcher, present map[string]string) bool {
+	if len(matcher.ObjectNames) == 0 {
+		return false
+	}
+	for _, name := range matcher.ObjectNames {
+		expected := newExcludeObjectNameMatchCondition(matcher.GVR, name)
+		if present[expected.Name] != expected.Expression {
+			return false
+		}
+	}
+	return true
 }
 
 func wasRemediatedByGardener(annotations map[string]string) bool {

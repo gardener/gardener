@@ -38,6 +38,7 @@ import (
 	"github.com/gardener/gardener/pkg/controllerutils"
 	reconcilerutils "github.com/gardener/gardener/pkg/controllerutils/reconciler"
 	"github.com/gardener/gardener/pkg/extensions"
+	extensioncontroller "github.com/gardener/gardener/pkg/operator/controller/extension/extension"
 	"github.com/gardener/gardener/pkg/resourcemanager/controller/garbagecollector/references"
 	"github.com/gardener/gardener/pkg/utils/flow"
 	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
@@ -306,22 +307,38 @@ func (r *Reconciler) delete(
 			Dependencies: flow.NewTaskIDs(syncPointVirtualGardenControlPlaneDestroyed),
 		})
 		destroyMainETCDBackupBucket = g.Add(flow.Task{
-			Name: "Destroying main ETCD backup bucket",
+			Name: "Destroying main ETCD backup buckets",
 			Fn: func(ctx context.Context) error {
-				backupBucket := etcdMainBackupBucket(garden)
-				if err := extensions.DeleteExtensionObject(ctx, r.RuntimeClientSet.Client(), backupBucket); err != nil {
-					return err
+				backupBucketList := &extensionsv1alpha1.BackupBucketList{}
+				if err := r.RuntimeClientSet.Client().List(ctx, backupBucketList); err != nil {
+					return fmt.Errorf("failed to determine backup buckets associated to this garden: %w", err)
 				}
 
-				return extensions.WaitUntilExtensionObjectDeleted(
-					ctx,
-					r.RuntimeClientSet.Client(),
-					log,
-					backupBucket,
-					extensionsv1alpha1.BackupBucketResource,
-					2*time.Second,
-					time.Minute,
-				)
+				var waitFns []flow.TaskFn
+				for _, backupBucket := range backupBucketList.Items {
+					if backupBucket.Spec.Class == nil || *backupBucket.Spec.Class != extensionsv1alpha1.ExtensionClassGarden ||
+						backupBucket.Spec.SecretRef.Namespace != r.GardenNamespace {
+						continue
+					}
+
+					if err := extensions.DeleteExtensionObject(ctx, r.RuntimeClientSet.Client(), &backupBucket); err != nil {
+						return fmt.Errorf("failed deleting backup bucket %s: %w", client.ObjectKeyFromObject(&backupBucket), err)
+					}
+
+					waitFns = append(waitFns, func(ctx context.Context) error {
+						return extensions.WaitUntilExtensionObjectDeleted(
+							ctx,
+							r.RuntimeClientSet.Client(),
+							log,
+							&backupBucket,
+							extensionsv1alpha1.BackupBucketResource,
+							2*time.Second,
+							time.Minute,
+						)
+					})
+				}
+
+				return flow.Parallel(waitFns...)(ctx)
 			},
 			SkipIf:       helper.GetETCDMainBackup(garden) == nil,
 			Dependencies: flow.NewTaskIDs(syncPointVirtualGardenControlPlaneDestroyed, destroyMainETCDBackupEntry),
@@ -345,11 +362,6 @@ func (r *Reconciler) delete(
 		destroyPVCAutoscaler = g.Add(flow.Task{
 			Name:         "Destroying pvc-autoscaler",
 			Fn:           component.OpDestroyAndWait(c.pvcAutoscaler).Destroy,
-			Dependencies: flow.NewTaskIDs(syncPointVirtualGardenControlPlaneDestroyed),
-		})
-		destroyNginxIngressController = g.Add(flow.Task{
-			Name:         "Destroying nginx-ingress controller",
-			Fn:           component.OpDestroyAndWait(c.nginxIngressController).Destroy,
 			Dependencies: flow.NewTaskIDs(syncPointVirtualGardenControlPlaneDestroyed),
 		})
 		destroyPrometheusOperator = g.Add(flow.Task{
@@ -402,9 +414,14 @@ func (r *Reconciler) delete(
 			Fn:           r.resetExtensionRequiredVirtualCondition,
 			Dependencies: flow.NewTaskIDs(syncPointVirtualGardenControlPlaneDestroyed),
 		})
+		waitUntilOperatorExtensionsUninstalled = g.Add(flow.Task{
+			Name:         "Waiting until all operator extensions are uninstalled",
+			Fn:           flow.TaskFn(r.checkIfAllExtensionsAreUninstalled).RetryUntilTimeout(defaultInterval, 2*time.Minute),
+			Dependencies: flow.NewTaskIDs(resetExtensionRequiredVirtualCondition),
+		})
 		syncPointCleanedUp = flow.NewTaskIDs(
 			waitUntilExtensionResourcesDeleted,
-			resetExtensionRequiredVirtualCondition,
+			waitUntilOperatorExtensionsUninstalled,
 			destroyDNSRecords,
 			destroyMainETCDBackupEntry,
 			destroyMainETCDBackupBucket,
@@ -412,7 +429,6 @@ func (r *Reconciler) delete(
 			destroyIstio,
 			destroyVerticalPodAutoscaler,
 			destroyPVCAutoscaler,
-			destroyNginxIngressController,
 			destroyFluentOperatorCustomResources,
 			destroyFluentBit,
 			destroyFluentOperator,
@@ -598,7 +614,7 @@ func (r *Reconciler) destroyGardenPrometheus(ctx context.Context, prometheus pro
 		return err
 	}
 
-	if err := kubernetesutils.DeleteObject(ctx, r.RuntimeClientSet.Client(), gardenerutils.NewGardenTransitionalAccessSecret(gardenprometheus.AccessSecretName, r.GardenNamespace).Secret); err != nil {
+	if err := kubernetesutils.DeleteObject(ctx, r.RuntimeClientSet.Client(), gardenerutils.NewGardenAccessSecret(gardenprometheus.AccessSecretName, r.GardenNamespace).Secret); err != nil {
 		return err
 	}
 
@@ -681,6 +697,29 @@ func (r *Reconciler) resetExtensionRequiredVirtualCondition(ctx context.Context)
 		if err := r.RuntimeClientSet.Client().Status().Patch(ctx, &extension, patch); err != nil {
 			return err
 		}
+	}
+
+	return nil
+}
+
+func (r *Reconciler) checkIfAllExtensionsAreUninstalled(ctx context.Context) error {
+	extensionList := &operatorv1alpha1.ExtensionList{}
+	if err := r.RuntimeClientSet.Client().List(ctx, extensionList); err != nil {
+		return err
+	}
+
+	var remainingExtensions []string
+	for _, extension := range extensionList.Items {
+		condition := v1beta1helper.GetCondition(extension.Status.Conditions, operatorv1alpha1.ExtensionInstalled)
+		if condition != nil && condition.Status == gardencorev1beta1.ConditionFalse && condition.Reason != extensioncontroller.ReasonReconcileFailed {
+			continue
+		}
+
+		remainingExtensions = append(remainingExtensions, extension.Name)
+	}
+
+	if len(remainingExtensions) > 0 {
+		return fmt.Errorf("extensions %v not yet uninstalled", remainingExtensions)
 	}
 
 	return nil

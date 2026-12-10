@@ -148,7 +148,7 @@ net.core.netdev_max_backlog = 16384
 fs.file-max = 20000000
 # Max number of inotify instances and watches for a user
 # Since dockerd runs as a single user, the default instances value of 128 per user is too low
-# e.g. uses of inotify: nginx ingress controller, kubectl logs -f
+# e.g. uses of inotify: kubectl logs -f
 fs.inotify.max_user_instances = 8192
 fs.inotify.max_user_watches = 524288
 # HANA requirement

@@ -14,8 +14,6 @@ spec:
       domains:
       - name: ingress.runtime-garden.local.gardener.cloud
         provider: primary
-      controller:
-        kind: nginx
     networking:
       nodes:
       - 172.18.0.0/24
@@ -63,6 +61,7 @@ spec:
           InPlaceNodeUpdates: true
           VersionClassificationLifecycle: true
           AllowlistSeedReferences: true
+          MutableShootDomains: true
       gardenerDashboard:
         domain:
           name: dashboard.local.gardener.cloud

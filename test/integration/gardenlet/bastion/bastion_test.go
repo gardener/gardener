@@ -40,6 +40,13 @@ var _ = Describe("Bastion controller tests", func() {
 				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(extensionBastion), extensionBastion)).To(Succeed())
 				g.Expect(extensionBastion.Spec.Type).To(Equal(*operationsBastion.Spec.ProviderType))
 				g.Expect(extensionBastion.Spec.UserData).To(Equal(createUserData(operationsBastion)))
+				g.Expect(extensionBastion.Spec.Machine).To(Equal(&extensionsv1alpha1.BastionMachine{
+					Type: "large",
+					Image: extensionsv1alpha1.BastionMachineImage{
+						Name:    "some-image",
+						Version: "1.0.0",
+					},
+				}))
 				g.Expect(extensionBastion.Annotations).To(HaveKeyWithValue(v1beta1constants.GardenerOperation, v1beta1constants.GardenerOperationReconcile))
 			}).Should(Succeed())
 
@@ -80,9 +87,6 @@ var _ = Describe("Bastion controller tests", func() {
 				},
 				Ingress: &gardencorev1beta1.Ingress{
 					Domain: "seed.example.com",
-					Controller: gardencorev1beta1.IngressController{
-						Kind: "nginx",
-					},
 				},
 				DNS: gardencorev1beta1.SeedDNS{
 					Provider: &gardencorev1beta1.SeedDNSProvider{
@@ -161,6 +165,13 @@ var _ = Describe("Bastion controller tests", func() {
 				Ingress: []operationsv1alpha1.BastionIngressPolicy{{
 					IPBlock: networkingv1.IPBlock{CIDR: "1.2.3.4/32"},
 				}},
+				Machine: &operationsv1alpha1.BastionMachine{
+					Type: "large",
+					Image: operationsv1alpha1.BastionMachineImage{
+						Name:    "some-image",
+						Version: "1.0.0",
+					},
+				},
 			},
 		}
 	})
@@ -291,6 +302,13 @@ var _ = Describe("Bastion controller tests", func() {
 				))
 				g.Expect(extensionBastion.Spec.Type).To(Equal(*operationsBastion.Spec.ProviderType))
 				g.Expect(extensionBastion.Spec.UserData).To(Equal(createUserData(operationsBastion)))
+				g.Expect(extensionBastion.Spec.Machine).To(Equal(&extensionsv1alpha1.BastionMachine{
+					Type: "large",
+					Image: extensionsv1alpha1.BastionMachineImage{
+						Name:    "some-image",
+						Version: "1.0.0",
+					},
+				}))
 			}).Should(Succeed())
 		})
 

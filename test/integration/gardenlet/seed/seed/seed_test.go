@@ -230,9 +230,6 @@ var _ = Describe("Seed controller tests", func() {
 				},
 				Ingress: &gardencorev1beta1.Ingress{
 					Domain: "someingress.example.com",
-					Controller: gardencorev1beta1.IngressController{
-						Kind: "nginx",
-					},
 				},
 				DNS: gardencorev1beta1.SeedDNS{
 					Provider: &gardencorev1beta1.SeedDNSProvider{
@@ -547,6 +544,7 @@ var _ = Describe("Seed controller tests", func() {
 						"workloadentries.networking.istio.io",
 						"workloadgroups.networking.istio.io",
 						"telemetries.telemetry.istio.io",
+						"trafficextensions.extensions.istio.io",
 						"wasmplugins.extensions.istio.io",
 						// vertical-pod-autoscaler
 						"verticalpodautoscalers.autoscaling.k8s.io",
@@ -742,7 +740,6 @@ var _ = Describe("Seed controller tests", func() {
 
 				By("Verify that the seed system components have been deployed")
 				expectedManagedResources := []string{
-					"cluster-autoscaler",
 					"dependency-watchdog-weeder",
 					"dependency-watchdog-prober",
 					"istio-basic-auth-server",
@@ -885,9 +882,6 @@ var _ = Describe("Seed controller tests", func() {
 								},
 								Ingress: operatorv1alpha1.Ingress{
 									Domains: []operatorv1alpha1.DNSDomain{{Name: "ingress.dev.seed.example.com"}},
-									Controller: gardencorev1beta1.IngressController{
-										Kind: "nginx",
-									},
 								},
 							},
 							VirtualCluster: operatorv1alpha1.VirtualCluster{
@@ -1113,7 +1107,6 @@ var _ = Describe("Seed controller tests", func() {
 
 					By("Verify that seed system components have been deployed (without components managed by shoot gardenlet)")
 					expectedManagedResources := []string{
-						"cluster-autoscaler",
 						"dependency-watchdog-weeder",
 						"dependency-watchdog-prober",
 						"istio-basic-auth-server",

@@ -21,6 +21,8 @@ func RegisterDefaults(scheme *runtime.Scheme) error {
 	scheme.AddTypeDefaultingFunc(&CloudProfileList{}, func(obj interface{}) { SetObjectDefaults_CloudProfileList(obj.(*CloudProfileList)) })
 	scheme.AddTypeDefaultingFunc(&ControllerRegistration{}, func(obj interface{}) { SetObjectDefaults_ControllerRegistration(obj.(*ControllerRegistration)) })
 	scheme.AddTypeDefaultingFunc(&ControllerRegistrationList{}, func(obj interface{}) { SetObjectDefaults_ControllerRegistrationList(obj.(*ControllerRegistrationList)) })
+	scheme.AddTypeDefaultingFunc(&ExtensionProfile{}, func(obj interface{}) { SetObjectDefaults_ExtensionProfile(obj.(*ExtensionProfile)) })
+	scheme.AddTypeDefaultingFunc(&ExtensionProfileList{}, func(obj interface{}) { SetObjectDefaults_ExtensionProfileList(obj.(*ExtensionProfileList)) })
 	scheme.AddTypeDefaultingFunc(&NamespacedCloudProfile{}, func(obj interface{}) { SetObjectDefaults_NamespacedCloudProfile(obj.(*NamespacedCloudProfile)) })
 	scheme.AddTypeDefaultingFunc(&NamespacedCloudProfileList{}, func(obj interface{}) { SetObjectDefaults_NamespacedCloudProfileList(obj.(*NamespacedCloudProfileList)) })
 	scheme.AddTypeDefaultingFunc(&Project{}, func(obj interface{}) { SetObjectDefaults_Project(obj.(*Project)) })
@@ -81,6 +83,17 @@ func SetObjectDefaults_ControllerRegistrationList(in *ControllerRegistrationList
 	}
 }
 
+func SetObjectDefaults_ExtensionProfile(in *ExtensionProfile) {
+	SetDefaults_ExtensionProfile(in)
+}
+
+func SetObjectDefaults_ExtensionProfileList(in *ExtensionProfileList) {
+	for i := range in.Items {
+		a := &in.Items[i]
+		SetObjectDefaults_ExtensionProfile(a)
+	}
+}
+
 func SetObjectDefaults_NamespacedCloudProfile(in *NamespacedCloudProfile) {
 	SetObjectDefaults_NamespacedCloudProfileSpec(&in.Spec)
 	SetObjectDefaults_NamespacedCloudProfileStatus(&in.Status)
@@ -132,11 +145,6 @@ func SetObjectDefaults_SeedList(in *SeedList) {
 
 func SetObjectDefaults_Shoot(in *Shoot) {
 	SetDefaults_Shoot(in)
-	if in.Spec.Addons != nil {
-		if in.Spec.Addons.NginxIngress != nil {
-			SetDefaults_NginxIngress(in.Spec.Addons.NginxIngress)
-		}
-	}
 	if in.Spec.Kubernetes.ClusterAutoscaler != nil {
 		SetDefaults_ClusterAutoscaler(in.Spec.Kubernetes.ClusterAutoscaler)
 	}

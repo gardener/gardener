@@ -40,9 +40,21 @@ This ensures the `Shoot` read from the config directory is mutated and validated
 This admission controller reacts on `CREATE` and `UPDATE` operations for `BackupBuckets`s.
 When the backup bucket is using `WorkloadIdentity` as backup credentials, the plugin ensures the backup bucket and the workload identity have the same provider type, i.e. `backupBucket.spec.provider.type` and `workloadIdentity.spec.targetSystem.type` have the same value.
 
-## `Bastion`
+## `BastionMutator`
 
 **Type**: Mutating. **Enabled by default**: Yes.
+
+This admission controller reacts on `CREATE` and `UPDATE` operations for `Bastion`s.
+
+It mutates the `Bastion` in the following way:
+- it sets`.spec.seedName` to the `Shoot` `.spec.seedName`.
+- it sets `.spec.providerType` to the `Shoot` `.spec.provider.type`.
+- it sets the `gardener.cloud/created-by=<username>` annotation for `CREATE` operations.
+- it adds an owner reference to the `Shoot` to ensure the `Bastion` is deleted when the `Shoot` is deleted.
+
+## `BastionValidator`
+
+**Type**: Validating. **Enabled by default**: Yes.
 
 This admission controller reacts on `CREATE` and `UPDATE` operations for `Bastion`s.
 
@@ -51,11 +63,7 @@ It validates that the `Shoot` referenced in the `Bastion`:
 - is assigned to a `Seed`.
 - does not disable SSH access for the worker Nodes.
 
-It mutates the `Bastion` in the following way:
-- it sets`.spec.seedName` to the `Shoot` `.spec.seedName`.
-- it sets `.spec.providerType` to the `Shoot` `.spec.provider.type`.
-- it sets the `gardener.cloud/created-by=<username>` annotation for `CREATE` operations.
-- it adds an owner reference to the `Shoot` to ensure the `Bastion` is deleted when the `Shoot` is deleted.
+If set, it validates the `Bastion` `.spec.machine` override against the `Shoot`'s `CloudProfile`.
 
 ## `ControllerRegistrationResources`
 
@@ -235,7 +243,7 @@ It mutates `Shoot` resources which have an `ExposureClass` referenced by merging
 **Type**: Validating. **Enabled by default**: Yes.
 
 This admission controller reacts on `UPDATE` and `DELETE` operations for `Shoot`s.
-It validates certain configuration values in the specification that are specific to `ManagedSeed`s (e.g. the nginx-addon of the Shoot has to be disabled, the Shoot VPA has to be enabled).
+It validates certain configuration values in the specification that are specific to `ManagedSeed`s (e.g. the Shoot VPA has to be enabled).
 It rejects the deletion if the `Shoot` is referred to by a `ManagedSeed`.
 
 ## `ShootMutator`
@@ -246,10 +254,11 @@ This admission controller reacts on `CREATE` and `UPDATE` operations for `Shoot`
 
 It mutates the `Shoot` in the following way:
 - It sets the `gardener.cloud/created-by=<username>` annotation for newly created `Shoot` resources.
-- It maintains annotations used for Shoot lifecycle operations such as `shoot.gardener.cloud/tasks` and `maintenance.shoot.gardener.cloud/needs-retry-operation`.
 - It defaults Shoot `.spec.networking.pods` and `.spec.networking.services` fields in case they are not provided and the Seed specifies the `.spec.networks.shootDefaults` field.
 - It defaults the Shoot Kubernetes version (`.spec.kubernetes.version` and `.spec.provider.workers[].kubernetes.version`).
 - It defaults the Shoot machine image version (`.spec.provider.workers[].machine.image.{name,version}`).
+- It defaults the Shoot SSH access to the worker nodes (`.spec.provider.workersSettings.sshAccess.enabled`) based on the Shoot Kubernetes version. For more information, see [Shoot Worker Nodes Settings](../usage/shoot/shoot_workers_settings.md#ssh-access).
+- It maintains annotations used for Shoot lifecycle operations such as `shoot.gardener.cloud/tasks` and `maintenance.shoot.gardener.cloud/needs-retry-operation`.
 
 ## `ShootNodeLocalDNSEnabledByDefault`
 

@@ -45,11 +45,6 @@ func (b *Botanist) InitializeSecretsManagement(ctx context.Context) error {
 		if err := b.restoreSecretsFromShootState(ctx); err != nil {
 			return err
 		}
-	} else if b.Seed != nil && v1beta1helper.GetLiveMigrationRole(b.Shoot.GetInfo(), b.Seed.GetInfo().Name) ==
-		v1beta1helper.LiveMigrationRoleDestination {
-		if err := b.restoreSecretsFromShootStateForLiveMigration(ctx); err != nil {
-			return err
-		}
 	}
 
 	taskFns := []flow.TaskFn{
@@ -108,18 +103,6 @@ func (b *Botanist) lastSecretRotationStartTimes() map[string]time.Time {
 
 func (b *Botanist) restoreSecretsFromShootState(ctx context.Context) error {
 	return b.restoreSecretsFromGardenerResourceData(ctx, b.Shoot.GetShootState().Spec.Gardener)
-}
-
-func (b *Botanist) restoreSecretsFromShootStateForLiveMigration(ctx context.Context) error {
-	// Fetch the ShootState fresh from the API rather than using b.Shoot.GetShootState(): the botanist is
-	// created once at the start of the live migration flow, before the source gardenlet creates the ShootState.
-	// The in-memory copy is therefore nil at this point.
-	shootState := &gardencorev1beta1.ShootState{}
-	if err := b.GardenClient.Get(ctx, client.ObjectKeyFromObject(b.Shoot.GetInfo()), shootState); err != nil {
-		return fmt.Errorf("failed to fetch ShootState for live migration secret restoration: %w", err)
-	}
-
-	return b.restoreSecretsFromGardenerResourceData(ctx, shootState.Spec.Gardener)
 }
 
 func (b *Botanist) restoreSecretsFromGardenerResourceData(ctx context.Context, gardenerResourceData []gardencorev1beta1.GardenerResourceData) error {
@@ -340,11 +323,15 @@ func (b *Botanist) generateGenericTokenKubeconfig(ctx context.Context) error {
 }
 
 func (b *Botanist) generateSSHKeypair(ctx context.Context) error {
+	options := []secretsmanager.GenerateOption{secretsmanager.Persist(), secretsmanager.Rotate(secretsmanager.KeepOld)}
+	if phase := v1beta1helper.GetShootSSHKeypairRotationPhase(b.Shoot.GetInfo().Status.Credentials); phase == gardencorev1beta1.RotationCompleting || phase == gardencorev1beta1.RotationCompleted {
+		options = append(options, secretsmanager.IgnoreOldSecrets())
+	}
 	sshKeypairSecret, err := b.SecretsManager.Generate(ctx, &secretsutils.RSASecretConfig{
 		Name:       v1beta1constants.SecretNameSSHKeyPair,
 		Bits:       4096,
 		UsedForSSH: true,
-	}, secretsmanager.Persist(), secretsmanager.Rotate(secretsmanager.KeepOld))
+	}, options...)
 	if err != nil {
 		return err
 	}
@@ -359,19 +346,18 @@ func (b *Botanist) generateSSHKeypair(ctx context.Context) error {
 		return err
 	}
 
-	if sshKeypairSecretOld, found := b.SecretsManager.Get(v1beta1constants.SecretNameSSHKeyPair, secretsmanager.Old); found {
-		if err := b.syncShootCredentialToGarden(
-			ctx,
-			gardenerutils.ShootProjectSecretSuffixOldSSHKeypair,
-			map[string]string{v1beta1constants.GardenRole: v1beta1constants.GardenRoleSSHKeyPair},
-			nil,
-			sshKeypairSecretOld.Data,
-		); err != nil {
-			return err
-		}
+	sshKeypairSecretOld, found := b.SecretsManager.Get(v1beta1constants.SecretNameSSHKeyPair, secretsmanager.Old)
+	if !found {
+		return b.deleteShootCredentialFromGarden(ctx, gardenerutils.ShootProjectSecretSuffixOldSSHKeypair)
 	}
 
-	return nil
+	return b.syncShootCredentialToGarden(
+		ctx,
+		gardenerutils.ShootProjectSecretSuffixOldSSHKeypair,
+		map[string]string{v1beta1constants.GardenRole: v1beta1constants.GardenRoleSSHKeyPair},
+		nil,
+		sshKeypairSecretOld.Data,
+	)
 }
 
 func (b *Botanist) generateObservabilityIngressPassword(ctx context.Context) error {

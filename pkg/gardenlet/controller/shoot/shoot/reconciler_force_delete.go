@@ -90,14 +90,14 @@ func (r *Reconciler) runForceDeleteShootFlow(ctx context.Context, log logr.Logge
 			Fn:           cleaner.WaitUntilExtensionObjectsDeleted,
 			Dependencies: flow.NewTaskIDs(deleteExtensionObjects),
 		})
-		destroyIngressDomainDNSRecord = g.Add(flow.Task{
-			Name:   "Destroying nginx ingress DNS record",
-			Fn:     botanist.DestroyIngressDNSRecord,
-			SkipIf: !nonTerminatingNamespace,
-		})
 		destroyExternalDomainDNSRecord = g.Add(flow.Task{
 			Name:   "Destroying external domain DNS record",
 			Fn:     botanist.DestroyExternalDNSRecord,
+			SkipIf: !nonTerminatingNamespace,
+		})
+		destroyPriorExternalDomainDNSRecord = g.Add(flow.Task{
+			Name:   "Destroying prior external domain DNS record",
+			Fn:     botanist.DestroyPriorExternalDNSRecord,
 			SkipIf: !nonTerminatingNamespace,
 		})
 		destroyInternalDomainDNSRecord = g.Add(flow.Task{
@@ -150,7 +150,7 @@ func (r *Reconciler) runForceDeleteShootFlow(ctx context.Context, log logr.Logge
 		deleteCluster = g.Add(flow.Task{
 			Name:         "Deleting Cluster resource",
 			Fn:           flow.TaskFn(cleaner.DeleteCluster).RetryUntilTimeout(defaultInterval, defaultTimeout),
-			Dependencies: flow.NewTaskIDs(waitUntilExtensionObjectsDeleted, destroyIngressDomainDNSRecord, destroyExternalDomainDNSRecord, destroyInternalDomainDNSRecord, waitUntilManagedResourcesDeleted),
+			Dependencies: flow.NewTaskIDs(waitUntilExtensionObjectsDeleted, destroyExternalDomainDNSRecord, destroyPriorExternalDomainDNSRecord, destroyInternalDomainDNSRecord, waitUntilManagedResourcesDeleted),
 		})
 
 		syncPoint = flow.NewTaskIDs(

@@ -8,6 +8,7 @@ import (
 	"context"
 
 	machinev1alpha1 "github.com/gardener/machine-controller-manager/pkg/apis/machine/v1alpha1"
+	mcmoptions "github.com/gardener/machine-controller-manager/pkg/util/provider/app/options"
 	"github.com/go-logr/logr"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -27,6 +28,7 @@ import (
 	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
 	"github.com/gardener/gardener/pkg/client/kubernetes"
 	"github.com/gardener/gardener/pkg/utils"
+	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
 	"github.com/gardener/gardener/pkg/utils/gardener/shootstate"
 	retryutils "github.com/gardener/gardener/pkg/utils/retry"
 	retryfake "github.com/gardener/gardener/pkg/utils/retry/fake"
@@ -34,6 +36,12 @@ import (
 )
 
 var _ = Describe("ActuatorReconcile", func() {
+	Describe("defaultMachineControllerManagerNodeConditions", func() {
+		It("should match machine-controller-manager's default node conditions", func() {
+			Expect(defaultMachineControllerManagerNodeConditions).To(Equal(mcmoptions.NewMCServer().NodeConditions))
+		})
+	})
+
 	Describe("#validateMachineDeploymentPoolNames", func() {
 		It("should reject unknown worker pools", func() {
 			worker := &extensionsv1alpha1.Worker{
@@ -306,6 +314,52 @@ var _ = Describe("ActuatorReconcile", func() {
 			)
 		})
 
+		When("shoot has a control plane worker pool", func() {
+			BeforeEach(func() {
+				cluster.Shoot.Spec.Provider.Workers = []gardencorev1beta1.Worker{{
+					Name:         "pool1",
+					ControlPlane: &gardencorev1beta1.WorkerControlPlane{},
+				}}
+			})
+
+			It("should append the critical control plane pods node condition to the control plane pool's MachineDeployment", func() {
+				wantedMachineDeployments = append(wantedMachineDeployments,
+					buildWantedMachineDeployment("2", machinev1alpha1.RollingUpdateMachineDeploymentStrategyType, nil),
+				)
+
+				expectedControlPlaneMachineDeployment := buildExpectedMachineDeployment("namespace", 2, "1", wantedMachineDeployments[0])
+				metav1.SetMetaDataAnnotation(&expectedControlPlaneMachineDeployment.Spec.Template.ObjectMeta, "node.machine.sapcloud.io.suspend-instance-deletion/remove-etcd-member", "gardenlet")
+				expectedControlPlaneMachineDeployment.Spec.Template.Spec.MachineConfiguration = &machinev1alpha1.MachineConfiguration{
+					NodeConditions: new("KernelDeadlock,ReadonlyFilesystem,DiskPressure,NetworkUnavailable,CriticalControlPlanePodsUnhealthy"),
+				}
+
+				testMachineDeployments(wantedMachineDeployments, []*machinev1alpha1.MachineDeployment{
+					expectedControlPlaneMachineDeployment,
+					buildExpectedMachineDeployment("namespace", 2, "1", wantedMachineDeployments[1]),
+				})
+			})
+
+			It("should append the critical control plane pods node condition to the control plane pool's pre-existing node conditions", func() {
+				wantedMachineDeployments[0].MachineConfiguration = &machinev1alpha1.MachineConfiguration{
+					NodeConditions: new("CustomCondition"),
+				}
+				wantedMachineDeployments = append(wantedMachineDeployments,
+					buildWantedMachineDeployment("2", machinev1alpha1.RollingUpdateMachineDeploymentStrategyType, nil),
+				)
+
+				expectedControlPlaneMachineDeployment := buildExpectedMachineDeployment("namespace", 2, "1", wantedMachineDeployments[0])
+				metav1.SetMetaDataAnnotation(&expectedControlPlaneMachineDeployment.Spec.Template.ObjectMeta, "node.machine.sapcloud.io.suspend-instance-deletion/remove-etcd-member", "gardenlet")
+				expectedControlPlaneMachineDeployment.Spec.Template.Spec.MachineConfiguration = &machinev1alpha1.MachineConfiguration{
+					NodeConditions: new("CustomCondition,CriticalControlPlanePodsUnhealthy"),
+				}
+
+				testMachineDeployments(wantedMachineDeployments, []*machinev1alpha1.MachineDeployment{
+					expectedControlPlaneMachineDeployment,
+					buildExpectedMachineDeployment("namespace", 2, "1", wantedMachineDeployments[1]),
+				})
+			})
+		})
+
 		When("there are existing MachineDeployments", func() {
 			BeforeEach(func() {
 				testDeployment = &machinev1alpha1.MachineDeployment{
@@ -426,6 +480,38 @@ var _ = Describe("ActuatorReconcile", func() {
 					Expect(seedClient.List(ctx, &existingMachineDeployments)).To(Succeed())
 				}, 10),
 			)
+
+			When("shoot has a control plane worker pool", func() {
+				It("should set the suspend-instance-deletion annotation on the control plane pool's machine deployment template", func() {
+					cluster.Shoot.Spec.Provider.Workers = []gardencorev1beta1.Worker{
+						{
+							Name:         "pool1",
+							ControlPlane: &gardencorev1beta1.WorkerControlPlane{},
+						},
+					}
+
+					err := deployMachineDeployments(ctx, log, seedClient, cluster, worker, &existingMachineDeployments, wantedMachineDeployments, caUsed)
+					Expect(err).NotTo(HaveOccurred())
+
+					Expect(seedClient.Get(ctx, testDeploymentObjectKey, &returnedDeployment)).To(Succeed())
+					Expect(returnedDeployment.Spec.Template.Annotations).To(HaveKeyWithValue(gardenerutils.AnnotationKeySuspendInstanceDeletion, gardenerutils.AnnotationValueSuspendInstanceDeletion))
+				})
+
+				It("should not set the suspend-instance-deletion annotation on non-control-plane pool machine deployments", func() {
+					cluster.Shoot.Spec.Provider.Workers = []gardencorev1beta1.Worker{
+						{
+							Name:         "other-pool",
+							ControlPlane: &gardencorev1beta1.WorkerControlPlane{},
+						},
+					}
+
+					err := deployMachineDeployments(ctx, log, seedClient, cluster, worker, &existingMachineDeployments, wantedMachineDeployments, caUsed)
+					Expect(err).NotTo(HaveOccurred())
+
+					Expect(seedClient.Get(ctx, testDeploymentObjectKey, &returnedDeployment)).To(Succeed())
+					Expect(returnedDeployment.Spec.Template.Annotations).NotTo(HaveKey(gardenerutils.AnnotationKeySuspendInstanceDeletion))
+				})
+			})
 
 			It("should mark all machines for forceful deletion when shoot is hibernated", func() {
 				machine1 := &machinev1alpha1.Machine{

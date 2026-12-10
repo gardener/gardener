@@ -92,9 +92,6 @@ var _ = Describe("GardenletConfiguration", func() {
 						},
 						Ingress: &gardencorev1beta1.Ingress{
 							Domain: "ingress.test.example.com",
-							Controller: gardencorev1beta1.IngressController{
-								Kind: "nginx",
-							},
 						},
 						Networks: gardencorev1beta1.SeedNetworks{
 							Pods:     "100.96.0.0/11",
@@ -310,6 +307,7 @@ var _ = Describe("GardenletConfiguration", func() {
 				cfg.Controllers.Shoot.ProgressReportPeriod = &metav1.Duration{Duration: -1}
 				cfg.Controllers.Shoot.SyncPeriod = &metav1.Duration{Duration: -1}
 				cfg.Controllers.Shoot.RetryDuration = &metav1.Duration{Duration: -1}
+				cfg.Controllers.Shoot.FailedShootSyncPeriod = &metav1.Duration{Duration: -1}
 
 				errorList := ValidateGardenletConfiguration(cfg, nil)
 
@@ -329,6 +327,10 @@ var _ = Describe("GardenletConfiguration", func() {
 					PointTo(MatchFields(IgnoreExtras, Fields{
 						"Type":  Equal(field.ErrorTypeInvalid),
 						"Field": Equal("controllers.shoot.retryDuration"),
+					})),
+					PointTo(MatchFields(IgnoreExtras, Fields{
+						"Type":  Equal(field.ErrorTypeInvalid),
+						"Field": Equal("controllers.shoot.failedShootSyncPeriod"),
 					})),
 				))
 			})

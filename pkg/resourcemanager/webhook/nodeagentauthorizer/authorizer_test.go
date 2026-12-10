@@ -29,11 +29,13 @@ import (
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 	logzap "sigs.k8s.io/controller-runtime/pkg/log/zap"
 
+	nodeagentconfigv1alpha1 "github.com/gardener/gardener/pkg/apis/config/nodeagent/v1alpha1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
 	"github.com/gardener/gardener/pkg/client/kubernetes"
 	"github.com/gardener/gardener/pkg/logger"
 	. "github.com/gardener/gardener/pkg/resourcemanager/webhook/nodeagentauthorizer"
+	"github.com/gardener/gardener/pkg/utils"
 )
 
 var _ = Describe("Authorizer", func() {
@@ -311,10 +313,10 @@ var _ = Describe("Authorizer", func() {
 		})
 
 		Context("#Leases", func() {
-			It("should allow to create a lease for a machine with a node label", func() {
+			It("should allow creating an arbitrary lease because the name is not part of the SubjectAccessReview", func() {
 				attrs := &auth.AttributesRecord{
 					User:            nodeAgentUser,
-					Name:            "",
+					Name:            "kube-controller-manager",
 					Namespace:       "kube-system",
 					APIGroup:        "coordination.k8s.io",
 					Resource:        "leases",
@@ -331,7 +333,7 @@ var _ = Describe("Authorizer", func() {
 			It("should deny creating a lease in a namespace other than kube-system", func() {
 				attrs := &auth.AttributesRecord{
 					User:            nodeAgentUser,
-					Name:            "",
+					Name:            fmt.Sprintf("gardener-node-agent-%s", nodeName),
 					Namespace:       "default",
 					APIGroup:        "coordination.k8s.io",
 					Resource:        "leases",
@@ -342,7 +344,7 @@ var _ = Describe("Authorizer", func() {
 
 				Expect(err).NotTo(HaveOccurred())
 				Expect(decision).To(Equal(auth.DecisionDeny))
-				Expect(reason).To(Equal(fmt.Sprintf("this gardener-node-agent can only access leases [gardener-node-agent-%s] in \"kube-system\" namespace", nodeName)))
+				Expect(reason).To(Equal(fmt.Sprintf("gardener-node-agent can only access leases in the %q namespace", "kube-system")))
 			})
 
 			DescribeTable("should deny accessing a lease for a machine without a node label", func(verb string) {
@@ -368,7 +370,7 @@ var _ = Describe("Authorizer", func() {
 				Entry("watch", "watch"),
 			)
 
-			DescribeTable("should allow accessing the lease which belongs to the gardener-node-agent instance", func(verb string) {
+			DescribeTable("should allow accessing the heartbeat lease which belongs to the gardener-node-agent instance", func(verb string) {
 				attrs := &auth.AttributesRecord{
 					User:            nodeAgentUser,
 					Name:            fmt.Sprintf("gardener-node-agent-%s", nodeName),
@@ -384,6 +386,7 @@ var _ = Describe("Authorizer", func() {
 				Expect(decision).To(Equal(auth.DecisionAllow))
 				Expect(reason).To(BeEmpty())
 			},
+				Entry("create", "create"),
 				Entry("get", "get"),
 				Entry("update", "update"),
 				Entry("patch", "patch"),
@@ -391,10 +394,10 @@ var _ = Describe("Authorizer", func() {
 				Entry("watch", "watch"),
 			)
 
-			DescribeTable("should deny accessing a lease which belongs to a different gardener-node-agent instance", func(verb string) {
+			DescribeTable("should allow reading the serial-reconciliation lease before the Node is labeled", func(verb string) {
 				attrs := &auth.AttributesRecord{
 					User:            nodeAgentUser,
-					Name:            "gardener-node-agent-other-bar-node",
+					Name:            "gardener-node-agent-pool-1",
 					Namespace:       "kube-system",
 					APIGroup:        "coordination.k8s.io",
 					Resource:        "leases",
@@ -404,25 +407,37 @@ var _ = Describe("Authorizer", func() {
 				decision, reason, err := authorizer.Authorize(ctx, attrs)
 
 				Expect(err).NotTo(HaveOccurred())
-				Expect(decision).To(Equal(auth.DecisionDeny))
-				Expect(reason).To(Equal(fmt.Sprintf("this gardener-node-agent can only access leases [gardener-node-agent-%s] in \"kube-system\" namespace", nodeName)))
+				Expect(decision).To(Equal(auth.DecisionAllow))
+				Expect(reason).To(BeEmpty())
 			},
 				Entry("get", "get"),
-				Entry("update", "update"),
 				Entry("list", "list"),
 				Entry("watch", "watch"),
 			)
 
-			When("node is labeled with gardener-node-agent secret name", func() {
+			When("serial operating system config reconciliation is enabled", func() {
 				BeforeEach(func() {
-					metav1.SetMetaDataLabel(&node.ObjectMeta, "worker.gardener.cloud/gardener-node-agent-secret-name", "foo-bar-node-agent-secret-bar-foo")
+					metav1.SetMetaDataLabel(&node.ObjectMeta, "worker.gardener.cloud/gardener-node-agent-secret-name", "gardener-node-agent-pool-1")
 					Expect(targetClient.Update(ctx, node)).To(Succeed())
+
+					oscSecret := &corev1.Secret{
+						ObjectMeta: metav1.ObjectMeta{
+							Name:        "gardener-node-agent-pool-1",
+							Namespace:   "kube-system",
+							Annotations: map[string]string{"reconciliation.osc.node-agent.gardener.cloud/serial": "true"},
+						},
+					}
+					Expect(targetClient.Create(ctx, oscSecret)).To(Succeed())
+
+					DeferCleanup(func() {
+						Expect(client.IgnoreNotFound(targetClient.Delete(ctx, oscSecret))).To(Succeed())
+					})
 				})
 
-				DescribeTable("should allow accessing the lease for rollout coordination", func(verb string) {
+				DescribeTable("should allow accessing the serial-reconciliation lease", func(verb string) {
 					attrs := &auth.AttributesRecord{
 						User:            nodeAgentUser,
-						Name:            "foo-bar-node-agent-secret-bar-foo",
+						Name:            "gardener-node-agent-pool-1",
 						Namespace:       "kube-system",
 						APIGroup:        "coordination.k8s.io",
 						Resource:        "leases",
@@ -441,11 +456,51 @@ var _ = Describe("Authorizer", func() {
 					Entry("list", "list"),
 					Entry("watch", "watch"),
 				)
+			})
 
-				DescribeTable("should deny accessing a different lease", func(verb string) {
+			When("serial operating system config reconciliation is disabled", func() {
+				BeforeEach(func() {
+					metav1.SetMetaDataLabel(&node.ObjectMeta, "worker.gardener.cloud/gardener-node-agent-secret-name", "gardener-node-agent-pool-1")
+					Expect(targetClient.Update(ctx, node)).To(Succeed())
+
+					oscSecret := &corev1.Secret{
+						ObjectMeta: metav1.ObjectMeta{
+							Name:      "gardener-node-agent-pool-1",
+							Namespace: "kube-system",
+						},
+					}
+					Expect(targetClient.Create(ctx, oscSecret)).To(Succeed())
+
+					DeferCleanup(func() {
+						Expect(client.IgnoreNotFound(targetClient.Delete(ctx, oscSecret))).To(Succeed())
+					})
+				})
+
+				DescribeTable("should allow reading the serial-reconciliation lease", func(verb string) {
 					attrs := &auth.AttributesRecord{
 						User:            nodeAgentUser,
-						Name:            "another-lease",
+						Name:            "gardener-node-agent-pool-1",
+						Namespace:       "kube-system",
+						APIGroup:        "coordination.k8s.io",
+						Resource:        "leases",
+						ResourceRequest: true,
+						Verb:            verb,
+					}
+					decision, reason, err := authorizer.Authorize(ctx, attrs)
+
+					Expect(err).NotTo(HaveOccurred())
+					Expect(decision).To(Equal(auth.DecisionAllow))
+					Expect(reason).To(BeEmpty())
+				},
+					Entry("get", "get"),
+					Entry("list", "list"),
+					Entry("watch", "watch"),
+				)
+
+				DescribeTable("should deny holding the serial-reconciliation lease", func(verb string) {
+					attrs := &auth.AttributesRecord{
+						User:            nodeAgentUser,
+						Name:            "gardener-node-agent-pool-1",
 						Namespace:       "kube-system",
 						APIGroup:        "coordination.k8s.io",
 						Resource:        "leases",
@@ -456,14 +511,53 @@ var _ = Describe("Authorizer", func() {
 
 					Expect(err).NotTo(HaveOccurred())
 					Expect(decision).To(Equal(auth.DecisionDeny))
-					Expect(reason).To(Equal(fmt.Sprintf("this gardener-node-agent can only access leases [gardener-node-agent-%s foo-bar-node-agent-secret-bar-foo] in \"kube-system\" namespace", nodeName)))
+					Expect(reason).To(Equal(fmt.Sprintf("this gardener-node-agent is not allowed to write lease %q in %q namespace", "gardener-node-agent-pool-1", "kube-system")))
 				},
-					Entry("get", "get"),
 					Entry("update", "update"),
-					Entry("list", "list"),
-					Entry("watch", "watch"),
+					Entry("patch", "patch"),
 				)
 			})
+
+			DescribeTable("should allow reading a lease which belongs to a different gardener-node-agent instance", func(verb string) {
+				attrs := &auth.AttributesRecord{
+					User:            nodeAgentUser,
+					Name:            "gardener-node-agent-other-bar-node",
+					Namespace:       "kube-system",
+					APIGroup:        "coordination.k8s.io",
+					Resource:        "leases",
+					ResourceRequest: true,
+					Verb:            verb,
+				}
+				decision, reason, err := authorizer.Authorize(ctx, attrs)
+
+				Expect(err).NotTo(HaveOccurred())
+				Expect(decision).To(Equal(auth.DecisionAllow))
+				Expect(reason).To(BeEmpty())
+			},
+				Entry("get", "get"),
+				Entry("list", "list"),
+				Entry("watch", "watch"),
+			)
+
+			DescribeTable("should deny writing a lease which belongs to a different gardener-node-agent instance", func(verb string) {
+				attrs := &auth.AttributesRecord{
+					User:            nodeAgentUser,
+					Name:            "gardener-node-agent-other-bar-node",
+					Namespace:       "kube-system",
+					APIGroup:        "coordination.k8s.io",
+					Resource:        "leases",
+					ResourceRequest: true,
+					Verb:            verb,
+				}
+				decision, reason, err := authorizer.Authorize(ctx, attrs)
+
+				Expect(err).NotTo(HaveOccurred())
+				Expect(decision).To(Equal(auth.DecisionDeny))
+				Expect(reason).To(Equal(fmt.Sprintf("this gardener-node-agent is not allowed to write lease %q in %q namespace", "gardener-node-agent-other-bar-node", "kube-system")))
+			},
+				Entry("update", "update"),
+				Entry("patch", "patch"),
+			)
 
 			DescribeTable("should deny accessing a lease in a different namespace", func(verb string) {
 				attrs := &auth.AttributesRecord{
@@ -479,7 +573,7 @@ var _ = Describe("Authorizer", func() {
 
 				Expect(err).NotTo(HaveOccurred())
 				Expect(decision).To(Equal(auth.DecisionDeny))
-				Expect(reason).To(Equal(fmt.Sprintf("this gardener-node-agent can only access leases [gardener-node-agent-%s] in \"kube-system\" namespace", nodeName)))
+				Expect(reason).To(Equal(fmt.Sprintf("gardener-node-agent can only access leases in the %q namespace", "kube-system")))
 			},
 				Entry("get", "get"),
 				Entry("update", "update"),
@@ -637,79 +731,117 @@ var _ = Describe("Authorizer", func() {
 		})
 
 		Context("#Secrets", func() {
-			DescribeTable("should allow accessing the secrets which belong to the gardener-node-agent instance", func(verb string) {
-				attrs := &auth.AttributesRecord{
-					User:            nodeAgentUser,
-					Name:            "",
-					Namespace:       "kube-system",
-					APIGroup:        "",
-					Resource:        "secrets",
-					ResourceRequest: true,
-					Verb:            verb,
-				}
-				secretNames := []string{machineSecretName, "gardener-valitail", "shoot-access-kube-controller-manager", "shoot-access-kube-scheduler", "shoot-access-cluster-admin"}
+			When("the operating system config secrets exist", func() {
+				BeforeEach(func() {
+					// foo-machine belongs to the control plane worker pool: its operating system config declares the control
+					// plane component access tokens in the gardener-node-agent configuration, so its node-agent may read them.
+					oscSecret := oscSecretWithTokenSyncConfigs(machineSecretName, "control-plane", "gardener-valitail", "shoot-access-kube-controller-manager", "shoot-access-kube-scheduler", "shoot-access-cluster-admin")
+					Expect(targetClient.Create(ctx, oscSecret)).To(Succeed())
+					DeferCleanup(func() { Expect(targetClient.Delete(ctx, oscSecret)).To(Succeed()) })
 
-				for _, secretName := range secretNames {
-					attrs.Name = secretName
-					decision, reason, err := authorizer.Authorize(ctx, attrs)
+					// bar-machine belongs to a regular worker pool: its operating system config does not declare any control
+					// plane access tokens.
+					newOSCSecret := oscSecretWithTokenSyncConfigs(newMachineSecretName, "worker")
+					Expect(targetClient.Create(ctx, newOSCSecret)).To(Succeed())
+					DeferCleanup(func() { Expect(targetClient.Delete(ctx, newOSCSecret)).To(Succeed()) })
+				})
 
-					Expect(err).NotTo(HaveOccurred())
-					Expect(decision).To(Equal(auth.DecisionAllow))
-					Expect(reason).To(BeEmpty())
-				}
-			},
-				Entry("get", "get"),
-				Entry("list", "list"),
-				Entry("watch", "watch"),
-			)
+				DescribeTable("should allow accessing the secrets which belong to the gardener-node-agent instance", func(verb string) {
+					attrs := &auth.AttributesRecord{
+						User:            nodeAgentUser,
+						Name:            "",
+						Namespace:       "kube-system",
+						APIGroup:        "",
+						Resource:        "secrets",
+						ResourceRequest: true,
+						Verb:            verb,
+					}
+					secretNames := []string{machineSecretName, "gardener-valitail", "shoot-access-kube-controller-manager", "shoot-access-kube-scheduler", "shoot-access-cluster-admin"}
 
-			DescribeTable("should deny accessing the node agent config secret which belong to a different gardener-node-agent instance", func(verb string) {
-				attrs := &auth.AttributesRecord{
-					User:            nodeAgentUser,
-					Name:            newMachineSecretName,
-					Namespace:       "kube-system",
-					APIGroup:        "",
-					Resource:        "secrets",
-					ResourceRequest: true,
-					Verb:            verb,
-				}
+					for _, secretName := range secretNames {
+						attrs.Name = secretName
+						decision, reason, err := authorizer.Authorize(ctx, attrs)
 
-				decision, reason, err := authorizer.Authorize(ctx, attrs)
+						Expect(err).NotTo(HaveOccurred())
+						Expect(decision).To(Equal(auth.DecisionAllow))
+						Expect(reason).To(BeEmpty())
+					}
+				},
+					Entry("get", "get"),
+					Entry("list", "list"),
+					Entry("watch", "watch"),
+				)
 
-				Expect(err).NotTo(HaveOccurred())
-				Expect(decision).To(Equal(auth.DecisionDeny))
-				Expect(reason).To(Equal(fmt.Sprintf("gardener-node-agent can only access secrets [gardener-valitail gardener-opentelemetry-collector shoot-access-kube-controller-manager shoot-access-kube-scheduler shoot-access-etcd-main shoot-access-etcd-events shoot-access-cluster-admin %s] in \"kube-system\" namespace", machineSecretName)))
-			},
-				Entry("get", "get"),
-				Entry("list", "list"),
-				Entry("watch", "watch"),
-			)
+				DescribeTable("should deny accessing access tokens not declared in the operating system config of a regular worker pool", func(verb string) {
+					attrs := &auth.AttributesRecord{
+						User:            newNodeAgentUser,
+						Namespace:       "kube-system",
+						APIGroup:        "",
+						Resource:        "secrets",
+						ResourceRequest: true,
+						Verb:            verb,
+					}
+					secretNames := []string{"gardener-valitail", "gardener-opentelemetry-collector", "shoot-access-kube-controller-manager", "shoot-access-kube-scheduler", "shoot-access-etcd-main", "shoot-access-etcd-events", "shoot-access-cluster-admin"}
 
-			DescribeTable("should deny accessing secrets in a different namespace", func(verb string) {
-				attrs := &auth.AttributesRecord{
-					User:            nodeAgentUser,
-					Name:            "",
-					Namespace:       "default",
-					APIGroup:        "",
-					Resource:        "secrets",
-					ResourceRequest: true,
-					Verb:            verb,
-				}
-				secretNames := []string{machineSecretName, "gardener-valitail", "shoot-access-kube-controller-manager", "shoot-access-kube-scheduler", "shoot-access-cluster-admin"}
+					for _, secretName := range secretNames {
+						attrs.Name = secretName
+						decision, _, err := authorizer.Authorize(ctx, attrs)
 
-				for _, secretName := range secretNames {
-					attrs.Name = secretName
-					decision, reason, err := authorizer.Authorize(ctx, attrs)
+						Expect(err).NotTo(HaveOccurred())
+						Expect(decision).To(Equal(auth.DecisionDeny), "expected secret %q to be denied", secretName)
+					}
+				},
+					Entry("get", "get"),
+					Entry("list", "list"),
+					Entry("watch", "watch"),
+				)
+
+				DescribeTable("should deny accessing the node agent config secret which belong to a different gardener-node-agent instance", func(verb string) {
+					attrs := &auth.AttributesRecord{
+						User:            nodeAgentUser,
+						Name:            newMachineSecretName,
+						Namespace:       "kube-system",
+						APIGroup:        "",
+						Resource:        "secrets",
+						ResourceRequest: true,
+						Verb:            verb,
+					}
+
+					decision, _, err := authorizer.Authorize(ctx, attrs)
 
 					Expect(err).NotTo(HaveOccurred())
 					Expect(decision).To(Equal(auth.DecisionDeny))
-					Expect(reason).To(Equal(fmt.Sprintf("gardener-node-agent can only access secrets [gardener-valitail gardener-opentelemetry-collector shoot-access-kube-controller-manager shoot-access-kube-scheduler shoot-access-etcd-main shoot-access-etcd-events shoot-access-cluster-admin %s] in \"kube-system\" namespace", machineSecretName)))
-				}
-			},
-				Entry("get", "get"),
-				Entry("list", "list"),
-				Entry("watch", "watch"),
-			)
+				},
+					Entry("get", "get"),
+					Entry("list", "list"),
+					Entry("watch", "watch"),
+				)
+
+				DescribeTable("should deny accessing secrets in a different namespace", func(verb string) {
+					attrs := &auth.AttributesRecord{
+						User:            nodeAgentUser,
+						Name:            "",
+						Namespace:       "default",
+						APIGroup:        "",
+						Resource:        "secrets",
+						ResourceRequest: true,
+						Verb:            verb,
+					}
+					secretNames := []string{machineSecretName, "gardener-valitail", "shoot-access-kube-controller-manager", "shoot-access-kube-scheduler", "shoot-access-cluster-admin"}
+
+					for _, secretName := range secretNames {
+						attrs.Name = secretName
+						decision, _, err := authorizer.Authorize(ctx, attrs)
+
+						Expect(err).NotTo(HaveOccurred())
+						Expect(decision).To(Equal(auth.DecisionDeny))
+					}
+				},
+					Entry("get", "get"),
+					Entry("list", "list"),
+					Entry("watch", "watch"),
+				)
+			})
 
 			DescribeTable("should deny because no allowed verb", func(verb string) {
 				attrs := &auth.AttributesRecord{
@@ -1263,3 +1395,46 @@ var _ = Describe("Authorizer", func() {
 		})
 	})
 })
+
+func oscSecretWithTokenSyncConfigs(name, workerPool string, tokenSecretNames ...string) *corev1.Secret {
+	nodeAgentScheme := runtime.NewScheme()
+	Expect(nodeagentconfigv1alpha1.AddToScheme(nodeAgentScheme)).To(Succeed())
+	nodeAgentSerializer := jsonserializer.NewSerializerWithOptions(jsonserializer.DefaultMetaFactory, nodeAgentScheme, nodeAgentScheme, jsonserializer.SerializerOptions{Yaml: true})
+	nodeAgentCodec := serializer.NewCodecFactory(nodeAgentScheme).CodecForVersions(nodeAgentSerializer, nodeAgentSerializer, schema.GroupVersions([]schema.GroupVersion{nodeagentconfigv1alpha1.SchemeGroupVersion}), schema.GroupVersions([]schema.GroupVersion{nodeagentconfigv1alpha1.SchemeGroupVersion}))
+
+	var syncConfigs []nodeagentconfigv1alpha1.TokenSecretSyncConfig
+	for _, tokenSecretName := range tokenSecretNames {
+		syncConfigs = append(syncConfigs, nodeagentconfigv1alpha1.TokenSecretSyncConfig{SecretName: tokenSecretName, Path: "/some/path"})
+	}
+
+	nodeAgentConfigRaw, err := runtime.Encode(nodeAgentCodec, &nodeagentconfigv1alpha1.NodeAgentConfiguration{
+		Controllers: nodeagentconfigv1alpha1.ControllerConfiguration{
+			Token: nodeagentconfigv1alpha1.TokenControllerConfig{SyncConfigs: syncConfigs},
+		},
+	})
+	Expect(err).NotTo(HaveOccurred())
+
+	oscScheme := runtime.NewScheme()
+	Expect(extensionsv1alpha1.AddToScheme(oscScheme)).To(Succeed())
+	oscSerializer := jsonserializer.NewSerializerWithOptions(jsonserializer.DefaultMetaFactory, oscScheme, oscScheme, jsonserializer.SerializerOptions{Yaml: true})
+	oscCodec := serializer.NewCodecFactory(oscScheme).CodecForVersions(oscSerializer, oscSerializer, schema.GroupVersions([]schema.GroupVersion{extensionsv1alpha1.SchemeGroupVersion}), schema.GroupVersions([]schema.GroupVersion{extensionsv1alpha1.SchemeGroupVersion}))
+
+	oscRaw, err := runtime.Encode(oscCodec, &extensionsv1alpha1.OperatingSystemConfig{
+		Spec: extensionsv1alpha1.OperatingSystemConfigSpec{
+			Files: []extensionsv1alpha1.File{{
+				Path:    "/var/lib/gardener-node-agent/config-v0.0.0-master+$Format:%H$.yaml",
+				Content: extensionsv1alpha1.FileContent{Inline: &extensionsv1alpha1.FileContentInline{Encoding: "b64", Data: utils.EncodeBase64(nodeAgentConfigRaw)}},
+			}},
+		},
+	})
+	Expect(err).NotTo(HaveOccurred())
+
+	return &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      name,
+			Namespace: metav1.NamespaceSystem,
+			Labels:    map[string]string{v1beta1constants.LabelWorkerPool: workerPool},
+		},
+		Data: map[string][]byte{"osc.yaml": oscRaw},
+	}
+}

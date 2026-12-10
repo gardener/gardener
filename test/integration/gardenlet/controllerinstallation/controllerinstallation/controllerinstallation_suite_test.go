@@ -96,7 +96,7 @@ var _ = BeforeSuite(func() {
 			ErrorIfCRDPathMissing: true,
 		},
 		GardenerAPIServer: &gardenerenvtest.GardenerAPIServer{
-			Args: []string{"--disable-admission-plugins=DeletionConfirmation,ResourceReferenceManager,ExtensionValidator,ShootQuotaValidator,ShootValidator,ShootTolerationRestriction,ShootDNS,ShootMutator,ShootResourceReservation"},
+			Args: []string{"--disable-admission-plugins=DeletionConfirmation,ResourceReferenceManager,ExtensionValidator,SeedValidator,ShootQuotaValidator,ShootValidator,ShootTolerationRestriction,ShootDNS,ShootMutator,ShootResourceReservation"},
 		},
 	}
 
@@ -136,9 +136,6 @@ var _ = BeforeSuite(func() {
 			},
 			Ingress: &gardencorev1beta1.Ingress{
 				Domain: "someingress.example.com",
-				Controller: gardencorev1beta1.IngressController{
-					Kind: "nginx",
-				},
 			},
 			DNS: gardencorev1beta1.SeedDNS{
 				Provider: &gardencorev1beta1.SeedDNSProvider{

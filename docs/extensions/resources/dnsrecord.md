@@ -30,16 +30,19 @@ The kubeconfig handed out to end-users does contain this *external domain name*,
 As not every end-user has an own domain, it is possible for Gardener administrators to configure so-called *default domains*.
 If configured, shoots that do not specify a domain explicitly get an *external domain name* based on a default domain (unless explicitly stated that this shoot should not get an external domain name (`.spec.dns.provider=unmanaged`)).
 
-### Ingress Domain Name (Deprecated)
+When the external domain of a shoot is changed (see [Changing the External Domain](../../usage/shoot-operations/shoot_credentials_rotation.md#changing-the-external-domain)), Gardener keeps a DNS record for the old domain until the CA rotation is completed.
+As `.spec.name` of a `DNSRecord` is immutable, the `<shoot>-external` record is handed over:
 
-Gardener allows to deploy a `nginx-ingress-controller` into a shoot cluster (deprecated).
-This controller is exposed via a public load balancer (again, either IP or hostname).
-Gardener creates a wildcard DNS record pointing to this load balancer.
-`Ingress` resources can later use this wildcard DNS record to expose underlying applications.
+1. Gardener creates a `DNSRecord` `<shoot>-prior-external` (label `role: prior-external`) for the old domain and waits until it is ready.
+2. Gardener recreates the `<shoot>-external` record, deletes it, and creates it again for the new domain.
+3. When the CA rotation is completed, Gardener deletes the `<shoot>-prior-external` record.
+
+Step 2 relies on the `migrate` operation keeping the DNS record at the DNS provider, as it is required for all extensions (see [Control Plane Migration](../migration.md)).
+Otherwise, the old domain stops resolving while the shoot is still configured with both domains.
 
 ### Seed Ingress
 
-If `.spec.ingress` is configured in the Seed, Gardener deploys the ingress controller mentioned in `.spec.ingress.controller.kind` to the seed cluster. Currently, the only supported kind is "nginx". If the ingress field is set, then `.spec.dns.provider` must also be set. Gardener creates a wildcard DNS record pointing to the load balancer of the ingress controller. The `Ingress` resources of components like Plutono and Prometheus in the `garden` namespace and the shoot namespaces use this wildcard DNS record to expose their underlying applications.
+If `.spec.ingress` is configured in the Seed, Gardener creates a wildcard DNS record pointing to the load balancer of the Istio ingress gateway. `.spec.dns.provider` must also be set in this case. Components like Plutono and Prometheus in the `garden` namespace and the shoot namespaces use this wildcard DNS record to expose their underlying applications.
 
 ## What needs to be implemented to support a new DNS provider?
 

@@ -186,22 +186,20 @@ spec:
                       the Garden cluster.
                     properties:
                       controller:
-                        description: Controller configures a Gardener managed Ingress
-                          Controller listening on the ingressDomain.
+                        description: |-
+                          Controller configures a Gardener managed Ingress Controller listening on the ingressDomain.
+
+                          Deprecated: This field has no effect as the nginx ingress controller has been retired.
                         properties:
                           kind:
                             description: Kind defines which kind of IngressController
-                              to use. At the moment only `nginx` is supported
-                            enum:
-                            - nginx
+                              to use, for example `nginx`
                             type: string
                           providerConfig:
                             description: ProviderConfig specifies infrastructure specific
                               configuration for the ingressController
                             type: object
                             x-kubernetes-preserve-unknown-fields: true
-                        required:
-                        - kind
                         type: object
                       domains:
                         description: |-
@@ -225,8 +223,6 @@ spec:
                           type: object
                         minItems: 1
                         type: array
-                    required:
-                    - controller
                     type: object
                   networking:
                     description: Networking defines the networking configuration of
@@ -521,16 +517,10 @@ spec:
                                   In this case, the cloud provider credentials provided in the SecretRef must have enough privileges for creating
                                   and deleting buckets.
                                 type: string
-                                x-kubernetes-validations:
-                                - message: BucketName is immutable
-                                  rule: self == oldSelf
                               provider:
                                 description: Provider is a provider name. This field
                                   is immutable.
                                 type: string
-                                x-kubernetes-validations:
-                                - message: Provider is immutable
-                                  rule: self == oldSelf
                               providerConfig:
                                 description: ProviderConfig is the provider-specific
                                   configuration passed to BackupBucket resource.
@@ -540,9 +530,6 @@ spec:
                                 description: Region is a region name. If undefined,
                                   the provider region is used. This field is immutable.
                                 type: string
-                                x-kubernetes-validations:
-                                - message: Region is immutable
-                                  rule: self == oldSelf
                               secretRef:
                                 description: |-
                                   SecretRef is a reference to a Secret object containing the cloud provider credentials for the object store where

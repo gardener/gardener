@@ -53,6 +53,17 @@ var _ = Describe("Helper", func() {
 		Entry("no hibernation section and status.isHibernated is true", &gardencorev1beta1.Shoot{
 			Status: gardencorev1beta1.ShootStatus{IsHibernated: true},
 		}, true),
+		Entry("hibernation.enabled unset and status.isHibernated is false", &gardencorev1beta1.Shoot{
+			Spec: gardencorev1beta1.ShootSpec{
+				Hibernation: &gardencorev1beta1.Hibernation{},
+			},
+		}, false),
+		Entry("hibernation.enabled unset and status.isHibernated is true", &gardencorev1beta1.Shoot{
+			Spec: gardencorev1beta1.ShootSpec{
+				Hibernation: &gardencorev1beta1.Hibernation{},
+			},
+			Status: gardencorev1beta1.ShootStatus{IsHibernated: true},
+		}, true),
 		Entry("hibernation.enabled = false and status.isHibernated is false", &gardencorev1beta1.Shoot{
 			Spec: gardencorev1beta1.ShootSpec{
 				Hibernation: &gardencorev1beta1.Hibernation{Enabled: &falseVar},
@@ -700,6 +711,18 @@ var _ = Describe("Helper", func() {
 			Entry("certificateAuthorities non-nil", &gardencorev1beta1.Shoot{Status: gardencorev1beta1.ShootStatus{Credentials: &gardencorev1beta1.ShootCredentials{Rotation: &gardencorev1beta1.ShootCredentialsRotation{CertificateAuthorities: &gardencorev1beta1.CARotation{}}}}}, gardencorev1beta1.RotationCompleting),
 		)
 	})
+
+	DescribeTable("#GetShootSSHKeypairRotationPhase",
+		func(credentials *gardencorev1beta1.ShootCredentials, expectedPhase gardencorev1beta1.CredentialsRotationPhase) {
+			Expect(GetShootSSHKeypairRotationPhase(credentials)).To(Equal(expectedPhase))
+		},
+		Entry("credentials nil", nil, gardencorev1beta1.CredentialsRotationPhase("")),
+		Entry("rotation nil", &gardencorev1beta1.ShootCredentials{}, gardencorev1beta1.CredentialsRotationPhase("")),
+		Entry("sshKeypair nil", &gardencorev1beta1.ShootCredentials{Rotation: &gardencorev1beta1.ShootCredentialsRotation{}}, gardencorev1beta1.CredentialsRotationPhase("")),
+		Entry("phase nil", &gardencorev1beta1.ShootCredentials{Rotation: &gardencorev1beta1.ShootCredentialsRotation{SSHKeypair: &gardencorev1beta1.ShootSSHKeypairRotation{}}}, gardencorev1beta1.CredentialsRotationPhase("")),
+		Entry("phase empty", &gardencorev1beta1.ShootCredentials{Rotation: &gardencorev1beta1.ShootCredentialsRotation{SSHKeypair: &gardencorev1beta1.ShootSSHKeypairRotation{Phase: new(gardencorev1beta1.CredentialsRotationPhase(""))}}}, gardencorev1beta1.CredentialsRotationPhase("")),
+		Entry("phase set", &gardencorev1beta1.ShootCredentials{Rotation: &gardencorev1beta1.ShootCredentialsRotation{SSHKeypair: &gardencorev1beta1.ShootSSHKeypairRotation{Phase: new(gardencorev1beta1.RotationPrepared)}}}, gardencorev1beta1.RotationPrepared),
+	)
 
 	Describe("#MutateShootSSHKeypairRotation", func() {
 		It("should do nothing when mutate function is nil", func() {
@@ -1472,17 +1495,6 @@ var _ = Describe("Helper", func() {
 		Entry("kubernetesDashboard nil", &gardencorev1beta1.Addons{}, BeFalse()),
 		Entry("kubernetesDashboard disabled", &gardencorev1beta1.Addons{KubernetesDashboard: &gardencorev1beta1.KubernetesDashboard{Addon: gardencorev1beta1.Addon{Enabled: false}}}, BeFalse()),
 		Entry("kubernetesDashboard enabled", &gardencorev1beta1.Addons{KubernetesDashboard: &gardencorev1beta1.KubernetesDashboard{Addon: gardencorev1beta1.Addon{Enabled: true}}}, BeTrue()),
-	)
-
-	DescribeTable("#NginxIngressEnabled",
-		func(addons *gardencorev1beta1.Addons, matcher gomegatypes.GomegaMatcher) {
-			Expect(NginxIngressEnabled(addons)).To(matcher)
-		},
-
-		Entry("addons nil", nil, BeFalse()),
-		Entry("nginxIngress nil", &gardencorev1beta1.Addons{}, BeFalse()),
-		Entry("nginxIngress disabled", &gardencorev1beta1.Addons{NginxIngress: &gardencorev1beta1.NginxIngress{Addon: gardencorev1beta1.Addon{Enabled: false}}}, BeFalse()),
-		Entry("nginxIngress enabled", &gardencorev1beta1.Addons{NginxIngress: &gardencorev1beta1.NginxIngress{Addon: gardencorev1beta1.Addon{Enabled: true}}}, BeTrue()),
 	)
 
 	DescribeTable("#KubeProxyEnabled",
@@ -2291,5 +2303,16 @@ var _ = Describe("Helper", func() {
 			[]string{"rotate-ssh-keypair"},
 			[]string{"rotate-ca-start", "", ""},
 			[]string{"rotate-ca-start"}),
+	)
+
+	DescribeTable("#GetDomainFromAPIServerURL",
+		func(url, expected string) {
+			Expect(GetDomainFromAPIServerURL(url)).To(Equal(expected))
+		},
+
+		Entry("reverses GetAPIServerDomain", "https://"+GetAPIServerDomain("foo.example.com"), "foo.example.com"),
+		Entry("url without scheme", "api.foo.example.com", "foo.example.com"),
+		Entry("url without api prefix", "https://foo.example.com", "foo.example.com"),
+		Entry("empty url", "", ""),
 	)
 })

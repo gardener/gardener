@@ -47,6 +47,13 @@ func (b *Botanist) ToAdvertisedAddresses(ctx context.Context) ([]gardencorev1bet
 		})
 	}
 
+	if b.Shoot.PriorExternalClusterDomain != nil {
+		addresses = append(addresses, gardencorev1beta1.ShootAdvertisedAddress{
+			Name: v1beta1constants.AdvertisedAddressPriorExternal,
+			URL:  "https://" + v1beta1helper.GetAPIServerDomain(*b.Shoot.PriorExternalClusterDomain),
+		})
+	}
+
 	if b.ControlPlaneWildcardCert != nil {
 		addresses = append(addresses, gardencorev1beta1.ShootAdvertisedAddress{
 			Name: v1beta1constants.AdvertisedAddressWildcardTLSSeedBound,
@@ -174,13 +181,18 @@ func (b *Botanist) GetVirtualServiceAdvertisedEndpoints(ctx context.Context) ([]
 	}
 
 	for _, virtualService := range virtualServiceList.Items {
+		var application *string
+		if v, ok := virtualService.Labels[v1beta1constants.LabelShootEndpointApplication]; ok && v != "" {
+			application = &v
+		}
 		for hostIdx, hostItem := range virtualService.Spec.Hosts {
 			if strings.Contains(hostItem, "*") {
 				continue
 			}
 			result = append(result, gardencorev1beta1.ShootAdvertisedAddress{
-				Name: fmt.Sprintf("virtualservice/%s/%d", virtualService.Name, hostIdx),
-				URL:  fmt.Sprintf("https://%s", hostItem),
+				Name:        fmt.Sprintf("virtualservice/%s/%d", virtualService.Name, hostIdx),
+				URL:         fmt.Sprintf("https://%s", hostItem),
+				Application: application,
 			})
 		}
 	}

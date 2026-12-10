@@ -17,7 +17,7 @@ func RegisterFeatureGates() {
 		features.CloudProfileCapabilities,
 		features.LiveControlPlaneMigration,
 		features.VersionClassificationLifecycle,
-		features.DisableNginxIngressInShoot,
 		features.AllowlistSeedReferences,
+		features.MutableShootDomains,
 	)))
 }

@@ -22,6 +22,16 @@ func HibernationIsEnabled(shoot *core.Shoot) bool {
 	return shoot.Spec.Hibernation != nil && ptr.Deref(shoot.Spec.Hibernation.Enabled, false)
 }
 
+// ExtensionPinsAnyComponentVersion reports whether the extension pins at least one component version.
+func ExtensionPinsAnyComponentVersion(extension core.Extension) bool {
+	for _, component := range extension.Components {
+		if component.Version != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // IsShootInHibernation checks if the given shoot is in hibernation or is waking up.
 func IsShootInHibernation(shoot *core.Shoot) bool {
 	if shoot.Spec.Hibernation != nil && shoot.Spec.Hibernation.Enabled != nil {
@@ -104,6 +114,14 @@ func ShootEnablesSSHAccess(shoot *core.Shoot) bool {
 func GetShootCARotationPhase(credentials *core.ShootCredentials) core.CredentialsRotationPhase {
 	if credentials != nil && credentials.Rotation != nil && credentials.Rotation.CertificateAuthorities != nil {
 		return credentials.Rotation.CertificateAuthorities.Phase
+	}
+	return ""
+}
+
+// GetShootSSHKeypairRotationPhase returns the specified shoot SSH keypair rotation phase or an empty string.
+func GetShootSSHKeypairRotationPhase(credentials *core.ShootCredentials) core.CredentialsRotationPhase {
+	if credentials != nil && credentials.Rotation != nil && credentials.Rotation.SSHKeypair != nil && credentials.Rotation.SSHKeypair.Phase != nil {
+		return *credentials.Rotation.SSHKeypair.Phase
 	}
 	return ""
 }
@@ -206,11 +224,6 @@ func HasManagedIssuer(shoot *core.Shoot) bool {
 // KubernetesDashboardEnabled returns true if the kubernetes-dashboard addon is enabled in the Shoot manifest.
 func KubernetesDashboardEnabled(addons *core.Addons) bool {
 	return addons != nil && addons.KubernetesDashboard != nil && addons.KubernetesDashboard.Enabled
-}
-
-// NginxIngressEnabled returns true if the nginx-ingress addon is enabled in the Shoot manifest.
-func NginxIngressEnabled(addons *core.Addons) bool {
-	return addons != nil && addons.NginxIngress != nil && addons.NginxIngress.Enabled
 }
 
 // FindPrimaryDNSProvider finds the primary provider among the given `providers`.

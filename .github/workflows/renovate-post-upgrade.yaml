@@ -25,16 +25,17 @@ jobs:
       run-tidy: ${{ steps.tasks.outputs.run-tidy }}
       run-generate: ${{ steps.tasks.outputs.run-generate }}
       run-envoy: ${{ steps.tasks.outputs.run-envoy }}
+      run-istio: ${{ steps.tasks.outputs.run-istio }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.pull_request.head.ref }}
           persist-credentials: false
           # Full history is required to diff against the PR base commit.
           fetch-depth: 0
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
       - name: Determine required tasks
@@ -50,6 +51,7 @@ jobs:
           run_tidy=false
           run_generate=false
           run_envoy=false
+          run_istio=false
 
           # Run `make tidy` when any module's go.mod/go.sum changed. The repository contains multiple modules
           # wired via `go.work` that all need to stay in sync, which `gomodTidy` alone does not guarantee.
@@ -87,9 +89,27 @@ jobs:
             fi
           fi
 
+          # Run the istio task when Renovate dropped the `-distroless` suffix from the istio image tags.
+          # Renovate does not support tag suffixes (see the imagevector custom manager referenced in
+          # .github/renovate.json5), so it drops the suffix when it updates the dependency. Both istio images
+          # (proxyv2, pilot) share `sourceRepository: github.com/istio/istio` and are updated in the same commit.
+          istio_diff="$(git diff HEAD~1 HEAD -- "${CONTAINERS_FILE}" | grep -A3 'sourceRepository: github.com/istio/istio' || true)"
+          if [ -n "${istio_diff}" ]; then
+            # Extract the new tag from the first added tag line (both images share the same version).
+            new_tag="$(echo "${istio_diff}" | grep -E '^\+[[:space:]]*tag:' | head -1 | sed -E 's/.*"(.+)".*/\1/' || true)"
+
+            # Act only when Renovate updated the tag and dropped the suffix. If the tag already carries the
+            # `-distroless` suffix (e.g. a commit pushed by this Action), it is already correct and there is
+            # nothing to do.
+            if [ -n "${new_tag}" ] && [[ "${new_tag}" != *-distroless ]]; then
+              run_istio=true
+            fi
+          fi
+
           echo "run-tidy=${run_tidy}" >> "${GITHUB_OUTPUT}"
           echo "run-generate=${run_generate}" >> "${GITHUB_OUTPUT}"
           echo "run-envoy=${run_envoy}" >> "${GITHUB_OUTPUT}"
+          echo "run-istio=${run_istio}" >> "${GITHUB_OUTPUT}"
       - name: Run make tidy
         if: steps.tasks.outputs.run-tidy == 'true'
         run: PATH="${PATH}:$(go env GOROOT)/bin" make tidy
@@ -106,6 +126,16 @@ jobs:
           # Prepend the `distroless-` prefix that Renovate dropped from the current `envoyproxy/envoy` tag.
           current_tag="$(yq '(.images[] | select(.sourceRepository == "github.com/envoyproxy/envoy")).tag' "${CONTAINERS_FILE}")"
           yq -i "(.images[] | select(.sourceRepository == \"github.com/envoyproxy/envoy\")).tag = \"distroless-${current_tag}\"" "${CONTAINERS_FILE}"
+      - name: Restore -distroless suffix for istio image tags
+        if: steps.tasks.outputs.run-istio == 'true'
+        env:
+          CONTAINERS_FILE: imagevector/containers.yaml
+        run: |
+          set -euo pipefail
+
+          # Append the `-distroless` suffix that Renovate dropped from the istio tags. Both istio images
+          # (proxyv2, pilot) share `sourceRepository: github.com/istio/istio`; `+=` appends per matching node.
+          yq -i '(.images[] | select(.sourceRepository == "github.com/istio/istio")).tag += "-distroless"' "${CONTAINERS_FILE}"
       - name: Capture changes
         id: diff
         run: |
@@ -119,7 +149,7 @@ jobs:
           fi
       - name: Upload patch
         if: steps.diff.outputs.has-changes == 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: post-upgrade-changes
           path: ${{ runner.temp }}/post-upgrade.patch
@@ -131,30 +161,41 @@ jobs:
     if: needs.post-upgrade-tasks.outputs.has-changes == 'true'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      # `id-token: write` is required for the OIDC token exchange performed by the `github-auth` action.
+      # The commit and push below authenticate with the `Federated GitHub Access` token instead of the default
+      # `GITHUB_TOKEN`, so access to the branches can be restricted via a GitHub App RuleSet.
+      id-token: write
+      contents: read
     steps:
+      - name: Get Federated GitHub Access token
+        id: fed-token
+        uses: gardener/cc-utils/.github/actions/github-auth@00522ef3e8504bc7be46394a239a390f112336f6 # 1.2883.0
+        with:
+          token-server: ${{ vars.FEDERATED_GITHUB_ACCESS_TOKEN_SERVER }}
+          repositories: ${{ github.event.repository.name }}
+          permissions: |-
+            contents: write
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.pull_request.head.ref }}
-      - name: Set up git identity
-        uses: gardener/cc-utils/.github/actions/setup-git-identity@v1
+          token: ${{ steps.fed-token.outputs.token }}
       - name: Download patch
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: post-upgrade-changes
           path: ${{ runner.temp }}
-      - name: Apply patch and push
+      - name: Apply patch and determine commit message
+        id: apply
         env:
-          HEAD_REF: ${{ github.event.pull_request.head.ref }}
           RUN_TIDY: ${{ needs.post-upgrade-tasks.outputs.run-tidy }}
           RUN_GENERATE: ${{ needs.post-upgrade-tasks.outputs.run-generate }}
           RUN_ENVOY: ${{ needs.post-upgrade-tasks.outputs.run-envoy }}
+          RUN_ISTIO: ${{ needs.post-upgrade-tasks.outputs.run-istio }}
         run: |
           set -euo pipefail
 
           git apply --3way --whitespace=nowarn "${RUNNER_TEMP}/post-upgrade.patch"
-          git add -A
 
           # Collect a message part per task and join them with '; '.
           parts=()
@@ -167,6 +208,9 @@ jobs:
           if [ "${RUN_ENVOY}" = "true" ]; then
             parts+=("Add distroless- prefix to envoy image tag")
           fi
+          if [ "${RUN_ISTIO}" = "true" ]; then
+            parts+=("Add -distroless suffix to istio image tags")
+          fi
 
           message=""
           for part in "${parts[@]}"; do
@@ -177,5 +221,10 @@ jobs:
             fi
           done
 
-          git commit -m "${message}"
-          git push origin "HEAD:${HEAD_REF}"
+          echo "message=${message}" >> "${GITHUB_OUTPUT}"
+      - name: Create signed commit and push
+        uses: gardener/cc-utils/.github/actions/signed-commit@00522ef3e8504bc7be46394a239a390f112336f6 # 1.2883.0
+        with:
+          token: ${{ steps.fed-token.outputs.token }}
+          branch: ${{ github.event.pull_request.head.ref }}
+          message: ${{ steps.apply.outputs.message }}

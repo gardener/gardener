@@ -18,12 +18,18 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	eventsv1 "k8s.io/api/events/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/runtime/serializer"
+	jsonserializer "k8s.io/apimachinery/pkg/runtime/serializer/json"
 	"k8s.io/apimachinery/pkg/util/uuid"
 	"k8s.io/client-go/tools/events"
 	certutil "k8s.io/client-go/util/cert"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	nodeagentconfigv1alpha1 "github.com/gardener/gardener/pkg/apis/config/nodeagent/v1alpha1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
+	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
 	"github.com/gardener/gardener/pkg/utils"
 	secretsutils "github.com/gardener/gardener/pkg/utils/secrets"
 	. "github.com/gardener/gardener/pkg/utils/test/matchers"
@@ -237,7 +243,7 @@ var _ = Describe("NodeAgentAuthorizer tests", func() {
 				},
 				Entry("allow own gardener-node-agent", nodeAgentLeaseName, "kube-system", true, true),
 				Entry("forbid if no own node", nodeAgentLeaseName, "kube-system", false, false),
-				Entry("forbid other gardener-node-agent", otherNodeAgentLeaseName, "kube-system", true, false),
+				Entry("allow other gardener-node-agent", otherNodeAgentLeaseName, "kube-system", true, true),
 				Entry("forbid other gardener-node-agent if no own node", otherNodeAgentLeaseName, "kube-system", false, false),
 				Entry("forbid in default namespace", "foo-bar", "default", true, false),
 				Entry("forbid in default namespace without node", "foo-bar", "default", false, false),
@@ -361,7 +367,7 @@ var _ = Describe("NodeAgentAuthorizer tests", func() {
 				},
 				Entry("allow own gardener-node-agent", nodeAgentLeaseName, "kube-system", true, true),
 				Entry("forbid if no own node", nodeAgentLeaseName, "kube-system", false, false),
-				Entry("forbid other gardener-node-agent", otherNodeAgentLeaseName, "kube-system", true, false),
+				Entry("allow other gardener-node-agent", otherNodeAgentLeaseName, "kube-system", true, true),
 				Entry("forbid other gardener-node-agent if no own node", otherNodeAgentLeaseName, "kube-system", false, false),
 				Entry("forbid in default namespace", "foo-bar", "default", true, false),
 				Entry("forbid in default namespace without node", "foo-bar", "default", false, false),
@@ -503,13 +509,7 @@ var _ = Describe("NodeAgentAuthorizer tests", func() {
 			BeforeEach(func() {
 				createNode(node, machine)
 
-				machineSecret := &corev1.Secret{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:      machineSecretName,
-						Namespace: "kube-system",
-						Labels:    map[string]string{"worker.gardener.cloud/pool": "foo"},
-					},
-				}
+				machineSecret := oscSecretWithTokenSyncConfig(machineSecretName, valitailSecretName)
 				ExpectWithOffset(1, testClient.Create(ctx, machineSecret)).To(Succeed())
 				DeferCleanup(func() {
 					By("Delete machine Secret")
@@ -740,5 +740,51 @@ func createNode(node *corev1.Node, machine *machinev1alpha1.Machine) {
 	if machine != nil {
 		machine.SetLabels(map[string]string{machinev1alpha1.NodeLabelKey: node.Name})
 		ExpectWithOffset(2, testClient.Update(ctx, machine)).To(Succeed())
+	}
+}
+
+// oscSecretWithTokenSyncConfig returns an operating system config secret whose embedded gardener-node-agent
+// configuration declares the given token sync configs. The node-agent authorizer derives the access tokens a
+// node-agent may read from these sync configs.
+func oscSecretWithTokenSyncConfig(name string, tokenSecretNames ...string) *corev1.Secret {
+	nodeAgentScheme := runtime.NewScheme()
+	ExpectWithOffset(1, nodeagentconfigv1alpha1.AddToScheme(nodeAgentScheme)).To(Succeed())
+	nodeAgentSerializer := jsonserializer.NewSerializerWithOptions(jsonserializer.DefaultMetaFactory, nodeAgentScheme, nodeAgentScheme, jsonserializer.SerializerOptions{Yaml: true})
+	nodeAgentCodec := serializer.NewCodecFactory(nodeAgentScheme).CodecForVersions(nodeAgentSerializer, nodeAgentSerializer, schema.GroupVersions([]schema.GroupVersion{nodeagentconfigv1alpha1.SchemeGroupVersion}), schema.GroupVersions([]schema.GroupVersion{nodeagentconfigv1alpha1.SchemeGroupVersion}))
+
+	var syncConfigs []nodeagentconfigv1alpha1.TokenSecretSyncConfig
+	for _, tokenSecretName := range tokenSecretNames {
+		syncConfigs = append(syncConfigs, nodeagentconfigv1alpha1.TokenSecretSyncConfig{SecretName: tokenSecretName, Path: "/some/path"})
+	}
+
+	nodeAgentConfigRaw, err := runtime.Encode(nodeAgentCodec, &nodeagentconfigv1alpha1.NodeAgentConfiguration{
+		Controllers: nodeagentconfigv1alpha1.ControllerConfiguration{
+			Token: nodeagentconfigv1alpha1.TokenControllerConfig{SyncConfigs: syncConfigs},
+		},
+	})
+	ExpectWithOffset(1, err).NotTo(HaveOccurred())
+
+	oscScheme := runtime.NewScheme()
+	ExpectWithOffset(1, extensionsv1alpha1.AddToScheme(oscScheme)).To(Succeed())
+	oscSerializer := jsonserializer.NewSerializerWithOptions(jsonserializer.DefaultMetaFactory, oscScheme, oscScheme, jsonserializer.SerializerOptions{Yaml: true})
+	oscCodec := serializer.NewCodecFactory(oscScheme).CodecForVersions(oscSerializer, oscSerializer, schema.GroupVersions([]schema.GroupVersion{extensionsv1alpha1.SchemeGroupVersion}), schema.GroupVersions([]schema.GroupVersion{extensionsv1alpha1.SchemeGroupVersion}))
+
+	oscRaw, err := runtime.Encode(oscCodec, &extensionsv1alpha1.OperatingSystemConfig{
+		Spec: extensionsv1alpha1.OperatingSystemConfigSpec{
+			Files: []extensionsv1alpha1.File{{
+				Path:    "/var/lib/gardener-node-agent/config-v0.0.0-master+$Format:%H$.yaml",
+				Content: extensionsv1alpha1.FileContent{Inline: &extensionsv1alpha1.FileContentInline{Encoding: "b64", Data: utils.EncodeBase64(nodeAgentConfigRaw)}},
+			}},
+		},
+	})
+	ExpectWithOffset(1, err).NotTo(HaveOccurred())
+
+	return &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      name,
+			Namespace: "kube-system",
+			Labels:    map[string]string{"worker.gardener.cloud/pool": "foo"},
+		},
+		Data: map[string][]byte{"osc.yaml": oscRaw},
 	}
 }

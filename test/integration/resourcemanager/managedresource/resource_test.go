@@ -545,6 +545,29 @@ var _ = Describe("ManagedResource controller tests", func() {
 					return configMap.UID
 				}).ShouldNot(Equal(originalUID), "ConfigMap should get deleted and recreated")
 			})
+
+			It("should recreate the resource and recover to ApplySucceeded after deletion on invalid update", func() {
+				configMap.Data = map[string]string{"invalid": "update"}
+
+				patch := client.MergeFrom(secretForManagedResource.DeepCopy())
+				secretForManagedResource.Data = secretDataForObject(configMap, dataKey)
+				Expect(testClient.Patch(ctx, secretForManagedResource, patch)).To(Succeed())
+
+				By("Ensure the ConfigMap gets deleted and recreated via the requeue after deletion")
+				Eventually(func(g Gomega) types.UID {
+					// also accept transient NotFoundError because the controller needs to delete the ConfigMap first before recreating it
+					g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(configMap), configMap)).To(Or(Succeed(), BeNotFoundError()))
+					return configMap.UID
+				}).ShouldNot(Equal(originalUID), "ConfigMap should get deleted and recreated")
+
+				By("Ensure the ResourcesApplied condition recovers to ApplySucceeded after the requeue-driven recreation")
+				Eventually(func(g Gomega) []gardencorev1beta1.Condition {
+					g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(managedResource), managedResource)).To(Succeed())
+					return managedResource.Status.Conditions
+				}).Should(
+					ContainCondition(OfType(resourcesv1alpha1.ResourcesApplied), WithStatus(gardencorev1beta1.ConditionTrue), WithReason(resourcesv1alpha1.ConditionApplySucceeded)),
+				)
+			})
 		})
 
 		Describe("Keep Object", func() {
@@ -640,6 +663,111 @@ var _ = Describe("ManagedResource controller tests", func() {
 				By("Expect ConfigMap to disappear from the system")
 				Eventually(func() error {
 					return testClient.Get(ctx, client.ObjectKeyFromObject(configMap), configMap)
+				}).Should(BeNotFoundError())
+			})
+		})
+
+		Describe("Force Deletion", func() {
+			BeforeEach(func() {
+				configMap.Finalizers = []string{"some.finalizer.to/block-deletion"}
+				secretForManagedResource.Data = secretDataForObject(configMap, dataKey)
+			})
+
+			JustBeforeEach(func() {
+				Eventually(func(g Gomega) []gardencorev1beta1.Condition {
+					g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(managedResource), managedResource)).To(Succeed())
+					return managedResource.Status.Conditions
+				}).Should(ContainCondition(
+					OfType(resourcesv1alpha1.ResourcesApplied),
+					WithStatus(gardencorev1beta1.ConditionTrue),
+					WithReason(resourcesv1alpha1.ConditionApplySucceeded),
+				))
+			})
+
+			JustAfterEach(func() {
+				patch := client.MergeFrom(configMap.DeepCopy())
+				configMap.Finalizers = nil
+				Expect(testClient.Patch(ctx, configMap, patch)).To(Or(Succeed(), BeNotFoundError()))
+				Expect(testClient.Delete(ctx, configMap)).To(Or(Succeed(), BeNotFoundError()))
+			})
+
+			It("should forcefully delete resources with stuck finalizers when force-deletion annotation is set", func() {
+				By("Annotate ManagedResource for force deletion")
+				patch := client.MergeFrom(managedResource.DeepCopy())
+				metav1.SetMetaDataAnnotation(&managedResource.ObjectMeta, resourcesv1alpha1.ForceDeletion, "true")
+				Expect(testClient.Patch(ctx, managedResource, patch)).To(Succeed())
+
+				By("Delete ManagedResource")
+				Expect(testClient.Delete(ctx, managedResource)).To(Succeed())
+
+				By("Expect ConfigMap to disappear despite stuck finalizer")
+				Eventually(func() error {
+					return testClient.Get(ctx, client.ObjectKeyFromObject(configMap), configMap)
+				}).Should(BeNotFoundError())
+			})
+		})
+
+		Describe("Force Deletion of Namespace", func() {
+			const namespaceDataKey = "namespace.yaml"
+
+			var testNS *corev1.Namespace
+
+			BeforeEach(func() {
+				testNS = &corev1.Namespace{
+					TypeMeta: metav1.TypeMeta{
+						APIVersion: corev1.SchemeGroupVersion.String(),
+						Kind:       "Namespace",
+					},
+					ObjectMeta: metav1.ObjectMeta{
+						Name:       "test-force-delete-ns-" + utils.ComputeSHA256Hex([]byte(uuid.NewUUID()))[:8],
+						Finalizers: []string{"some.finalizer.to/block-deletion"},
+					},
+				}
+
+				secretForManagedResource.Data = secretDataForObject(testNS, namespaceDataKey)
+			})
+
+			JustBeforeEach(func() {
+				Eventually(func(g Gomega) []gardencorev1beta1.Condition {
+					g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(managedResource), managedResource)).To(Succeed())
+					return managedResource.Status.Conditions
+				}).Should(ContainCondition(
+					OfType(resourcesv1alpha1.ResourcesApplied),
+					WithStatus(gardencorev1beta1.ConditionTrue),
+					WithReason(resourcesv1alpha1.ConditionApplySucceeded),
+				))
+			})
+
+			JustAfterEach(func() {
+				// In envtest there is no namespace controller, so clean up manually if the namespace is still around.
+				ns := &corev1.Namespace{}
+				if err := testClient.Get(ctx, client.ObjectKeyFromObject(testNS), ns); err == nil {
+					ns.SetFinalizers(nil)
+					ns.Spec.Finalizers = nil
+					Expect(testClient.SubResource("finalize").Update(ctx, ns)).To(Or(Succeed(), BeNotFoundError()))
+				}
+			})
+
+			It("should forcefully delete namespace with stuck metadata.finalizers and spec.finalizers", func() {
+				By("Verify Namespace exists with both metadata.finalizers and spec.finalizers")
+				Eventually(func(g Gomega) {
+					g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(testNS), testNS)).To(Succeed())
+					g.Expect(testNS.Finalizers).To(ContainElement("some.finalizer.to/block-deletion"))
+					// The API server automatically adds spec.finalizers: [kubernetes] on creation
+					g.Expect(testNS.Spec.Finalizers).To(ContainElement(corev1.FinalizerKubernetes))
+				}).Should(Succeed())
+
+				By("Annotate ManagedResource for force deletion")
+				patch := client.MergeFrom(managedResource.DeepCopy())
+				metav1.SetMetaDataAnnotation(&managedResource.ObjectMeta, resourcesv1alpha1.ForceDeletion, "true")
+				Expect(testClient.Patch(ctx, managedResource, patch)).To(Succeed())
+
+				By("Delete ManagedResource")
+				Expect(testClient.Delete(ctx, managedResource)).To(Succeed())
+
+				By("Expect Namespace to disappear despite stuck metadata.finalizers and spec.finalizers")
+				Eventually(func() error {
+					return testClient.Get(ctx, client.ObjectKeyFromObject(testNS), testNS)
 				}).Should(BeNotFoundError())
 			})
 		})

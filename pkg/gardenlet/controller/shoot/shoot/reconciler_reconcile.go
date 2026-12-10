@@ -238,7 +238,7 @@ func (r *Reconciler) setupShootReconciliationFlow(ctx context.Context, b *botani
 			SkipIf:       b.Shoot.IsSelfHosted(),
 			Dependencies: flow.NewTaskIDs(deployNamespace),
 		})
-		deployCloudProviderSecret   = g.AddGroup(b.DeployCloudProviderSecretTaskGroup())
+		_                           = g.AddGroup(b.DeployCloudProviderSecretTaskGroup())
 		_                           = g.AddGroup(b.ReconcileCustomResourceDefinitionsTaskGroup())
 		_                           = g.AddGroup(b.ReconcileClusterResourceTaskGroup())
 		initializeSecretsManagement = g.AddGroup(b.InitializeSecretsManagementTaskGroup().WithDependencies(reconcileIstioInternalLoadBalancingConfigMap))
@@ -264,11 +264,6 @@ func (r *Reconciler) setupShootReconciliationFlow(ctx context.Context, b *botani
 			SkipIf:       b.Shoot.HibernationEnabled || b.Shoot.IsSelfHosted(),
 			Dependencies: flow.NewTaskIDs(deployKubeAPIServerService),
 		})
-		_ = g.Add(flow.Task{
-			Name:         "Ensuring advertised addresses for the Shoot",
-			Fn:           b.UpdateAdvertisedAddresses,
-			Dependencies: flow.NewTaskIDs(initializeSecretsManagement, waitUntilKubeAPIServerServiceIsReady),
-		})
 		reconcileDNSRecords      = g.AddGroup(b.ReconcileDNSRecordsTaskGroup().WithDependencies(waitUntilKubeAPIServerServiceIsReady))
 		_                        = g.AddGroup(b.ReconcileBackupResourcesTaskGroup(flowCtx.allowBackup, flowCtx.isCopyOfBackupsRequired, flowCtx.skipReadiness))
 		waitUntilEtcdReady       = g.AddGroup(b.ReconcileETCDsTaskGroup(shootIsGarden, flowCtx.isRestoringHAControlPlane, flowCtx.skipReadiness))
@@ -285,48 +280,34 @@ func (r *Reconciler) setupShootReconciliationFlow(ctx context.Context, b *botani
 			Dependencies: flow.NewTaskIDs(destroySourceBackupEntry),
 		})
 		waitUntilExtensionResourcesBeforeKAPIReady = g.AddGroup(b.ReconcileExtensionsBeforeKubeAPIServerTaskGroup(flowCtx.skipReadiness))
-		deployKubeAPIServer                        = g.Add(flow.Task{
-			Name: "Deploying Kubernetes API server",
-			Fn: flow.TaskFn(func(ctx context.Context) error {
-				return b.DeployKubeAPIServer(ctx)
-			}).RetryUntilTimeout(defaultInterval, flowCtx.deployKubeAPIServerTaskTimeout),
-			SkipIf: b.Shoot.IsSelfHosted(),
-			Dependencies: flow.NewTaskIDs(
+		reconcileKubeAPIServer                     = g.AddGroup(b.ReconcileKubeAPIServerTaskGroup(flowCtx.skipReadiness, flowCtx.deployKubeAPIServerTaskTimeout).
+								WithDependencies(
 				initializeSecretsManagement,
 				waitUntilEtcdReady,
 				waitUntilKubeAPIServerServiceIsReady,
 				waitUntilExtensionResourcesBeforeKAPIReady,
-			).InsertIf(!flowCtx.hasNodesCIDR, waitUntilInfrastructureReady),
-		})
-		waitUntilKubeAPIServerIsReady = g.Add(flow.Task{
-			Name:         "Waiting until Kubernetes API server rolled out",
-			Fn:           b.Shoot.Components.ControlPlane.KubeAPIServer.Wait,
-			SkipIf:       b.Shoot.HibernationEnabled || flowCtx.skipReadiness || b.Shoot.IsSelfHosted(),
-			Dependencies: flow.NewTaskIDs(deployKubeAPIServer),
-		})
-		deployKubeAPIServerServiceSNISettings = g.Add(flow.Task{
-			Name:         "Deploying and waiting for Kubernetes API server service SNI settings in the Seed cluster",
-			Fn:           flow.TaskFn(b.DeployKubeAPIServerSNI).RetryUntilTimeout(defaultInterval, defaultTimeout),
-			SkipIf:       b.Shoot.IsSelfHosted(),
-			Dependencies: flow.NewTaskIDs(waitUntilKubeAPIServerIsReady),
+			).
+			WithDependenciesIf(!flowCtx.hasNodesCIDR, waitUntilInfrastructureReady))
+
+		_ = g.Add(flow.Task{
+			Name: "Ensuring advertised addresses for the Shoot",
+			Fn:   b.UpdateAdvertisedAddresses,
+			// During a domain migration, the new domain is advertised (and used in new kubeconfigs) only after it resolves
+			// and the kube-apiserver serves it.
+			Dependencies: flow.NewTaskIDs(initializeSecretsManagement, waitUntilKubeAPIServerServiceIsReady).
+				InsertIf(b.Shoot.PriorExternalClusterDomain != nil, reconcileDNSRecords, reconcileKubeAPIServer),
 		})
 		_ = g.Add(flow.Task{
 			Name:         "Cleaning up stale Istio ingress namespaces of Kubernetes API server services in the Seed cluster",
 			Fn:           flow.TaskFn(b.CleanupStaleIstioIngressNamespacesOfKubeAPIServerServices).RetryUntilTimeout(defaultInterval, defaultTimeout),
 			SkipIf:       b.Shoot.IsSelfHosted(),
-			Dependencies: flow.NewTaskIDs(deployKubeAPIServerServiceSNISettings),
-		})
-		_ = g.Add(flow.Task{
-			Name:         "Cleaning up stale Kubernetes API server services in the Seed cluster",
-			Fn:           flow.TaskFn(b.CleanupKubeAPIServerLoadBalancingServices).RetryUntilTimeout(defaultInterval, defaultTimeout),
-			SkipIf:       b.ShootUsesIstioTLSTermination(),
-			Dependencies: flow.NewTaskIDs(deployKubeAPIServerServiceSNISettings),
+			Dependencies: flow.NewTaskIDs(reconcileKubeAPIServer),
 		})
 		scaleEtcdAfterRestore = g.Add(flow.Task{
 			Name:         "Scaling main and events etcd after kube-apiserver is ready",
 			Fn:           flow.TaskFn(b.ScaleUpETCD).RetryUntilTimeout(defaultInterval, helper.GetEtcdDeployTimeout(b.Shoot, defaultTimeout)),
 			SkipIf:       !flowCtx.isRestoringHAControlPlane || b.Shoot.IsSelfHosted(),
-			Dependencies: flow.NewTaskIDs(waitUntilEtcdReady, waitUntilKubeAPIServerIsReady),
+			Dependencies: flow.NewTaskIDs(waitUntilEtcdReady, reconcileKubeAPIServer),
 		})
 		waitUntilEtcdScaledAfterRestore = g.Add(flow.Task{
 			Name:         "Waiting until main and events etcd scaled up after kube-apiserver is ready",
@@ -334,7 +315,7 @@ func (r *Reconciler) setupShootReconciliationFlow(ctx context.Context, b *botani
 			SkipIf:       !flowCtx.isRestoringHAControlPlane || flowCtx.skipReadiness || b.Shoot.IsSelfHosted(),
 			Dependencies: flow.NewTaskIDs(scaleEtcdAfterRestore),
 		})
-		waitUntilGardenerResourceManagerReady = g.AddGroup(b.ReconcileGardenerResourceManagerTaskGroup(true, flowCtx.skipReadiness).WithDependencies(waitUntilKubeAPIServerIsReady))
+		waitUntilGardenerResourceManagerReady = g.AddGroup(b.ReconcileGardenerResourceManagerTaskGroup(true, flowCtx.skipReadiness).WithDependencies(reconcileKubeAPIServer))
 		reconcileStaticControlPlanePods       = g.AddGroup(b.ReconcileStaticControlPlanePodsTaskGroup(false))
 		waitUntilControlPlaneReady            = g.AddGroup(b.ReconcileControlPlaneTaskGroup(flowCtx.skipReadiness))
 		_                                     = g.Add(flow.Task{
@@ -387,6 +368,15 @@ func (r *Reconciler) setupShootReconciliationFlow(ctx context.Context, b *botani
 			Name:         "Sync public service account signing keys to Garden cluster",
 			Fn:           b.SyncPublicServiceAccountKeys,
 			SkipIf:       b.Shoot.HibernationEnabled || !v1beta1helper.HasManagedIssuer(b.Shoot.GetInfo()),
+			Dependencies: flow.NewTaskIDs(initializeShootClients),
+		})
+		// TODO(DobromirNPeev): Remove this migration task after Gardener v1.166 has been released.
+		// Note: This migration targets resources inside a Shoot cluster. A Shoot can be hibernated for extended periods, during
+		// which its kube-apiserver is not running and the migration cannot be performed. The cleanup is best effort.
+		_ = g.Add(flow.Task{
+			Name:         "Removing obsolete vpa-in-place-updates mutated label from VerticalPodAutoscalers in the shoot",
+			Fn:           flow.TaskFn(b.RemoveVPAInPlaceUpdatesMutatedLabel).RetryUntilTimeout(defaultInterval, defaultTimeout),
+			SkipIf:       b.Shoot.HibernationEnabled || !b.Shoot.WantsVerticalPodAutoscaler,
 			Dependencies: flow.NewTaskIDs(initializeShootClients),
 		})
 		rewriteResourcesAddLabel = g.Add(flow.Task{
@@ -460,37 +450,12 @@ func (r *Reconciler) setupShootReconciliationFlow(ctx context.Context, b *botani
 					v1beta1helper.GetShootETCDEncryptionKeyRotationPhase(b.Shoot.GetInfo().Status.Credentials) == gardencorev1beta1.RotationPrepared)),
 			Dependencies: flow.NewTaskIDs(initializeShootClients, snapshotETCD),
 		})
-		deployKubeScheduler = g.Add(flow.Task{
-			Name: "Deploying Kubernetes scheduler",
-			Fn: flow.TaskFn(func(ctx context.Context) error {
-				return b.Shoot.Components.ControlPlane.KubeScheduler.Deploy(ctx)
-			}).RetryUntilTimeout(defaultInterval, defaultTimeout),
-			SkipIf:       b.Shoot.IsWorkerless || b.Shoot.IsSelfHosted(),
-			Dependencies: flow.NewTaskIDs(initializeSecretsManagement, waitUntilGardenerResourceManagerReady),
-		})
-		_ = g.Add(flow.Task{
-			Name:         "Reconciling Kubernetes vertical pod autoscaler",
-			Fn:           flow.TaskFn(b.DeployVerticalPodAutoscaler).RetryUntilTimeout(defaultInterval, defaultTimeout),
-			SkipIf:       b.Shoot.IsWorkerless || shootIsGarden,
-			Dependencies: flow.NewTaskIDs(initializeSecretsManagement, waitUntilGardenerResourceManagerReady),
-		})
-		_ = g.Add(flow.Task{
-			Name:         "Deploying dependency-watchdog shoot access resources",
-			Fn:           flow.TaskFn(b.DeployDependencyWatchdogAccess).RetryUntilTimeout(defaultInterval, defaultTimeout),
-			SkipIf:       b.Shoot.IsWorkerless || b.Shoot.IsSelfHosted(),
-			Dependencies: flow.NewTaskIDs(initializeSecretsManagement, waitUntilGardenerResourceManagerReady),
-		})
-		deployKubeControllerManager = g.Add(flow.Task{
-			Name:         "Deploying Kubernetes controller manager",
-			Fn:           flow.TaskFn(b.DeployKubeControllerManager).RetryUntilTimeout(defaultInterval, defaultTimeout),
-			SkipIf:       b.Shoot.IsSelfHosted(),
-			Dependencies: flow.NewTaskIDs(initializeSecretsManagement, deployCloudProviderSecret, waitUntilGardenerResourceManagerReady),
-		})
+		deployControlPlaneComponents        = g.AddGroup(b.DeployControlPlaneComponentsTaskGroup(shootIsGarden))
 		waitUntilKubeControllerManagerReady = g.Add(flow.Task{
 			Name:         "Waiting until kube-controller-manager reports readiness",
 			Fn:           b.Shoot.Components.ControlPlane.KubeControllerManager.Wait,
 			SkipIf:       flowCtx.skipReadiness || (!saKeyRotationPreparing && !caRotationPreparing) || b.Shoot.IsSelfHosted(),
-			Dependencies: flow.NewTaskIDs(deployKubeControllerManager),
+			Dependencies: flow.NewTaskIDs(deployControlPlaneComponents),
 		})
 		createNewServiceAccountSecrets = g.Add(flow.Task{
 			Name: "Creating new ServiceAccount secrets after creation of new signing key",
@@ -522,7 +487,7 @@ func (r *Reconciler) setupShootReconciliationFlow(ctx context.Context, b *botani
 		})
 		waitUntilExtensionResourcesAfterKAPIReady = g.AddGroup(b.ReconcileExtensionsAfterKubeAPIServerTaskGroup(flowCtx.skipReadiness).WithDependencies(initializeShootClients))
 		_                                         = g.AddGroup(b.ReconcileContainerRuntimeTaskGroup(flowCtx.skipReadiness))
-		waitUntilOperatingSystemConfigReady       = g.AddGroup(b.ReconcileOperatingSystemConfigTaskGroup(flowCtx.skipReadiness).WithDependencies(deleteBastions))
+		waitUntilOperatingSystemConfigReady       = g.AddGroup(b.ReconcileOperatingSystemConfigTaskGroup().WithDependencies(deleteBastions))
 		waitUntilShootNamespacesReady             = g.AddGroup(b.ReconcileShootNamespacesTaskGroup(flowCtx.skipReadiness))
 		syncPointReadyForSystemComponents         = flow.NewTaskIDs(
 			initializeShootClients,
@@ -549,7 +514,7 @@ func (r *Reconciler) setupShootReconciliationFlow(ctx context.Context, b *botani
 		reconcileSystemComponents = g.AddGroup(b.ReconcileSystemComponentsTaskGroup(flowCtx.kubeProxyEnabled, flowCtx.skipReadiness).WithDependencies(
 			ensureShootClusterIdentity,
 			initializeShootClients,
-			deployKubeScheduler,
+			deployControlPlaneComponents,
 		))
 		syncPointAllSystemComponentsDeployed = flow.NewTaskIDs(
 			reconcileSystemComponents,
@@ -573,6 +538,8 @@ func (r *Reconciler) setupShootReconciliationFlow(ctx context.Context, b *botani
 			waitUntilKubeRootCAConfigMapsUpdated,
 		))
 		_ = g.AddGroup(b.ReconcileExtensionsAfterWorkerTaskGroup(flowCtx.skipReadiness))
+		_ = g.AddGroup(b.DeleteStaleOperatingSystemConfigResourcesTaskGroup(flowCtx.skipReadiness))
+
 		_ = g.Add(flow.Task{
 			Name:         "Checking if we have dual-stack pod CIDRs in nodes",
 			Fn:           b.CheckPodCIDRsInNodes,
@@ -598,23 +565,6 @@ func (r *Reconciler) setupShootReconciliationFlow(ctx context.Context, b *botani
 			SkipIf:       b.Shoot.IsSelfHosted(),
 			Dependencies: flow.NewTaskIDs(deploySeedLogging),
 		})
-		nginxLBReady = g.Add(flow.Task{
-			Name:         "Waiting until nginx ingress LoadBalancer is ready",
-			Fn:           b.WaitUntilNginxIngressServiceIsReady,
-			SkipIf:       b.Shoot.IsWorkerless || b.Shoot.HibernationEnabled || !v1beta1helper.NginxIngressEnabled(b.Shoot.GetInfo().Spec.Addons) || b.Shoot.IsSelfHosted(),
-			Dependencies: flow.NewTaskIDs(initializeShootClients, waitUntilWorkerReady, ensureShootClusterIdentity),
-		})
-		_ = g.Add(flow.Task{
-			Name: "Deploying nginx ingress DNS record",
-			Fn: func(ctx context.Context) error {
-				if err := b.DeployOrDestroyIngressDNSRecord(ctx); err != nil {
-					return err
-				}
-				return b.RemoveTaskAnnotation(ctx, v1beta1constants.ShootTaskDeployDNSRecordIngress)
-			},
-			SkipIf:       b.Shoot.IsWorkerless || b.Shoot.HibernationEnabled || b.Shoot.IsSelfHosted(),
-			Dependencies: flow.NewTaskIDs(nginxLBReady),
-		})
 		waitUntilTunnelConnectionExists = g.Add(flow.Task{
 			Name:         "Waiting until the Kubernetes API server can connect to the Shoot workers",
 			Fn:           b.WaitUntilTunnelConnectionExists,
@@ -629,71 +579,20 @@ func (r *Reconciler) setupShootReconciliationFlow(ctx context.Context, b *botani
 			SkipIf:       b.Shoot.IsWorkerless || b.Shoot.HibernationEnabled,
 			Dependencies: flow.NewTaskIDs(waitUntilWorkerReady, waitUntilTunnelConnectionExists),
 		})
-		deployAlertmanager = g.Add(flow.Task{
-			Name:         "Reconciling Shoot Alertmanager",
-			Fn:           flow.TaskFn(b.DeployAlertManager).RetryUntilTimeout(defaultInterval, 2*time.Minute),
-			SkipIf:       b.Shoot.IsSelfHosted(),
-			Dependencies: flow.NewTaskIDs(initializeShootClients, waitUntilTunnelConnectionExists, waitUntilWorkerReady).InsertIf(!flowCtx.hasNodesCIDR, waitUntilInfrastructureReady),
-		})
-		waitUntilAlertmanagerReconciled = g.Add(flow.Task{
-			Name:         "Waiting until Shoot Alertmanager is reconciled",
-			Fn:           b.WaitForAlertManager,
-			SkipIf:       b.Shoot.IsSelfHosted(),
-			Dependencies: flow.NewTaskIDs(deployAlertmanager),
-		})
-		deployPrometheus = g.Add(flow.Task{
-			Name:         "Reconciling Shoot Prometheus",
-			Fn:           flow.TaskFn(b.DeployPrometheus).RetryUntilTimeout(defaultInterval, 2*time.Minute),
-			SkipIf:       b.Shoot.IsSelfHosted(),
-			Dependencies: flow.NewTaskIDs(initializeShootClients, waitUntilTunnelConnectionExists, waitUntilWorkerReady).InsertIf(!flowCtx.hasNodesCIDR, waitUntilInfrastructureReady),
-		})
-		waitUntilPrometheusReconciled = g.Add(flow.Task{
-			Name:         "Waiting until Shoot Prometheus is reconciled",
-			Fn:           b.WaitForPrometheus,
-			SkipIf:       b.Shoot.IsSelfHosted(),
-			Dependencies: flow.NewTaskIDs(deployPrometheus),
-		})
-		_ = g.Add(flow.Task{
-			Name:         "Deploying control plane blackbox-exporter",
-			Fn:           flow.TaskFn(b.ReconcileBlackboxExporterControlPlane).RetryUntilTimeout(defaultInterval, 2*time.Minute),
-			SkipIf:       b.Shoot.IsSelfHosted(),
-			Dependencies: flow.NewTaskIDs(initializeShootClients, waitUntilTunnelConnectionExists, waitUntilWorkerReady).InsertIf(!flowCtx.hasNodesCIDR, waitUntilInfrastructureReady),
-		})
-		_ = g.Add(flow.Task{
-			Name:         "Reconciling kube-state-metrics for Shoot in Seed for the monitoring stack",
-			Fn:           flow.TaskFn(b.DeployKubeStateMetrics).RetryUntilTimeout(defaultInterval, 2*time.Minute),
-			SkipIf:       b.Shoot.IsWorkerless || b.Shoot.IsSelfHosted(),
-			Dependencies: flow.NewTaskIDs(deployPrometheus, deployAlertmanager),
-		})
-		deployPlutonoForMonitoring = g.Add(flow.Task{
-			Name:         "Reconciling Plutono for Shoot in Seed for the monitoring stack",
-			Fn:           flow.TaskFn(b.DeployPlutono).RetryUntilTimeout(defaultInterval, 2*time.Minute),
-			SkipIf:       b.Shoot.IsSelfHosted(),
-			Dependencies: flow.NewTaskIDs(deployPrometheus, deployAlertmanager),
-		})
-		waitUntilPlutonoReconciled = g.Add(flow.Task{
-			Name:         "Waiting until Plutono for Shoot in Seed is reconciled",
-			Fn:           b.WaitForPlutono,
-			SkipIf:       b.Shoot.IsSelfHosted(),
-			Dependencies: flow.NewTaskIDs(deployPlutonoForLogging, deployPlutonoForMonitoring),
-		})
-		_ = g.Add(flow.Task{
-			Name:         "Deploying istio-basic-auth-server",
-			Fn:           flow.TaskFn(b.Shoot.Components.ControlPlane.IstioBasicAuthServer.Deploy).RetryUntilTimeout(defaultInterval, 2*time.Minute),
-			SkipIf:       b.Shoot.IsSelfHosted(),
-			Dependencies: flow.NewTaskIDs(waitUntilAlertmanagerReconciled, waitUntilPrometheusReconciled, waitUntilPlutonoReconciled),
-		})
+		reconcileObservabilityComponents = g.AddGroup(
+			b.ReconcileObservabilityTaskGroup().
+				WithDependencies(deploySeedLogging, deployPlutonoForLogging, initializeShootClients, waitUntilTunnelConnectionExists, waitUntilWorkerReady).
+				WithDependenciesIf(!flowCtx.hasNodesCIDR, waitUntilInfrastructureReady),
+		)
 
 		_ = g.AddGroup(b.HibernateControlPlaneTaskGroup(flowCtx.skipReadiness).WithDependencies(
 			initializeShootClients,
-			deployPrometheus,
-			deployAlertmanager,
-			deploySeedLogging,
+			reconcileObservabilityComponents,
 			waitUntilEtcdScaledAfterRestore,
 			// Hibernating the control plane destroys the kube-apiserver SNI resources, so it must not run concurrently
 			// with the task deploying and waiting for them. Otherwise, the deploy task fails waiting for the
 			// ManagedResource that is deleted in the meantime.
-			deployKubeAPIServerServiceSNISettings,
+			reconcileKubeAPIServer,
 		))
 		_ = g.Add(flow.Task{
 			Name: "Restarting control plane pods",
@@ -704,7 +603,7 @@ func (r *Reconciler) setupShootReconciliationFlow(ctx context.Context, b *botani
 				return b.RemoveTaskAnnotation(ctx, v1beta1constants.ShootTaskRestartControlPlanePods)
 			},
 			SkipIf:       !flowCtx.requestControlPlanePodsRestart || b.Shoot.IsSelfHosted(),
-			Dependencies: flow.NewTaskIDs(deployKubeControllerManager, waitUntilControlPlaneReady),
+			Dependencies: flow.NewTaskIDs(deployControlPlaneComponents, waitUntilControlPlaneReady),
 		})
 	)
 

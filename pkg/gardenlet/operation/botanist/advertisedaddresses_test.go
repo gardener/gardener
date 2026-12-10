@@ -71,6 +71,46 @@ var _ = Describe("AdvertisedAddresses", func() {
 			}))
 		})
 
+		It("returns the prior external address directly after the external address", func() {
+			botanist.Shoot.ExternalClusterDomain = new("foo.bar")
+			botanist.Shoot.PriorExternalClusterDomain = new("prior.foo.bar")
+			botanist.Shoot.InternalClusterDomain = new("baz.foo")
+
+			addresses, err := botanist.ToAdvertisedAddresses(ctx)
+			Expect(err).ToNot(HaveOccurred())
+
+			Expect(addresses).To(Equal([]gardencorev1beta1.ShootAdvertisedAddress{
+				{
+					Name: "external",
+					URL:  "https://api.foo.bar",
+				},
+				{
+					Name: "prior-external",
+					URL:  "https://api.prior.foo.bar",
+				},
+				{
+					Name: "internal",
+					URL:  "https://api.baz.foo",
+				},
+				{
+					Name: "service-account-issuer",
+					URL:  "https://api.baz.foo",
+				},
+			}))
+		})
+
+		It("returns no prior external address if no domain migration is running", func() {
+			botanist.Shoot.ExternalClusterDomain = new("foo.bar")
+
+			addresses, err := botanist.ToAdvertisedAddresses(ctx)
+			Expect(err).ToNot(HaveOccurred())
+
+			Expect(addresses).To(ConsistOf(gardencorev1beta1.ShootAdvertisedAddress{
+				Name: "external",
+				URL:  "https://api.foo.bar",
+			}))
+		})
+
 		It("returns internal and service-account-issuer addresses", func() {
 			botanist.Shoot.InternalClusterDomain = new("baz.foo")
 
@@ -303,6 +343,36 @@ var _ = Describe("AdvertisedAddresses", func() {
 			}))
 		})
 
+		It("ignores empty application label from ingress resources", func() {
+			ingress := &networkingv1.Ingress{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "ingress-1",
+					Namespace: shootNamespace.Name,
+					Labels: map[string]string{
+						v1beta1constants.LabelShootEndpointAdvertise:   "true",
+						v1beta1constants.LabelShootEndpointApplication: "",
+					},
+				},
+				Spec: networkingv1.IngressSpec{
+					TLS: []networkingv1.IngressTLS{
+						{
+							Hosts: []string{"foo.example.org"},
+						},
+					},
+				},
+			}
+
+			Expect(botanist.SeedClientSet.Client().Create(ctx, ingress)).To(Succeed())
+			items, err := botanist.GetIngressAdvertisedEndpoints(ctx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(items).To(HaveExactElements([]gardencorev1beta1.ShootAdvertisedAddress{
+				{
+					Name: "ingress/ingress-1/0/0",
+					URL:  "https://foo.example.org",
+				},
+			}))
+		})
+
 		It("returns valid endpoints with application from ingress resources", func() {
 			ingressA := &networkingv1.Ingress{
 				ObjectMeta: metav1.ObjectMeta{
@@ -421,6 +491,78 @@ var _ = Describe("AdvertisedAddresses", func() {
 				{
 					Name: "virtualservice/virtual-service-2/0",
 					URL:  "https://bar.example.org",
+				},
+			}))
+		})
+
+		It("ignores empty application label from virtual service resources", func() {
+			virtualService := &istionetworkingv1beta1.VirtualService{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "virtual-service-1",
+					Namespace: shootNamespace.Name,
+					Labels: map[string]string{
+						v1beta1constants.LabelShootEndpointAdvertise:   "true",
+						v1beta1constants.LabelShootEndpointApplication: "",
+					},
+				},
+				Spec: istioapinetworkingv1beta1.VirtualService{
+					Hosts: []string{"foo.example.org"},
+				},
+			}
+
+			Expect(botanist.SeedClientSet.Client().Create(ctx, virtualService)).To(Succeed())
+			items, err := botanist.GetVirtualServiceAdvertisedEndpoints(ctx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(items).To(HaveExactElements([]gardencorev1beta1.ShootAdvertisedAddress{
+				{
+					Name: "virtualservice/virtual-service-1/0",
+					URL:  "https://foo.example.org",
+				},
+			}))
+		})
+
+		It("returns valid endpoints with application from virtual service resources", func() {
+			virtualServiceA := &istionetworkingv1beta1.VirtualService{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "virtual-service-1",
+					Namespace: shootNamespace.Name,
+					Labels: map[string]string{
+						v1beta1constants.LabelShootEndpointAdvertise:   "true",
+						v1beta1constants.LabelShootEndpointApplication: "Dashboard",
+					},
+				},
+				Spec: istioapinetworkingv1beta1.VirtualService{
+					Hosts: []string{"foo.example.org"},
+				},
+			}
+			virtualServiceB := &istionetworkingv1beta1.VirtualService{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "virtual-service-2",
+					Namespace: shootNamespace.Name,
+					Labels: map[string]string{
+						v1beta1constants.LabelShootEndpointAdvertise:   "true",
+						v1beta1constants.LabelShootEndpointApplication: "victoria-metrics--victoria-logs",
+					},
+				},
+				Spec: istioapinetworkingv1beta1.VirtualService{
+					Hosts: []string{"bar.example.org"},
+				},
+			}
+
+			Expect(botanist.SeedClientSet.Client().Create(ctx, virtualServiceA)).To(Succeed())
+			Expect(botanist.SeedClientSet.Client().Create(ctx, virtualServiceB)).To(Succeed())
+			items, err := botanist.GetVirtualServiceAdvertisedEndpoints(ctx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(items).To(HaveExactElements([]gardencorev1beta1.ShootAdvertisedAddress{
+				{
+					Name:        "virtualservice/virtual-service-1/0",
+					URL:         "https://foo.example.org",
+					Application: new("Dashboard"),
+				},
+				{
+					Name:        "virtualservice/virtual-service-2/0",
+					URL:         "https://bar.example.org",
+					Application: new("victoria-metrics--victoria-logs"),
 				},
 			}))
 		})

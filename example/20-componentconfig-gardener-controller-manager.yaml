@@ -39,7 +39,7 @@ controllers:
   seedReference:
     concurrentSyncs: 5
   seedReferenceAllowlist:
-    concurrentSyncs: 100
+    concurrentSyncs: 5
   shootMaintenance:
     concurrentSyncs: 5
   # enableShootControlPlaneRestarter: true

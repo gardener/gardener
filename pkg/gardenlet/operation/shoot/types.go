@@ -14,6 +14,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	v1beta1helper "github.com/gardener/gardener/pkg/api/core/v1beta1/helper"
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	"github.com/gardener/gardener/pkg/component"
 	"github.com/gardener/gardener/pkg/component/autoscaling/clusterautoscaler"
@@ -97,8 +98,15 @@ type Shoot struct {
 	InternalClusterDomain *string
 	// ExternalClusterDomain is nil if Shoot.Spec.DNS.Domain is unset.
 	ExternalClusterDomain *string
+	// PriorExternalClusterDomain is the external domain which is replaced during a running domain migration.
+	// It is nil if no domain migration is running, or if ExternalClusterDomain is nil, e.g. because the builder
+	// removed the shoot DNS with WithoutShootDNS.
+	PriorExternalClusterDomain *string
 	// ExternalDomain is nil if Shoot.Spec.DNS.Domain is unset.
 	ExternalDomain *gardenerutils.Domain
+	// PriorExternalDomain holds the domain information of PriorExternalClusterDomain, which can differ from
+	// ExternalDomain in provider, zone and credentials. It is nil if PriorExternalClusterDomain is nil.
+	PriorExternalDomain *gardenerutils.Domain
 
 	Purpose                                 gardencorev1beta1.ShootPurpose
 	IsWorkerless                            bool
@@ -123,6 +131,9 @@ type Shoot struct {
 	EncryptedResources                      []string
 	ServiceAccountIssuerHostname            *string
 	StorageVersionMigratorEnabled           bool
+
+	// LiveMigrationRole is the role this gardenlet's seed plays in a live control plane migration.
+	LiveMigrationRole v1beta1helper.LiveMigrationRole
 
 	Components *Components
 }
@@ -180,8 +191,8 @@ type Extensions struct {
 	ContainerRuntime                containerruntime.Interface
 	ControlPlane                    controlplane.Interface
 	ExternalDNSRecord               dnsrecord.Interface
+	PriorExternalDNSRecord          dnsrecord.Interface
 	InternalDNSRecord               dnsrecord.Interface
-	IngressDNSRecord                dnsrecord.Interface
 	SelfHostedShootIngressDNSRecord dnsrecord.Interface
 	Extension                       extension.Interface
 	Infrastructure                  infrastructure.Interface
@@ -210,7 +221,6 @@ type SystemComponents struct {
 // Addons contains references for the addons.
 type Addons struct {
 	KubernetesDashboard kubernetesdashboard.Interface
-	NginxIngress        component.Deployer
 }
 
 // Networks contains pre-calculated subnets and IP address for various components.

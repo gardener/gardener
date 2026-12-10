@@ -5,6 +5,7 @@
 package project_test
 
 import (
+	"slices"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -152,6 +153,79 @@ var _ = Describe("Project controller tests", func() {
 		Eventually(func() error {
 			return testClient.Get(ctx, client.ObjectKeyFromObject(project), project)
 		}).Should(BeNotFoundError())
+	})
+
+	It("should remove ServiceAccount members referencing the released namespace from other projects", func() {
+		waitForProjectPhase(project, gardencorev1beta1.ProjectReady)
+
+		otherProjectName := "test-" + utils.ComputeSHA256Hex([]byte(testRunID + CurrentSpecReport().LeafNodeLocation.String() + "-other"))[:5]
+		otherProject := &gardencorev1beta1.Project{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:   otherProjectName,
+				Labels: map[string]string{testID: testRunID},
+			},
+			Spec: gardencorev1beta1.ProjectSpec{
+				Namespace: new("garden-" + otherProjectName),
+				Owner:     &rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "foo", Namespace: *project.Spec.Namespace},
+				Members: []gardencorev1beta1.ProjectMember{
+					{
+						Subject: rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "foo", Namespace: *project.Spec.Namespace},
+						Roles:   []string{gardencorev1beta1.ProjectMemberViewer},
+					},
+					{
+						Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "system:serviceaccount:" + *project.Spec.Namespace + ":bar"},
+						Roles:   []string{gardencorev1beta1.ProjectMemberViewer},
+					},
+					{
+						Subject: rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "baz", Namespace: "garden-unrelated"},
+						Roles:   []string{gardencorev1beta1.ProjectMemberViewer},
+					},
+					{
+						Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "human"},
+						Roles:   []string{gardencorev1beta1.ProjectMemberViewer},
+					},
+				},
+			},
+		}
+
+		By("Create other Project")
+		Expect(testClient.Create(ctx, otherProject)).To(Succeed())
+
+		DeferCleanup(func() {
+			By("Delete other Project")
+			Expect(client.IgnoreNotFound(testClient.Delete(ctx, otherProject))).To(Succeed())
+			Eventually(func() error {
+				return testClient.Get(ctx, client.ObjectKeyFromObject(otherProject), otherProject)
+			}).Should(BeNotFoundError())
+		})
+
+		By("Delete Project")
+		Expect(testClient.Delete(ctx, project)).To(Succeed())
+
+		By("Wait for Project to be gone")
+		Eventually(func() error {
+			return testClient.Get(ctx, client.ObjectKeyFromObject(project), project)
+		}).Should(BeNotFoundError())
+
+		By("Ensure ServiceAccount members referencing the released namespace are removed from the other Project")
+		Eventually(func(g Gomega) []rbacv1.Subject {
+			g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(otherProject), otherProject)).To(Succeed())
+
+			subjects := make([]rbacv1.Subject, 0, len(otherProject.Spec.Members))
+			for _, member := range otherProject.Spec.Members {
+				subjects = append(subjects, member.Subject)
+			}
+			return subjects
+		}).Should(And(
+			Not(ContainElement(rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "foo", Namespace: *project.Spec.Namespace})),
+			Not(ContainElement(rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "system:serviceaccount:" + *project.Spec.Namespace + ":bar"})),
+			ContainElement(rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "baz", Namespace: "garden-unrelated"}),
+			ContainElement(rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "human"}),
+		))
+
+		By("Ensure the ownership is reassigned away from the released namespace")
+		Expect(otherProject.Spec.Owner).NotTo(Equal(&rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "foo", Namespace: *project.Spec.Namespace}))
+		Expect(otherProject.Annotations).To(HaveKeyWithValue("project.gardener.cloud/previous-owner", "foo"))
 	})
 
 	It("should not release the project as long as it still contains shoots", func() {
@@ -539,6 +613,44 @@ var _ = Describe("Project controller tests", func() {
 			By("Ensure RoleBinding is recreated")
 			Eventually(func(g Gomega) {
 				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(roleBinding), roleBinding)).To(Succeed(), "should recreate RoleBinding %s", roleBinding.GetName())
+			}).Should(Succeed())
+		})
+
+		It("should delete stale extension ClusterRole and RoleBinding", func() {
+			By("Add new member with extension role")
+			patch := client.MergeFrom(project.DeepCopy())
+			project.Spec.Members = append(project.Spec.Members, gardencorev1beta1.ProjectMember{
+				Subject: rbacv1.Subject{
+					APIGroup: rbacv1.GroupName,
+					Kind:     rbacv1.UserKind,
+					Name:     testUserName,
+				},
+				Role: "extension:stale",
+			})
+			Expect(testClient.Patch(ctx, project, patch)).To(Succeed())
+
+			By("Wait until ClusterRole and RoleBinding are created")
+			var (
+				clusterRole = &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "gardener.cloud:extension:project:" + project.Name + ":stale"}}
+				roleBinding = &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "gardener.cloud:extension:project:" + project.Name + ":stale", Namespace: projectNamespaceKey.Name}}
+			)
+
+			Eventually(func(g Gomega) {
+				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(clusterRole), clusterRole)).To(Succeed())
+				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(roleBinding), roleBinding)).To(Succeed())
+			}).Should(Succeed())
+
+			By("Remove member with extension role")
+			patch = client.MergeFrom(project.DeepCopy())
+			project.Spec.Members = slices.DeleteFunc(project.Spec.Members, func(member gardencorev1beta1.ProjectMember) bool {
+				return member.Role == "extension:stale"
+			})
+			Expect(testClient.Patch(ctx, project, patch)).To(Succeed())
+
+			By("Ensure ClusterRole and RoleBinding are deleted")
+			Eventually(func(g Gomega) {
+				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(clusterRole), clusterRole)).To(BeNotFoundError())
+				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(roleBinding), roleBinding)).To(BeNotFoundError())
 			}).Should(Succeed())
 		})
 

@@ -16,6 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	gardenletconfigv1alpha1 "github.com/gardener/gardener/pkg/apis/config/gardenlet/v1alpha1"
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
@@ -155,6 +156,53 @@ var _ = Describe("SeedEventHandler", func() {
 				Request{APIVersion: "v1", Kind: "Secret", Namespace: "garden", Name: "secret-a"},
 				Request{APIVersion: "v1", Kind: "Secret", Namespace: "garden", Name: "secret-b"},
 			))
+		})
+	})
+})
+
+var _ = Describe("HasSeedNamesAnnotation", func() {
+	var p predicate.Predicate
+
+	BeforeEach(func() {
+		p = HasSeedNamesAnnotation()
+	})
+
+	annotated := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{"seed.gardener.cloud/names": "seed-a"}}}
+	unannotated := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{}}
+
+	Describe("#Create", func() {
+		It("should pass an annotated object", func() {
+			Expect(p.Create(event.CreateEvent{Object: annotated})).To(BeTrue())
+		})
+
+		It("should drop an unannotated object", func() {
+			Expect(p.Create(event.CreateEvent{Object: unannotated})).To(BeFalse())
+		})
+	})
+
+	Describe("#Update", func() {
+		It("should pass when the new object is annotated", func() {
+			Expect(p.Update(event.UpdateEvent{ObjectOld: unannotated, ObjectNew: annotated})).To(BeTrue())
+		})
+
+		It("should pass when only the old object is annotated", func() {
+			Expect(p.Update(event.UpdateEvent{ObjectOld: annotated, ObjectNew: unannotated})).To(BeTrue())
+		})
+
+		It("should drop when neither object is annotated", func() {
+			Expect(p.Update(event.UpdateEvent{ObjectOld: unannotated, ObjectNew: unannotated})).To(BeFalse())
+		})
+	})
+
+	Describe("#Delete", func() {
+		It("should drop an annotated object", func() {
+			Expect(p.Delete(event.DeleteEvent{Object: annotated})).To(BeFalse())
+		})
+	})
+
+	Describe("#Generic", func() {
+		It("should drop an annotated object", func() {
+			Expect(p.Generic(event.GenericEvent{Object: annotated})).To(BeFalse())
 		})
 	})
 })

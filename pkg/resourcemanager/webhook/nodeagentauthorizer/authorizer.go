@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	machinev1alpha1 "github.com/gardener/machine-controller-manager/pkg/apis/machine/v1alpha1"
 	"github.com/go-logr/logr"
@@ -28,10 +29,10 @@ import (
 	auth "k8s.io/apiserver/pkg/authorization/authorizer"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	extensionsv1alpha1helper "github.com/gardener/gardener/pkg/api/extensions/v1alpha1/helper"
 	nodeagentconfigv1alpha1 "github.com/gardener/gardener/pkg/apis/config/nodeagent/v1alpha1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
-	"github.com/gardener/gardener/pkg/component/kubernetes/adminaccess"
 	"github.com/gardener/gardener/pkg/utils"
 	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
 )
@@ -47,11 +48,6 @@ func NewAuthorizer(logger logr.Logger, sourceClient, targetClient client.Client,
 	}
 }
 
-const (
-	valitailTokenSecretName               = "gardener-valitail"
-	openTelemetryCollectorTokenSecretName = "gardener-opentelemetry-collector"
-)
-
 var (
 	certificateSigningRequestResource = certificatesv1.Resource("certificatesigningrequests")
 	eventCoreResource                 = corev1.Resource("events")
@@ -61,15 +57,16 @@ var (
 	podResource                       = corev1.Resource("pods")
 	secretsResource                   = corev1.Resource("secrets")
 
-	oscDecoder runtime.Decoder
+	decoder runtime.Decoder
 )
 
 func init() {
 	scheme := runtime.NewScheme()
 	utilruntime.Must(extensionsv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(nodeagentconfigv1alpha1.AddToScheme(scheme))
 	ser := jsonserializer.NewSerializerWithOptions(jsonserializer.DefaultMetaFactory, scheme, scheme, jsonserializer.SerializerOptions{Yaml: true, Pretty: false, Strict: false})
-	versions := schema.GroupVersions([]schema.GroupVersion{extensionsv1alpha1.SchemeGroupVersion})
-	oscDecoder = serializer.NewCodecFactory(scheme).CodecForVersions(nil, ser, nil, versions)
+	codecFactory := serializer.NewCodecFactory(scheme)
+	decoder = codecFactory.CodecForVersions(nil, ser, nil, schema.GroupVersions([]schema.GroupVersion{extensionsv1alpha1.SchemeGroupVersion, nodeagentconfigv1alpha1.SchemeGroupVersion}))
 }
 
 type authorizer struct {
@@ -182,17 +179,57 @@ func (a *authorizer) authorizeLease(ctx context.Context, log logr.Logger, machin
 		return auth.DecisionDeny, reason, err
 	}
 
-	allowedLeases := []string{"gardener-node-agent-" + node.Name}
-	if node.Labels[v1beta1constants.LabelWorkerPoolGardenerNodeAgentSecretName] != "" {
-		allowedLeases = append(allowedLeases, node.Labels[v1beta1constants.LabelWorkerPoolGardenerNodeAgentSecretName])
+	if attrs.GetNamespace() != metav1.NamespaceSystem {
+		log.Info("Denying authorization because gardener-node-agent is not allowed to access leases outside the namespace", "nodeName", node.Name, "machineName", machineName, "leaseName", attrs.GetName(), "leaseNamespace", attrs.GetNamespace())
+		return auth.DecisionDeny, fmt.Sprintf("gardener-node-agent can only access leases in the %q namespace", metav1.NamespaceSystem), nil
 	}
 
-	if (attrs.GetVerb() != "create" && !slices.Contains(allowedLeases, attrs.GetName())) || attrs.GetNamespace() != metav1.NamespaceSystem {
-		log.Info("Denying authorization because gardener-node-agent is not allowed to access the lease", "nodeName", node.Name, "machineName", machineName, "leaseName", attrs.GetName())
-		return auth.DecisionDeny, fmt.Sprintf("this gardener-node-agent can only access leases %v in %q namespace", allowedLeases, metav1.NamespaceSystem), nil
+	// The name of a Lease is not part of the SubjectAccessReview for 'create' requests, hence it cannot be verified
+	// here. Creating an arbitrary Lease does not grant any privileges (leader-election Leases already exist and cannot
+	// be seized via 'create'), so 'create' is allowed unconditionally.
+	if attrs.GetVerb() == "create" {
+		return auth.DecisionAllow, "", nil
 	}
 
-	return auth.DecisionAllow, "", nil
+	// gardener-node-agent accesses its own heartbeat Lease (named after the node) and the serial-reconciliation
+	// leader-election Lease (named after the operating system config secret) of its worker pool. Both names carry the
+	// gardener-node-agent- prefix. gardener-node-agent sets up the leader-election Lease watch for every node (it is
+	// driven by the node-agent's own configuration, not by the gardener-node-agent-secret-name Node label), so reading
+	// leases must not depend on that label being observed yet: 'get'/'list'/'watch' are allowed for any Lease with the
+	// gardener-node-agent- prefix. Reading leases grants no privilege escalation; only holding the lock
+	// ('update'/'patch') does.
+	if slices.Contains([]string{"get", "list", "watch"}, attrs.GetVerb()) {
+		if !strings.HasPrefix(attrs.GetName(), gardenerutils.NodeLeasePrefix) {
+			log.Info("Denying authorization because gardener-node-agent is not allowed to read the lease", "nodeName", node.Name, "machineName", machineName, "leaseName", attrs.GetName())
+			return auth.DecisionDeny, fmt.Sprintf("gardener-node-agent can only read leases with the %q prefix", gardenerutils.NodeLeasePrefix), nil
+		}
+		return auth.DecisionAllow, "", nil
+	}
+
+	// For 'update'/'patch' the Lease name must match either the node's own heartbeat Lease or the worker pool's
+	// serial-reconciliation leader-election Lease. The node's heartbeat Lease is the common case and can be checked
+	// without a client call, so verify it first to avoid the operating system config secret 'get' below.
+	if attrs.GetName() == gardenerutils.NodeAgentLeaseName(node.Name) {
+		return auth.DecisionAllow, "", nil
+	}
+
+	// The worker pool's serial-reconciliation leader-election Lease is named after the operating system config secret.
+	// Its name is derived from the gardener-node-agent-secret-name Node label whose immutability is enforced by the
+	// node-agent-restriction webhook, and writing it is only allowed when serial reconciliation is enabled for the
+	// worker pool.
+	if oscSecretName := node.Labels[v1beta1constants.LabelWorkerPoolGardenerNodeAgentSecretName]; oscSecretName != "" && attrs.GetName() == oscSecretName {
+		oscSecret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: oscSecretName, Namespace: metav1.NamespaceSystem}}
+		if err := a.targetClient.Get(ctx, client.ObjectKeyFromObject(oscSecret), oscSecret); err != nil {
+			if !apierrors.IsNotFound(err) {
+				return auth.DecisionDeny, "", fmt.Errorf("error getting operating system config secret %q: %w", oscSecretName, err)
+			}
+		} else if oscSecret.Annotations[v1beta1constants.AnnotationNodeAgentSerialOSCReconciliation] == "true" {
+			return auth.DecisionAllow, "", nil
+		}
+	}
+
+	log.Info("Denying authorization because gardener-node-agent is not allowed to write the lease", "nodeName", node.Name, "machineName", machineName, "leaseName", attrs.GetName())
+	return auth.DecisionDeny, fmt.Sprintf("this gardener-node-agent is not allowed to write lease %q in %q namespace", attrs.GetName(), metav1.NamespaceSystem), nil
 }
 
 func (a *authorizer) authorizeNode(ctx context.Context, log logr.Logger, machineName string, attrs auth.Attributes) (auth.Decision, string, error) {
@@ -302,15 +339,11 @@ func (a *authorizer) authorizeSecret(ctx context.Context, log logr.Logger, machi
 		return auth.DecisionDeny, reason, nil
 	}
 
-	validSecrets := []string{
-		valitailTokenSecretName,
-		openTelemetryCollectorTokenSecretName,
-		gardenerutils.SecretNamePrefixShootAccess + v1beta1constants.DeploymentNameKubeControllerManager,
-		gardenerutils.SecretNamePrefixShootAccess + v1beta1constants.DeploymentNameKubeScheduler,
-		gardenerutils.SecretNamePrefixShootAccess + v1beta1constants.ETCDMain,
-		gardenerutils.SecretNamePrefixShootAccess + v1beta1constants.ETCDEvents,
-		gardenerutils.SecretNamePrefixShootAccess + adminaccess.ShootAccessSecretNameSuffix,
-	}
+	// The access tokens a node-agent may read (e.g. the observability token or, for self-hosted shoots, the control
+	// plane component tokens) are derived from the worker pool's own operating system config, see
+	// authorizedSecretNamesFromOSCSecret below. This way a node-agent is only authorized for the tokens its pool
+	// actually syncs.
+	var validSecrets []string
 
 	if a.machineNamespace != nil {
 		machine := &machinev1alpha1.Machine{}
@@ -338,11 +371,11 @@ func (a *authorizer) authorizeSecret(ctx context.Context, log logr.Logger, machi
 				hostname = node.Labels[corev1.LabelHostname]
 			}
 
-			secretRefNames, err := secretRefNamesFromOSCSecret(oscSecret, hostname)
+			authorizedSecretNames, err := authorizedSecretNamesFromOSCSecret(oscSecret, hostname)
 			if err != nil {
-				return auth.DecisionDeny, "", fmt.Errorf("error reading secretRef names from OSC secret %q: %w", oscSecretName, err)
+				return auth.DecisionDeny, "", fmt.Errorf("error reading authorized secret names from OSC secret %q: %w", oscSecretName, err)
 			}
-			validSecrets = append(validSecrets, secretRefNames...)
+			validSecrets = append(validSecrets, authorizedSecretNames...)
 		}
 	} else {
 		var nodeNotFound bool
@@ -368,11 +401,11 @@ func (a *authorizer) authorizeSecret(ctx context.Context, log logr.Logger, machi
 			for _, oscSecret := range oscSecretList.Items {
 				validSecrets = append(validSecrets, oscSecret.Name)
 
-				secretRefNames, err := secretRefNamesFromOSCSecret(&oscSecret, "")
+				authorizedSecretNames, err := authorizedSecretNamesFromOSCSecret(&oscSecret, "")
 				if err != nil {
-					return auth.DecisionDeny, "", fmt.Errorf("error reading secretRef names from OSC secret %q: %w", oscSecret.Name, err)
+					return auth.DecisionDeny, "", fmt.Errorf("error reading authorized secret names from OSC secret %q: %w", oscSecret.Name, err)
 				}
-				validSecrets = append(validSecrets, secretRefNames...)
+				validSecrets = append(validSecrets, authorizedSecretNames...)
 			}
 		} else {
 			// Verify that the secret from node label is an operating system config secret.
@@ -381,11 +414,11 @@ func (a *authorizer) authorizeSecret(ctx context.Context, log logr.Logger, machi
 				if oscSecret.Name == node.Labels[v1beta1constants.LabelWorkerPoolGardenerNodeAgentSecretName] {
 					validSecrets = append(validSecrets, oscSecret.Name)
 
-					secretRefNames, err := secretRefNamesFromOSCSecret(&oscSecret, hostname)
+					authorizedSecretNames, err := authorizedSecretNamesFromOSCSecret(&oscSecret, hostname)
 					if err != nil {
-						return auth.DecisionDeny, "", fmt.Errorf("error reading secretRef names from OSC secret %q: %w", oscSecret.Name, err)
+						return auth.DecisionDeny, "", fmt.Errorf("error reading authorized secret names from OSC secret %q: %w", oscSecret.Name, err)
 					}
-					validSecrets = append(validSecrets, secretRefNames...)
+					validSecrets = append(validSecrets, authorizedSecretNames...)
 					break
 				}
 			}
@@ -400,22 +433,56 @@ func (a *authorizer) authorizeSecret(ctx context.Context, log logr.Logger, machi
 	return auth.DecisionAllow, "", nil
 }
 
-func secretRefNamesFromOSCSecret(secret *corev1.Secret, hostname string) ([]string, error) {
+func authorizedSecretNamesFromOSCSecret(secret *corev1.Secret, hostname string) ([]string, error) {
 	oscRaw, ok := secret.Data[nodeagentconfigv1alpha1.DataKeyOperatingSystemConfig]
 	if !ok {
 		return nil, nil
 	}
 
 	osc := &extensionsv1alpha1.OperatingSystemConfig{}
-	if err := runtime.DecodeInto(oscDecoder, oscRaw, osc); err != nil {
+	if err := runtime.DecodeInto(decoder, oscRaw, osc); err != nil {
 		return nil, fmt.Errorf("unable to decode OSC from secret %q: %w", secret.Name, err)
 	}
 
 	var names []string
 	for _, file := range append(osc.Spec.Files, osc.Status.ExtensionFiles...) {
-		if file.Content.SecretRef != nil && (hostname == "" || file.HostName == nil || *file.HostName == hostname) {
+		if hostname != "" && file.HostName != nil && *file.HostName != hostname {
+			continue
+		}
+
+		if file.Content.SecretRef != nil {
 			names = append(names, file.Content.SecretRef.Name)
 		}
+
+		// The access tokens the node-agent is allowed to sync (e.g. the control plane component tokens of self-hosted
+		// shoots) are declared in its own configuration file embedded in the OSC. Reading them from there ensures that
+		// only the node-agents of worker pools which actually sync these tokens are authorized to access them.
+		if file.Content.Inline != nil && strings.HasPrefix(file.Path, nodeagentconfigv1alpha1.BaseDir+"/config-") {
+			tokenSecretNames, err := tokenSecretNamesFromNodeAgentConfigFile(file.Content.Inline)
+			if err != nil {
+				return nil, err
+			}
+			names = append(names, tokenSecretNames...)
+		}
+	}
+
+	return names, nil
+}
+
+func tokenSecretNamesFromNodeAgentConfigFile(inline *extensionsv1alpha1.FileContentInline) ([]string, error) {
+	data, err := extensionsv1alpha1helper.Decode(inline.Encoding, []byte(inline.Data))
+	if err != nil {
+		return nil, fmt.Errorf("unable to decode node-agent config file content: %w", err)
+	}
+
+	config := &nodeagentconfigv1alpha1.NodeAgentConfiguration{}
+	if err := runtime.DecodeInto(decoder, data, config); err != nil {
+		return nil, fmt.Errorf("unable to decode node-agent config: %w", err)
+	}
+
+	var names []string
+	for _, syncConfig := range config.Controllers.Token.SyncConfigs {
+		names = append(names, syncConfig.SecretName)
 	}
 
 	return names, nil

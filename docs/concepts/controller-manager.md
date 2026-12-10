@@ -305,6 +305,8 @@ Also, it generates `Event`s to provide further information about its operations.
 
 When a `Project` is marked for deletion, the controller ensures that there are no `Shoots` left in the project namespace.
 Once all `Shoots` are gone, the `Namespace` and `Project` are released.
+As the released namespace can be reused by a future `Project`, the controller also removes any `ServiceAccount` members residing in this namespace from the `.spec.members` of all other `Project`s.
+If such a `ServiceAccount` is also the `.spec.owner` of another `Project`, the ownership is reassigned to the first remaining member (or to a placeholder owner flagging the `Project` for manual intervention if no members are left), and the previous owner is recorded in the `project.gardener.cloud/previous-owner` annotation.
 
 #### ["Stale Projects" Reconciler](../../pkg/controllermanager/controller/project/stale)
 
@@ -425,6 +427,10 @@ The reconciler covers all five reference paths in the embedded `SeedSpec`:
 On each reconciliation the controller scans all `Gardenlet` and `ManagedSeed` objects, collects every seed name whose embedded `SeedSpec` references the reconciled object, and writes that set (sorted, comma-separated) as the annotation value.
 The annotation is removed when no seed references the object any longer.
 Because the annotation is always recomputed from the full current state, it is self-healing: a missed event or a controller restart will never leave a stale entry.
+
+The vast majority of `Secret`s and `ConfigMap`s in the garden cluster are not referenced by any `Seed`.
+To avoid enqueuing all of them (which would be especially expensive on controller restart, when the informer replays every object as a create event), the `Secret`/`ConfigMap`/`WorkloadIdentity` watches only enqueue objects that already carry the `seed.gardener.cloud/names` annotation.
+Objects that have only just become referenced do not yet carry the annotation, but they are enqueued via the `Gardenlet`/`ManagedSeed` watches, which map each change directly to the referenced objects — so they are never missed.
 
 Operators who manage `Seed` objects directly (without a `Gardenlet` or `ManagedSeed`) must annotate the referenced resources manually.
 

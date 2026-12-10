@@ -62,23 +62,23 @@ KUBE_API_LINTER            := $(TOOLS_BIN_DIR)/kube-api-linter.so
 
 # default tool versions
 # renovate: datasource=github-releases depName=helm/helm
-HELM_VERSION ?= v4.3.1
+HELM_VERSION ?= v4.3.2
 # renovate: datasource=github-releases depName=kubernetes-sigs/kind
 KIND_VERSION ?= v0.33.0
 # renovate: datasource=github-releases depName=kubernetes/kubernetes
-KUBECTL_VERSION ?= v1.37.2
+KUBECTL_VERSION ?= v1.37.4
 # renovate: datasource=github-releases depName=kubernetes-sigs/kustomize extractVersion=^kustomize\/(?<version>.*)$
 KUSTOMIZE_VERSION ?= v5.8.3
 # renovate: datasource=github-releases depName=prometheus/prometheus
-PROMTOOL_VERSION ?= 3.15.1
+PROMTOOL_VERSION ?= 3.16.0
 # renovate: datasource=github-releases depName=protocolbuffers/protobuf
 PROTOC_VERSION ?= v36.2
 # renovate: datasource=github-releases depName=GoogleContainerTools/skaffold
 SKAFFOLD_VERSION ?= v2.25.0
 # renovate: datasource=github-releases depName=mikefarah/yq
-YQ_VERSION ?= v4.54.1
+YQ_VERSION ?= v4.54.3
 # renovate: datasource=github-releases depName=crate-ci/typos
-TYPOS_VERSION ?= v1.52.0
+TYPOS_VERSION ?= v1.53.0
 
 # tool versions from go.mod
 CONTROLLER_GEN_VERSION     ?= $(call version_gomod,sigs.k8s.io/controller-tools)

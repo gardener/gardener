@@ -168,6 +168,7 @@ func VerifyBastion(tc *ShootContext) {
 				var err error
 				bastionConnection, err = sshutils.Dial(ctx, bastionAddr,
 					sshutils.WithUser("gardener"), sshutils.WithPrivateKey(bastionSSHKey),
+					sshutils.WithKnownHostFallback(),
 				)
 				return err
 			}).Should(Succeed())
@@ -181,6 +182,7 @@ func VerifyBastion(tc *ShootContext) {
 				nodeConnection, err = sshutils.Dial(ctx, addr,
 					sshutils.WithProxyConnection(bastionConnection),
 					sshutils.WithUser("gardener"), sshutils.WithPrivateKeyBytes(nodeSSHKey),
+					sshutils.WithKnownHostFallback(),
 				)
 				return err
 			}).Should(Succeed())

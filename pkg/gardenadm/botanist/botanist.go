@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
-	machinev1alpha1 "github.com/gardener/machine-controller-manager/pkg/apis/machine/v1alpha1"
 	"github.com/go-logr/logr"
 	"github.com/spf13/afero"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/uuid"
 	"k8s.io/client-go/rest"
@@ -27,8 +29,10 @@ import (
 	gardenletconfigv1alpha1 "github.com/gardener/gardener/pkg/apis/config/gardenlet/v1alpha1"
 	gardencorev1 "github.com/gardener/gardener/pkg/apis/core/v1"
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
+	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
 	"github.com/gardener/gardener/pkg/client/kubernetes"
 	fakekubernetes "github.com/gardener/gardener/pkg/client/kubernetes/fake"
+	"github.com/gardener/gardener/pkg/extensions"
 	"github.com/gardener/gardener/pkg/gardenadm"
 	gardenadmadmission "github.com/gardener/gardener/pkg/gardenadm/admission"
 	"github.com/gardener/gardener/pkg/gardenlet/operation"
@@ -39,10 +43,15 @@ import (
 	sshutils "github.com/gardener/gardener/pkg/utils/ssh"
 )
 
-// GardenadmBaseDir is the directory that gardenadm works with for storing information, transferring manifests, etc.
-// NB: We don't use filepath.Join here, because we explicitly need Linux path separators for the target machine,
-// even when running `gardenadm bootstrap` on Windows.
-const GardenadmBaseDir = "/var/lib/gardenadm"
+const (
+	// GardenadmBaseDir is the directory that gardenadm works with for storing information, transferring manifests, etc.
+	// NB: We don't use filepath.Join here, because we explicitly need Linux path separators for the target machine,
+	// even when running `gardenadm bootstrap` on Windows.
+	GardenadmBaseDir = "/var/lib/gardenadm"
+
+	// shootUIDFileName is the name of the file storing the UID of the Shoot cluster.
+	shootUIDFileName = "shoot-uid"
+)
 
 // GardenadmBotanist is a struct which has methods that perform operations for a self-hosted shoot cluster.
 type GardenadmBotanist struct {
@@ -64,8 +73,6 @@ type GardenadmBotanist struct {
 
 	operatingSystemConfigSecret *corev1.Secret
 
-	// controlPlaneMachines is set by ListControlPlaneMachines during `gardenadm bootstrap`.
-	controlPlaneMachines []machinev1alpha1.Machine
 	// sshConnection is the SSH connection to the first control plane machine. It is set by ConnectToControlPlaneMachine
 	// during `gardenadm bootstrap`.
 	sshConnection *sshutils.Connection
@@ -107,6 +114,12 @@ func NewGardenadmBotanistFromManifests(
 
 	if err := gardenadmadmission.RunAdmissionChain(ctx, log, &resources); err != nil {
 		return nil, fmt.Errorf("admission chain rejected the configuration: %w", err)
+	}
+
+	if !runsControlPlane {
+		if !BastionSupported(resources.Shoot.Spec.Provider.Type, resources.ControllerRegistrations) {
+			return nil, fmt.Errorf("bastion resource not supported by any controller registration")
+		}
 	}
 
 	return NewGardenadmBotanistFromResources(ctx, log, clientSet, resources, runsControlPlane)
@@ -154,7 +167,7 @@ func NewGardenadmBotanist(
 		return nil, fmt.Errorf("failed creating gardenadm botanist: %w", err)
 	}
 
-	if err := initializeShootResource(resources, gardenadmBotanist.FS, runsControlPlane); err != nil {
+	if err := initializeShootResource(ctx, clientSet, resources, gardenadmBotanist.FS, runsControlPlane); err != nil {
 		return nil, fmt.Errorf("failed initializing shoot resource: %w", err)
 	}
 
@@ -355,7 +368,13 @@ func newFakeSeedClientSet(kubernetesVersion string) kubernetes.Interface {
 		Build()
 }
 
-func initializeShootResource(resources gardenadm.Resources, fs afero.Afero, runsControlPlane bool) error {
+func initializeShootResource(
+	ctx context.Context,
+	clientSet kubernetes.Interface,
+	resources gardenadm.Resources,
+	fs afero.Afero,
+	runsControlPlane bool,
+) error {
 	shoot := resources.Shoot
 	shoot.Status.TechnicalID = gardenerutils.ComputeTechnicalID(resources.Project.Name, shoot)
 	shoot.Status.Gardener = gardencorev1beta1.Gardener{Name: "gardenadm", Version: version.Get().GitVersion}
@@ -384,9 +403,29 @@ func initializeShootResource(resources gardenadm.Resources, fs afero.Afero, runs
 			}
 		}
 	} else {
-		// For `gardenadm bootstrap`, we don't need a stable UID. We generate a random one instead, because we might not be
-		// able to persist the generated UID in /var/lib/gardenadm (e.g., when running `gardenadm bootstrap` on macOS).
-		shoot.Status.UID = uuid.NewUUID()
+		// For `gardenadm bootstrap`, a stable UID is preferred as some infrastructures depend on it. We check the Cluster
+		// resource for a previously generated one. If no UID is found we generate a random one instead. Storing it locally
+		// is no option as we might run on a client operating system, e.g. macOS or windows.
+		if clientSet == nil {
+			shoot.Status.UID = uuid.NewUUID()
+			return nil
+		}
+
+		cluster := &extensionsv1alpha1.Cluster{}
+		if err := clientSet.Client().Get(ctx, client.ObjectKey{Name: shoot.Status.TechnicalID}, cluster); meta.IsNoMatchError(err) || apierrors.IsNotFound(err) {
+			shoot.Status.UID = uuid.NewUUID()
+			return nil
+		} else if err != nil {
+			return fmt.Errorf("failed fetching cluster resource: %w", err)
+		}
+
+		shootFromCluster, err := extensions.ShootFromCluster(cluster)
+		if err != nil {
+			return fmt.Errorf("failed decoding shoot from cluster: %w", err)
+		} else if shootFromCluster == nil {
+			return fmt.Errorf("failed decoding shoot from cluster: decoded shoot is nil")
+		}
+		shoot.Status.UID = shootFromCluster.Status.UID
 	}
 
 	return nil
@@ -407,7 +446,7 @@ func ValidateShootStateForInit(resources gardenadm.Resources) error {
 
 func shootUID(fs afero.Afero) (types.UID, error) {
 	var (
-		path                    = filepath.Join(string(filepath.Separator), GardenadmBaseDir, "shoot-uid")
+		path                    = filepath.Join(string(filepath.Separator), GardenadmBaseDir, shootUIDFileName)
 		permissions os.FileMode = 0600
 	)
 
@@ -428,4 +467,14 @@ func shootUID(fs afero.Afero) (types.UID, error) {
 	}
 
 	return types.UID(content), nil
+}
+
+// BastionSupported indicates whether any of the given controller registrations supports the bastion resource kind.
+// Exposed for testing.
+func BastionSupported(providerType string, registrations []*gardencorev1beta1.ControllerRegistration) bool {
+	return slices.ContainsFunc(registrations, func(r *gardencorev1beta1.ControllerRegistration) bool {
+		return r != nil && slices.ContainsFunc(r.Spec.Resources, func(resource gardencorev1beta1.ControllerResource) bool {
+			return resource.Type == providerType && resource.Kind == "Bastion"
+		})
+	})
 }

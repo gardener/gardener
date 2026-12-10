@@ -21,6 +21,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	autoscalingv1 "k8s.io/api/autoscaling/v1"
 	autoscalingv2 "k8s.io/api/autoscaling/v2"
+	certificatesv1 "k8s.io/api/certificates/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	policyv1 "k8s.io/api/policy/v1"
@@ -59,6 +60,7 @@ import (
 	"github.com/gardener/gardener/pkg/resourcemanager/webhook/extensionvalidation"
 	"github.com/gardener/gardener/pkg/resourcemanager/webhook/highavailabilityconfig"
 	"github.com/gardener/gardener/pkg/resourcemanager/webhook/kubernetesservicehost"
+	"github.com/gardener/gardener/pkg/resourcemanager/webhook/nodeagentrestriction"
 	"github.com/gardener/gardener/pkg/resourcemanager/webhook/podkubeapiserverloadbalancing"
 	"github.com/gardener/gardener/pkg/resourcemanager/webhook/podschedulername"
 	"github.com/gardener/gardener/pkg/resourcemanager/webhook/podtopologyspreadconstraints"
@@ -254,9 +256,6 @@ type Values struct {
 	// NetworkPolicyAdditionalNamespaceSelectors is the list of additional namespace selectors to consider for the
 	// NetworkPolicy controller.
 	NetworkPolicyAdditionalNamespaceSelectors []metav1.LabelSelector
-	// NetworkPolicyControllerIngressControllerSelector is the peer information of the ingress controller for the
-	// network policy controller.
-	NetworkPolicyControllerIngressControllerSelector *resourcemanagerconfigv1alpha1.IngressControllerSelector
 	// Image is the container image.
 	Image string
 	// LogLevel is the level/severity for the logs. Must be one of [info,debug,error].
@@ -606,6 +605,9 @@ func (r *resourceManager) ensureConfigMap(ctx context.Context, config *resourcem
 				AuthorizeWithSelectors: r.values.NodeAgentAuthorizerAuthorizeWithSelectors,
 				MachineNamespace:       r.values.MachineNamespace,
 			},
+			NodeAgentRestriction: resourcemanagerconfigv1alpha1.NodeAgentRestrictionWebhookConfig{
+				Enabled: r.values.NodeAgentAuthorizerEnabled,
+			},
 			SeccompProfile: resourcemanagerconfigv1alpha1.SeccompProfileWebhookConfig{
 				Enabled: r.values.DefaultSeccompProfileEnabled,
 			},
@@ -633,7 +635,6 @@ func (r *resourceManager) ensureConfigMap(ctx context.Context, config *resourcem
 				{MatchExpressions: []metav1.LabelSelectorRequirement{{Key: v1beta1constants.LabelExposureClassHandlerName, Operator: metav1.LabelSelectorOpExists}}},
 				{MatchLabels: map[string]string{corev1.LabelMetadataName: v1beta1constants.GardenNamespace}},
 			}, r.values.NetworkPolicyAdditionalNamespaceSelectors...),
-			IngressControllerSelector: r.values.NetworkPolicyControllerIngressControllerSelector,
 		}
 	}
 
@@ -818,6 +819,19 @@ func (r *resourceManager) emptyService() *corev1.Service {
 func (r *resourceManager) ensureDeployment(ctx context.Context, configMap *corev1.ConfigMap) error {
 	deployment := r.emptyDeployment()
 
+	// By default, we sign the server certificate with the current CA so that it is already in use before the old CA is
+	// dropped from the bundle during a CA rotation. This is correct whenever the client's CA bundle is updated together
+	// with or before `gardener-resource-manager`, i.e., in the runtime and virtual garden cases as well as for hosted
+	// shoots (where `kube-apiserver` is redeployed before this component).
+	// For self-hosted shoots, however, the `kube-apiserver` static pod receives the CA bundle via a lagging
+	// `OperatingSystemConfig` rollout that only completes after this component has been redeployed. Signing with the
+	// current CA would break the `kube-apiserver`'s connection to the `node-agent-authorizer` webhook until the new CA
+	// bundle has been rolled out. Hence, we fall back to the default (old CA) to bridge this gap.
+	signedByCAOptions := []secretsmanager.SignedByCAOption{secretsmanager.UseCurrentCA}
+	if r.values.ResponsibilityMode == ForShootOrVirtualGarden && r.values.IsSelfHostedShoot {
+		signedByCAOptions = nil
+	}
+
 	secretServer, err := r.secretsManager.Generate(ctx,
 		&secrets.CertificateSecretConfig{
 			Name:                        r.values.NamePrefix + secretNameServer,
@@ -826,7 +840,7 @@ func (r *resourceManager) ensureDeployment(ctx context.Context, configMap *corev
 			CertType:                    secrets.ServerCert,
 			SkipPublishingCACertificate: true,
 		},
-		secretsmanager.SignedByCA(r.values.SecretNameServerCA, secretsmanager.UseCurrentCA),
+		secretsmanager.SignedByCA(r.values.SecretNameServerCA, signedByCAOptions...),
 		secretsmanager.Rotate(secretsmanager.InPlace),
 		secretsmanager.Namespace(r.namespace),
 	)
@@ -1262,6 +1276,10 @@ func (r *resourceManager) emptyMutatingWebhookConfiguration() *admissionregistra
 	return &admissionregistrationv1.MutatingWebhookConfiguration{ObjectMeta: metav1.ObjectMeta{Name: r.values.NamePrefix + v1beta1constants.DeploymentNameGardenerResourceManager + suffix, Namespace: r.namespace}}
 }
 
+func (r *resourceManager) emptyValidatingWebhookConfigurationShoot() *admissionregistrationv1.ValidatingWebhookConfiguration {
+	return &admissionregistrationv1.ValidatingWebhookConfiguration{ObjectMeta: metav1.ObjectMeta{Name: r.values.NamePrefix + v1beta1constants.DeploymentNameGardenerResourceManager + "-shoot"}}
+}
+
 func (r *resourceManager) ensureValidatingWebhookConfiguration(ctx context.Context) error {
 	if SkipWebhookDeployment {
 		return nil
@@ -1321,9 +1339,16 @@ func (r *resourceManager) ensureShootResources(ctx context.Context, config *reso
 	mutatingWebhookConfiguration.Labels = r.appLabel()
 	mutatingWebhookConfiguration.Webhooks = r.newMutatingWebhookConfigurationWebhooks(secretServerCA, r.buildWebhookClientConfig, config)
 
-	data, err := registry.AddAllAndSerialize(
-		mutatingWebhookConfiguration,
-	)
+	objects := []client.Object{mutatingWebhookConfiguration}
+
+	if config.Webhooks.NodeAgentRestriction.Enabled {
+		validatingWebhookConfiguration := r.emptyValidatingWebhookConfigurationShoot()
+		validatingWebhookConfiguration.Labels = r.appLabel()
+		validatingWebhookConfiguration.Webhooks = []admissionregistrationv1.ValidatingWebhook{NewNodeAgentRestrictionValidatingWebhook(secretServerCA, r.buildWebhookClientConfig)}
+		objects = append(objects, validatingWebhookConfiguration)
+	}
+
+	data, err := registry.AddAllAndSerialize(objects...)
 	if err != nil {
 		return err
 	}
@@ -1334,7 +1359,7 @@ func (r *resourceManager) ensureShootResources(ctx context.Context, config *reso
 // NewClusterAccessSecret returns a new AccessSecret for the cluster resource-manager is targeting.
 func (r *resourceManager) NewClusterAccessSecret() *gardenerutils.AccessSecret {
 	if r.values.IsGardenCluster {
-		return gardenerutils.NewGardenTransitionalAccessSecret(v1beta1constants.DeploymentNameGardenerResourceManager, r.namespace)
+		return gardenerutils.NewGardenAccessSecret(v1beta1constants.DeploymentNameGardenerResourceManager, r.namespace)
 	}
 	return gardenerutils.NewShootAccessSecret(v1beta1constants.DeploymentNameGardenerResourceManager, r.namespace)
 }
@@ -1488,6 +1513,40 @@ func NewCRDDeletionProtectionValidatingWebhooks(secretServerCA *corev1.Secret, b
 			SideEffects:             &sideEffect,
 			TimeoutSeconds:          new(int32(10)),
 		},
+	}
+}
+
+// NewNodeAgentRestrictionValidatingWebhook returns the ValidatingWebhook for the node-agent-restriction webhook for
+// reuse between the component and integration tests.
+func NewNodeAgentRestrictionValidatingWebhook(secretServerCA *corev1.Secret, buildClientConfigFn func(*corev1.Secret, string) admissionregistrationv1.WebhookClientConfig) admissionregistrationv1.ValidatingWebhook {
+	return admissionregistrationv1.ValidatingWebhook{
+		Name: "node-agent-restriction.resources.gardener.cloud",
+		Rules: []admissionregistrationv1.RuleWithOperations{
+			{
+				Rule: admissionregistrationv1.Rule{
+					APIGroups:   []string{corev1.GroupName},
+					APIVersions: []string{corev1.SchemeGroupVersion.Version},
+					Resources:   []string{"nodes"},
+				},
+				Operations: []admissionregistrationv1.OperationType{admissionregistrationv1.Update},
+			},
+			{
+				Rule: admissionregistrationv1.Rule{
+					APIGroups:   []string{certificatesv1.GroupName},
+					APIVersions: []string{certificatesv1.SchemeGroupVersion.Version},
+					Resources:   []string{"certificatesigningrequests"},
+				},
+				Operations: []admissionregistrationv1.OperationType{admissionregistrationv1.Create},
+			},
+		},
+		FailurePolicy:           new(admissionregistrationv1.Fail),
+		NamespaceSelector:       &metav1.LabelSelector{},
+		ObjectSelector:          &metav1.LabelSelector{},
+		ClientConfig:            buildClientConfigFn(secretServerCA, nodeagentrestriction.WebhookPath),
+		AdmissionReviewVersions: []string{admissionv1beta1.SchemeGroupVersion.Version, admissionv1.SchemeGroupVersion.Version},
+		MatchPolicy:             new(admissionregistrationv1.Exact),
+		SideEffects:             new(admissionregistrationv1.SideEffectClassNone),
+		TimeoutSeconds:          new(int32(10)),
 	}
 }
 
@@ -2160,6 +2219,7 @@ func disableControllersAndWebhooksForWorkerlessShoot(config *resourcemanagerconf
 	config.Webhooks.SeccompProfile.Enabled = false
 	config.Webhooks.PodKubeAPIServerLoadBalancing.Enabled = false
 	config.Webhooks.NodeAgentAuthorizer.Enabled = false
+	config.Webhooks.NodeAgentRestriction.Enabled = false
 }
 
 func (r *resourceManager) healthPort() int32 {

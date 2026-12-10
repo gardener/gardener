@@ -268,6 +268,7 @@ integer
 </em>
 </td>
 <td>
+<em>(Optional)</em>
 <p>ObservedGeneration is the most recent generation observed for this resource.</p>
 </td>
 </tr>
@@ -551,6 +552,7 @@ integer
 </em>
 </td>
 <td>
+<em>(Optional)</em>
 <p>ObservedGeneration is the most recent generation observed for this resource.</p>
 </td>
 </tr>
@@ -677,6 +679,103 @@ BastionIngressPolicy represents an ingress policy for SSH bastion hosts.
 </table>
 
 
+<h3 id="bastionmachine">BastionMachine
+</h3>
+
+
+<p>
+(<em>Appears on:</em><a href="#bastionspec">BastionSpec</a>)
+</p>
+
+<p>
+BastionMachine contains information about the machine type and image.
+</p>
+
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+
+<tr>
+<td>
+<code>type</code></br>
+<em>
+string
+</em>
+</td>
+<td>
+<p>Type is the machine type of the bastion.</p>
+</td>
+</tr>
+<tr>
+<td>
+<code>image</code></br>
+<em>
+<a href="#bastionmachineimage">BastionMachineImage</a>
+</em>
+</td>
+<td>
+<p>Image holds information about the machine image to use for the bastion.</p>
+</td>
+</tr>
+
+</tbody>
+</table>
+
+
+<h3 id="bastionmachineimage">BastionMachineImage
+</h3>
+
+
+<p>
+(<em>Appears on:</em><a href="#bastionmachine">BastionMachine</a>)
+</p>
+
+<p>
+BastionMachineImage defines the name and the version of the bastion's machine image in any environment. Has to be
+defined in the respective CloudProfile.
+</p>
+
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+
+<tr>
+<td>
+<code>name</code></br>
+<em>
+string
+</em>
+</td>
+<td>
+<p>Name is the name of the image.</p>
+</td>
+</tr>
+<tr>
+<td>
+<code>version</code></br>
+<em>
+string
+</em>
+</td>
+<td>
+<p>Version is the version of the image.</p>
+</td>
+</tr>
+
+</tbody>
+</table>
+
+
 <h3 id="bastionspec">BastionSpec
 </h3>
 
@@ -753,6 +852,18 @@ integer array
 </td>
 <td>
 <p>Ingress controls from where the created bastion host should be reachable.</p>
+</td>
+</tr>
+<tr>
+<td>
+<code>machine</code></br>
+<em>
+<a href="#bastionmachine">BastionMachine</a>
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>Image holds information about the machine image to use for the bastion.</p>
 </td>
 </tr>
 
@@ -837,6 +948,7 @@ integer
 </em>
 </td>
 <td>
+<em>(Optional)</em>
 <p>ObservedGeneration is the most recent generation observed for this resource.</p>
 </td>
 </tr>
@@ -1452,6 +1564,7 @@ integer
 </em>
 </td>
 <td>
+<em>(Optional)</em>
 <p>ObservedGeneration is the most recent generation observed for this resource.</p>
 </td>
 </tr>
@@ -1869,6 +1982,7 @@ integer
 </em>
 </td>
 <td>
+<em>(Optional)</em>
 <p>ObservedGeneration is the most recent generation observed for this resource.</p>
 </td>
 </tr>
@@ -2225,6 +2339,7 @@ integer
 </em>
 </td>
 <td>
+<em>(Optional)</em>
 <p>ObservedGeneration is the most recent generation observed for this resource.</p>
 </td>
 </tr>
@@ -2493,6 +2608,7 @@ integer
 </em>
 </td>
 <td>
+<em>(Optional)</em>
 <p>ObservedGeneration is the most recent generation observed for this resource.</p>
 </td>
 </tr>
@@ -2643,6 +2759,67 @@ ExtensionClass is a string alias for an extension class.
 </p>
 
 
+<h3 id="extensioncomponent">ExtensionComponent
+</h3>
+
+
+<p>
+(<em>Appears on:</em><a href="#extensionspec">ExtensionSpec</a>)
+</p>
+
+<p>
+ExtensionComponent carries the resolved version and optional provider configuration of a single
+extension-managed component.
+</p>
+
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+
+<tr>
+<td>
+<code>name</code></br>
+<em>
+string
+</em>
+</td>
+<td>
+<p>Name is the name of the component.</p>
+</td>
+</tr>
+<tr>
+<td>
+<code>version</code></br>
+<em>
+string
+</em>
+</td>
+<td>
+<p>Version is the resolved concrete version of the component.</p>
+</td>
+</tr>
+<tr>
+<td>
+<code>providerConfig</code></br>
+<em>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>ProviderConfig is optional, opaque, extension-owned per-version configuration copied verbatim from<br />the matching ExtensionProfile version entry.</p>
+</td>
+</tr>
+
+</tbody>
+</table>
+
+
 <h3 id="extensionspec">ExtensionSpec
 </h3>
 
@@ -2697,6 +2874,18 @@ string
 <td>
 <em>(Optional)</em>
 <p>ProviderConfig is the provider specific configuration.</p>
+</td>
+</tr>
+<tr>
+<td>
+<code>components</code></br>
+<em>
+<a href="#extensioncomponent">ExtensionComponent</a> array
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>Components is the list of extension-managed components and their resolved versions. It is populated<br />by gardenlet from the shoot's pinned component versions and the matching ExtensionProfile.</p>
 </td>
 </tr>
 
@@ -2781,6 +2970,7 @@ integer
 </em>
 </td>
 <td>
+<em>(Optional)</em>
 <p>ObservedGeneration is the most recent generation observed for this resource.</p>
 </td>
 </tr>
@@ -3492,6 +3682,7 @@ integer
 </em>
 </td>
 <td>
+<em>(Optional)</em>
 <p>ObservedGeneration is the most recent generation observed for this resource.</p>
 </td>
 </tr>
@@ -3983,6 +4174,7 @@ integer
 </em>
 </td>
 <td>
+<em>(Optional)</em>
 <p>ObservedGeneration is the most recent generation observed for this resource.</p>
 </td>
 </tr>
@@ -4366,6 +4558,7 @@ integer
 </em>
 </td>
 <td>
+<em>(Optional)</em>
 <p>ObservedGeneration is the most recent generation observed for this resource.</p>
 </td>
 </tr>
@@ -4583,6 +4776,7 @@ string
 </em>
 </td>
 <td>
+<em>(Optional)</em>
 <p>Hosts are the registry hosts.<br />It corresponds to the host fields in the `hosts.toml` file, see https://github.com/containerd/containerd/blob/c51463010e0682f76dfdc10edc095e6596e2764b/docs/hosts.md#host-fields-in-the-toml-table-format for more information.</p>
 </td>
 </tr>
@@ -4904,6 +5098,7 @@ integer
 </em>
 </td>
 <td>
+<em>(Optional)</em>
 <p>ObservedGeneration is the most recent generation observed for this resource.</p>
 </td>
 </tr>
@@ -5094,6 +5289,7 @@ string array
 </em>
 </td>
 <td>
+<em>(Optional)</em>
 <p>FilePaths is a list of files the unit depends on. If any file changes a restart of the dependent unit will be<br />triggered. For each FilePath there must exist a File with matching Path in OperatingSystemConfig.Spec.Files.</p>
 </td>
 </tr>
@@ -5354,6 +5550,7 @@ object (keys:string, values:string)
 </em>
 </td>
 <td>
+<em>(Optional)</em>
 <p>MachineImage contains logical information about the name and the version of the machie image that<br />should be used. The logical information must be mapped to the provider-specific information (e.g.,<br />AMIs, ...) by the provider itself.</p>
 </td>
 </tr>
@@ -5758,6 +5955,7 @@ integer
 </em>
 </td>
 <td>
+<em>(Optional)</em>
 <p>ObservedGeneration is the most recent generation observed for this resource.</p>
 </td>
 </tr>
@@ -5793,6 +5991,7 @@ NamedResourceReference array
 </em>
 </td>
 <td>
+<em>(Optional)</em>
 <p>MachineDeployments is a list of created machine deployments. It will be used to e.g. configure<br />the cluster-autoscaler properly.</p>
 </td>
 </tr>

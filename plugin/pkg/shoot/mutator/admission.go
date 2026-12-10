@@ -37,6 +37,7 @@ import (
 	gardencorev1beta1listers "github.com/gardener/gardener/pkg/client/core/listers/core/v1beta1"
 	"github.com/gardener/gardener/pkg/controllerutils"
 	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
+	versionutils "github.com/gardener/gardener/pkg/utils/version"
 	plugin "github.com/gardener/gardener/plugin/pkg"
 )
 
@@ -54,6 +55,7 @@ type MutateShoot struct {
 	cloudProfileLister           gardencorev1beta1listers.CloudProfileLister
 	namespacedCloudProfileLister gardencorev1beta1listers.NamespacedCloudProfileLister
 	seedLister                   gardencorev1beta1listers.SeedLister
+	extensionProfileLister       gardencorev1beta1listers.ExtensionProfileLister
 	readyFunc                    admission.ReadyFunc
 }
 
@@ -87,11 +89,15 @@ func (m *MutateShoot) SetCoreInformerFactory(f gardencoreinformers.SharedInforme
 	seedInformer := f.Core().V1beta1().Seeds()
 	m.seedLister = seedInformer.Lister()
 
+	extensionProfileInformer := f.Core().V1beta1().ExtensionProfiles()
+	m.extensionProfileLister = extensionProfileInformer.Lister()
+
 	readyFuncs = append(
 		readyFuncs,
 		cloudProfileInformer.Informer().HasSynced,
 		namespacedCloudProfileInformer.Informer().HasSynced,
 		seedInformer.Informer().HasSynced,
+		extensionProfileInformer.Informer().HasSynced,
 	)
 }
 
@@ -105,6 +111,9 @@ func (m *MutateShoot) ValidateInitialization() error {
 	}
 	if m.seedLister == nil {
 		return errors.New("missing seed lister")
+	}
+	if m.extensionProfileLister == nil {
+		return errors.New("missing extensionProfile lister")
 	}
 	return nil
 }
@@ -191,13 +200,18 @@ func (m *MutateShoot) Admit(_ context.Context, a admission.Attributes, _ admissi
 		addCreatedByAnnotation(shoot, a.GetUserInfo().GetName())
 	}
 
-	mutationContext.addMetadataAnnotations(a)
 	mutationContext.defaultMaintenanceWindow(a)
 	mutationContext.defaultShootNetworks(helper.IsWorkerless(shoot))
 	allErrs = append(allErrs, mutationContext.defaultKubernetes()...)
 	allErrs = append(allErrs, mutationContext.defaultKubernetesVersionForWorkers()...)
 	mutationContext.defaultWorkerArchitectures()
 	allErrs = append(allErrs, mutationContext.ensureMachineImages()...)
+	mutationContext.defaultSSHAccess()
+
+	allErrs = append(allErrs, m.resolveExtensionComponentVersions(shoot)...)
+
+	// Metadata annotations are maintained after all mutations so that they are based on the defaulted Shoot.
+	mutationContext.addMetadataAnnotations(a)
 
 	if len(allErrs) > 0 {
 		return admission.NewForbidden(a, allErrs.ToAggregate())
@@ -215,83 +229,6 @@ type mutationContext struct {
 
 func addCreatedByAnnotation(shoot *core.Shoot, userName string) {
 	metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, v1beta1constants.GardenCreatedBy, userName)
-}
-
-func (c *mutationContext) addMetadataAnnotations(a admission.Attributes) {
-	if a.GetOperation() == admission.Create {
-		addInfrastructureDeploymentTask(c.shoot)
-		addDNSRecordDeploymentTasks(c.shoot)
-		return
-	}
-
-	var (
-		oldIsHibernated = c.oldShoot.Spec.Hibernation != nil && c.oldShoot.Spec.Hibernation.Enabled != nil && *c.oldShoot.Spec.Hibernation.Enabled
-		newIsHibernated = c.shoot.Spec.Hibernation != nil && c.shoot.Spec.Hibernation.Enabled != nil && *c.shoot.Spec.Hibernation.Enabled
-	)
-
-	if !newIsHibernated && oldIsHibernated {
-		addInfrastructureDeploymentTask(c.shoot)
-		addDNSRecordDeploymentTasks(c.shoot)
-	}
-
-	if !reflect.DeepEqual(c.oldShoot.Spec.Provider.InfrastructureConfig, c.shoot.Spec.Provider.InfrastructureConfig) ||
-		c.oldShoot.Spec.Networking != nil && c.oldShoot.Spec.Networking.IPFamilies != nil && len(c.oldShoot.Spec.Networking.IPFamilies) < len(c.shoot.Spec.Networking.IPFamilies) {
-		addInfrastructureDeploymentTask(c.shoot)
-	}
-
-	// We rely that SSHAccess is defaulted in the shoot creation, that is why we do not check for nils for the new shoot object.
-	if c.oldShoot.Spec.Provider.WorkersSettings != nil &&
-		c.oldShoot.Spec.Provider.WorkersSettings.SSHAccess != nil &&
-		c.oldShoot.Spec.Provider.WorkersSettings.SSHAccess.Enabled != c.shoot.Spec.Provider.WorkersSettings.SSHAccess.Enabled {
-		addInfrastructureDeploymentTask(c.shoot)
-	}
-
-	if !reflect.DeepEqual(c.oldShoot.Spec.DNS, c.shoot.Spec.DNS) {
-		addDNSRecordDeploymentTasks(c.shoot)
-	}
-
-	if sets.New(
-		v1beta1constants.ShootOperationRotateSSHKeypair,
-		v1beta1constants.OperationRotateCredentialsStart,
-		v1beta1constants.OperationRotateCredentialsStartWithoutWorkersRollout,
-	).HasAny(v1beta1helper.GetShootGardenerOperations(c.shoot.Annotations)...) {
-		addInfrastructureDeploymentTask(c.shoot)
-	}
-
-	if c.shoot.Spec.Maintenance != nil &&
-		ptr.Deref(c.shoot.Spec.Maintenance.ConfineSpecUpdateRollout, false) &&
-		!apiequality.Semantic.DeepEqual(c.oldShoot.Spec, c.shoot.Spec) &&
-		c.shoot.Status.LastOperation != nil &&
-		c.shoot.Status.LastOperation.State == core.LastOperationStateFailed {
-		metav1.SetMetaDataAnnotation(&c.shoot.ObjectMeta, v1beta1constants.FailedShootNeedsRetryOperation, "true")
-	}
-}
-
-func addInfrastructureDeploymentTask(shoot *core.Shoot) {
-	if helper.IsShootSelfHosted(shoot.Spec.Provider.Workers) && !helper.HasManagedInfrastructure(shoot) {
-		return
-	}
-
-	addDeploymentTasks(shoot, v1beta1constants.ShootTaskDeployInfrastructure)
-}
-
-func addDNSRecordDeploymentTasks(shoot *core.Shoot) {
-	if helper.IsShootSelfHosted(shoot.Spec.Provider.Workers) {
-		return
-	}
-
-	addDeploymentTasks(shoot,
-		v1beta1constants.ShootTaskDeployDNSRecordInternal,
-		v1beta1constants.ShootTaskDeployDNSRecordExternal,
-		v1beta1constants.ShootTaskDeployDNSRecordIngress,
-	)
-}
-
-func addDeploymentTasks(shoot *core.Shoot, tasks ...string) {
-	if shoot.Annotations == nil {
-		shoot.Annotations = make(map[string]string)
-	}
-	controllerutils.AddTasks(shoot.Annotations, tasks...)
 }
 
 func (c *mutationContext) defaultShootNetworks(workerless bool) {
@@ -704,4 +641,213 @@ func parseSemanticVersionPart(part string) (*uint64, error) {
 		return nil, fmt.Errorf("%s must be a semantic version: %w", part, err)
 	}
 	return new(v), nil
+}
+
+// resolveExtensionComponentVersions resolves each pinned, partial extension component version to the
+// highest matching supported version offered by the component's ExtensionProfile, and persists it on
+// the shoot spec. A pin that is already a concrete offered version is left unchanged; a pin for an
+// extension type without a matching profile, or without a resolvable version, is reported as an error.
+func (m *MutateShoot) resolveExtensionComponentVersions(shoot *core.Shoot) field.ErrorList {
+	allErrs := field.ErrorList{}
+	extensionsPath := field.NewPath("spec", "extensions")
+
+	for i := range shoot.Spec.Extensions {
+		extension := &shoot.Spec.Extensions[i]
+
+		// The profile only depends on the extension type, so it is fetched once per extension that pins
+		// at least one component version (and not at all for extensions without any pinned component).
+		if !helper.ExtensionPinsAnyComponentVersion(*extension) {
+			continue
+		}
+
+		typePath := extensionsPath.Index(i).Child("type")
+		profile, err := m.extensionProfileLister.Get(extension.Type)
+		if err != nil {
+			if apierrors.IsNotFound(err) {
+				allErrs = append(allErrs, field.Invalid(typePath, extension.Type, fmt.Sprintf("no ExtensionProfile found for extension type %q", extension.Type)))
+			} else {
+				allErrs = append(allErrs, field.InternalError(typePath, fmt.Errorf("could not get ExtensionProfile %q: %w", extension.Type, err)))
+			}
+			continue
+		}
+
+		for j := range extension.Components {
+			component := &extension.Components[j]
+			// A nil version means the component is not pinned; validation already rejects an empty string.
+			if component.Version == nil {
+				continue
+			}
+
+			versionPath := extensionsPath.Index(i).Child("components").Index(j).Child("version")
+
+			resolved, err := resolveComponentVersion(profile, component.Name, *component.Version)
+			if err != nil {
+				allErrs = append(allErrs, field.Invalid(versionPath, *component.Version, err.Error()))
+				continue
+			}
+			component.Version = &resolved
+		}
+	}
+
+	return allErrs
+}
+
+// defaultSSHAccess defaults .spec.provider.workersSettings.sshAccess.enabled when it is not set. It must be called after
+// the Kubernetes version has been defaulted. Starting with Kubernetes 1.38, SSH access to the worker nodes is disabled
+// by default. Self-hosted Shoots with managed infrastructure are excluded because `gardenadm bootstrap` requires SSH
+// access to the control plane machines.
+func (c *mutationContext) defaultSSHAccess() {
+	if helper.IsWorkerless(c.shoot) || c.shoot.DeletionTimestamp != nil {
+		return
+	}
+
+	if c.shoot.Spec.Provider.WorkersSettings == nil {
+		c.shoot.Spec.Provider.WorkersSettings = &core.WorkersSettings{}
+	}
+
+	if c.shoot.Spec.Provider.WorkersSettings.SSHAccess != nil {
+		return
+	}
+
+	// TODO(ialidzhikov): Drop the Kubernetes version check and move this defaulting back to SetDefaults_Shoot after
+	// support for Kubernetes v1.37 is dropped.
+	enabled := versionutils.ConstraintK8sLess138.CheckVersion(c.shoot.Spec.Kubernetes.Version) ||
+		(helper.IsShootSelfHosted(c.shoot.Spec.Provider.Workers) && helper.HasManagedInfrastructure(c.shoot))
+	c.shoot.Spec.Provider.WorkersSettings.SSHAccess = &core.SSHAccess{Enabled: enabled}
+}
+
+// resolveComponentVersion returns the highest supported version of the given component in the profile
+// that matches the requested version. A concrete version that is offered is returned as-is; otherwise the
+// requested value is interpreted as a semver constraint (e.g. "3.1", "3.1.x", "~3.1", "^3") and resolved to
+// the highest supported offered version satisfying it.
+func resolveComponentVersion(profile *gardencorev1beta1.ExtensionProfile, componentName, requested string) (string, error) {
+	var versions []gardencorev1beta1.ExtensionVersion
+	componentFound := false
+	for _, component := range profile.Spec.Components {
+		if component.Name == componentName {
+			versions = component.Versions
+			componentFound = true
+			break
+		}
+	}
+	if !componentFound {
+		return "", fmt.Errorf("ExtensionProfile %q does not offer a component %q", profile.Name, componentName)
+	}
+
+	// Exact match that is offered: keep it (classification is checked by the ExtensionProfileValidator).
+	for _, version := range versions {
+		if version.Version == requested {
+			return requested, nil
+		}
+	}
+
+	// Otherwise interpret the request as a semver constraint. A bare "3.1" means ">=3.1.0 <3.2.0", so it
+	// matches 3.1.x but not 3.10.x; "3.1.x", "~3.1" and "^3" are supported too. An unparsable value is
+	// rejected with a clear error rather than silently matching nothing.
+	constraint, err := semver.NewConstraint(requested)
+	if err != nil {
+		return "", fmt.Errorf("version %q of component %q is neither an offered version nor a valid version constraint: %w", requested, componentName, err)
+	}
+
+	// Only supported versions are resolution targets: preview is explicit-pin-only (never auto-selected),
+	// and deprecated/expired versions must not be introduced by a fresh resolution. An exact pin of a
+	// non-supported version is still honoured by the exact-match branch above.
+	var (
+		best    *semver.Version
+		bestRaw string
+	)
+	for _, version := range versions {
+		parsed, err := semver.NewVersion(version.Version)
+		if err != nil || !constraint.Check(parsed) {
+			continue
+		}
+		if v1beta1helper.CurrentLifecycleClassification(gardencorev1beta1.ExpirableVersion{Lifecycle: version.Lifecycle}) != gardencorev1beta1.ClassificationSupported {
+			continue
+		}
+		if best == nil || parsed.GreaterThan(best) {
+			best = parsed
+			bestRaw = version.Version
+		}
+	}
+
+	if best == nil {
+		return "", fmt.Errorf("no supported version of component %q matches %q", componentName, requested)
+	}
+	return bestRaw, nil
+}
+
+func (c *mutationContext) addMetadataAnnotations(a admission.Attributes) {
+	if a.GetOperation() == admission.Create {
+		addInfrastructureDeploymentTask(c.shoot)
+		addDNSRecordDeploymentTasks(c.shoot)
+		return
+	}
+
+	var (
+		oldIsHibernated = c.oldShoot.Spec.Hibernation != nil && c.oldShoot.Spec.Hibernation.Enabled != nil && *c.oldShoot.Spec.Hibernation.Enabled
+		newIsHibernated = c.shoot.Spec.Hibernation != nil && c.shoot.Spec.Hibernation.Enabled != nil && *c.shoot.Spec.Hibernation.Enabled
+	)
+
+	if !newIsHibernated && oldIsHibernated {
+		addInfrastructureDeploymentTask(c.shoot)
+		addDNSRecordDeploymentTasks(c.shoot)
+	}
+
+	if !reflect.DeepEqual(c.oldShoot.Spec.Provider.InfrastructureConfig, c.shoot.Spec.Provider.InfrastructureConfig) ||
+		c.oldShoot.Spec.Networking != nil && c.oldShoot.Spec.Networking.IPFamilies != nil && len(c.oldShoot.Spec.Networking.IPFamilies) < len(c.shoot.Spec.Networking.IPFamilies) {
+		addInfrastructureDeploymentTask(c.shoot)
+	}
+
+	// Toggling SSH access to the worker nodes requires an infrastructure reconciliation so that the
+	// SSH public key is added to / removed from the provider. ShootEnablesSSHAccess is nil-safe.
+	if helper.ShootEnablesSSHAccess(c.oldShoot) != helper.ShootEnablesSSHAccess(c.shoot) {
+		addInfrastructureDeploymentTask(c.shoot)
+	}
+
+	if !reflect.DeepEqual(c.oldShoot.Spec.DNS, c.shoot.Spec.DNS) {
+		addDNSRecordDeploymentTasks(c.shoot)
+	}
+
+	if sets.New(
+		v1beta1constants.ShootOperationRotateSSHKeypair,
+		v1beta1constants.OperationRotateSSHKeypairStart,
+		v1beta1constants.OperationRotateCredentialsStart,
+		v1beta1constants.OperationRotateCredentialsStartWithoutWorkersRollout,
+	).HasAny(v1beta1helper.GetShootGardenerOperations(c.shoot.Annotations)...) {
+		addInfrastructureDeploymentTask(c.shoot)
+	}
+
+	if c.shoot.Spec.Maintenance != nil &&
+		ptr.Deref(c.shoot.Spec.Maintenance.ConfineSpecUpdateRollout, false) &&
+		!apiequality.Semantic.DeepEqual(c.oldShoot.Spec, c.shoot.Spec) &&
+		c.shoot.Status.LastOperation != nil &&
+		c.shoot.Status.LastOperation.State == core.LastOperationStateFailed {
+		metav1.SetMetaDataAnnotation(&c.shoot.ObjectMeta, v1beta1constants.FailedShootNeedsRetryOperation, "true")
+	}
+}
+
+func addInfrastructureDeploymentTask(shoot *core.Shoot) {
+	if helper.IsShootSelfHosted(shoot.Spec.Provider.Workers) && !helper.HasManagedInfrastructure(shoot) {
+		return
+	}
+
+	addDeploymentTasks(shoot, v1beta1constants.ShootTaskDeployInfrastructure)
+}
+
+func addDNSRecordDeploymentTasks(shoot *core.Shoot) {
+	if helper.IsShootSelfHosted(shoot.Spec.Provider.Workers) {
+		return
+	}
+
+	addDeploymentTasks(shoot,
+		v1beta1constants.ShootTaskDeployDNSRecordInternal,
+		v1beta1constants.ShootTaskDeployDNSRecordExternal,
+	)
+}
+
+func addDeploymentTasks(shoot *core.Shoot, tasks ...string) {
+	if shoot.Annotations == nil {
+		shoot.Annotations = make(map[string]string)
+	}
+	controllerutils.AddTasks(shoot.Annotations, tasks...)
 }

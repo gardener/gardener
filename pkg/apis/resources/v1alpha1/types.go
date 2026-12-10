@@ -24,6 +24,9 @@ const (
 	// a valid deletion propagation value (e.g., "Foreground", "Background", "Orphan"), the controller will use this value
 	// when deleting the object in case it faces an "Invalid" response during an update operation.
 	DeletionPropagationOnInvalidUpdate = "resources.gardener.cloud/deletion-propagation-on-invalid-update"
+	// ForceDeletion is a constant for an annotation on a ManagedResource. If set to true, all resources managed by
+	// the ManagedResource will be forcefully deleted when the ManagedResource itself is deleted.
+	ForceDeletion = "resources.gardener.cloud/force-deletion"
 	// KeepObject is a constant for an annotation on a resource managed by a ManagedResource. If set to
 	// true then the controller will not delete the object in case it is removed from the ManagedResource or the
 	// ManagedResource itself is deleted.
@@ -79,8 +82,6 @@ const (
 	ResourceManagerClass = "resources.gardener.cloud/class"
 	// ResourceManagerClassGarden is a constant for the 'garden' class.
 	ResourceManagerClassGarden = "garden"
-	// ResourceManagerClassGardenTransitional is a constant for the 'garden-transitional' class.
-	ResourceManagerClassGardenTransitional = "garden-transitional"
 	// ResourceManagerClassShoot is a constant for the 'shoot' class.
 	ResourceManagerClassShoot = "shoot"
 
@@ -213,11 +214,14 @@ const (
 type ManagedResource struct {
 	metav1.TypeMeta `json:",inline"`
 	// Standard object metadata.
+	// +optional
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 
 	// Spec contains the specification of this managed resource.
+	// +optional
 	Spec ManagedResourceSpec `json:"spec,omitempty"`
 	// Status contains the status of this managed resource.
+	// +optional
 	Status ManagedResourceStatus `json:"status,omitempty"`
 }
 
@@ -239,6 +243,7 @@ type ManagedResourceSpec struct {
 	// +optional
 	Class *string `json:"class,omitempty"`
 	// SecretRefs is a list of secret references.
+	// +required
 	SecretRefs []corev1.LocalObjectReference `json:"secretRefs"`
 	// InjectLabels injects the provided labels into every resource that is part of the referenced secrets.
 	// +optional
@@ -264,8 +269,10 @@ type ManagedResourceSpec struct {
 
 // ManagedResourceStatus is the status of a managed resource.
 type ManagedResourceStatus struct {
+	// +optional
 	Conditions []gardencorev1beta1.Condition `json:"conditions,omitempty"`
 	// ObservedGeneration is the most recent generation observed for this resource.
+	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 	// Resources is a list of objects that have been created.
 	// +optional
@@ -280,8 +287,10 @@ type ObjectReference struct {
 	corev1.ObjectReference `json:",inline"`
 
 	// Labels is a map of labels that were used during last update of the resource.
+	// +optional
 	Labels map[string]string `json:"labels,omitempty"`
 	// Annotations is a map of annotations that were used during last update of the resource.
+	// +optional
 	Annotations map[string]string `json:"annotations,omitempty"`
 }
 

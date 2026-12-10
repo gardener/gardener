@@ -16,14 +16,16 @@ import (
 	"path/filepath"
 	"strings"
 
+	machinev1alpha1 "github.com/gardener/machine-controller-manager/pkg/apis/machine/v1alpha1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	"github.com/gardener/gardener/pkg/client/kubernetes"
-	rootcertificates "github.com/gardener/gardener/pkg/component/extensions/operatingsystemconfig/original/components/rootcertificates"
+	"github.com/gardener/gardener/pkg/component/extensions/operatingsystemconfig/original/components/rootcertificates"
 	"github.com/gardener/gardener/pkg/gardenadm"
+	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
 	"github.com/gardener/gardener/pkg/utils/imagevector"
 	secretsutils "github.com/gardener/gardener/pkg/utils/secrets"
 	sshutils "github.com/gardener/gardener/pkg/utils/ssh"
@@ -32,14 +34,18 @@ import (
 // ConnectToControlPlaneMachine opens an SSH connection via the Bastion to the first control plane machine of the
 // self-hosted shoot. The connection is stored in the sshConnection field.
 func (b *GardenadmBotanist) ConnectToControlPlaneMachine(ctx context.Context) error {
-	machine, err := b.GetMachineByIndex(0)
-	if err != nil {
-		return err
+	machineList := &machinev1alpha1.MachineList{}
+	if err := b.SeedClientSet.Client().List(ctx, machineList, client.InNamespace(b.Shoot.ControlPlaneNamespace)); err != nil {
+		return fmt.Errorf("failed to list machines: %w", err)
 	}
+	if len(machineList.Items) == 0 {
+		return fmt.Errorf("no control plane machines found")
+	}
+	machine := machineList.Items[0]
 
-	machineAddr, err := PreferredNodeAddress(machine.Status.Addresses)
-	if err != nil {
-		return fmt.Errorf("failed getting preferred address for machine %q: %w", machine.Name, err)
+	machineAddr, found := gardenerutils.PreferredNodeAddress(machine.Status.Addresses)
+	if !found {
+		return fmt.Errorf("no addresses found for machine %q", machine.Name)
 	}
 	sshAddr := net.JoinHostPort(machineAddr, "22")
 
@@ -48,10 +54,16 @@ func (b *GardenadmBotanist) ConnectToControlPlaneMachine(ctx context.Context) er
 		return fmt.Errorf("secret %q not found", v1beta1constants.SecretNameSSHKeyPair)
 	}
 
+	sshHostKeypairSecret, found := b.SecretsManager.Get(v1beta1constants.SecretNameSSHHostKeyPair)
+	if !found {
+		return fmt.Errorf("secret %q not found", v1beta1constants.SecretNameSSHHostKeyPair)
+	}
+
 	conn, err := sshutils.Dial(ctx, sshAddr,
 		sshutils.WithProxyConnection(b.Shoot.Components.Bastion.Connection),
 		sshutils.WithUser("gardener"),
 		sshutils.WithPrivateKeyBytes(sshKeypairSecret.Data[secretsutils.DataKeyRSAPrivateKey]),
+		sshutils.WithHostKey(sshHostKeypairSecret.Data[secretsutils.DataKeySSHAuthorizedKeys]),
 	)
 	if err != nil {
 		return fmt.Errorf("failed to connect to machine %q at %q via bastion: %w", machine.Name, sshAddr, err)
@@ -154,6 +166,10 @@ func (b *GardenadmBotanist) CopyManifests(ctx context.Context, configDir fs.FS) 
 		return err
 	}
 
+	if err := b.copyShootUID(ctx); err != nil {
+		return err
+	}
+
 	return b.copyShootState(ctx)
 }
 
@@ -197,6 +213,15 @@ func copyImageVectorOverrides(ctx context.Context, conn *sshutils.Connection) er
 	}
 
 	return nil
+}
+
+func (b *GardenadmBotanist) copyShootUID(ctx context.Context) error {
+	var (
+		targetPath  = filepath.Join(string(filepath.Separator), GardenadmBaseDir, shootUIDFileName)
+		content     = []byte(b.Shoot.GetInfo().Status.UID)
+		permissions = "0600"
+	)
+	return b.sshConnection.Copy(ctx, targetPath, permissions, content)
 }
 
 func (b *GardenadmBotanist) copyShootState(ctx context.Context) error {

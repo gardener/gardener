@@ -301,6 +301,87 @@ var _ = Describe("Shoot Validation Tests", func() {
 			),
 		)
 
+		Context("extension component versions", func() {
+			It("should accept valid extension components", func() {
+				shoot.Spec.Extensions = []core.Extension{
+					{
+						Type: "shoot-traefik",
+						Components: []core.ShootExtensionComponent{
+							{Name: "traefik", Version: new("3.1.4")},
+						},
+					},
+				}
+
+				Expect(ValidateShoot(shoot)).To(BeEmpty())
+			})
+
+			It("should reject duplicate component names within one extension", func() {
+				shoot.Spec.Extensions = []core.Extension{
+					{
+						Type: "shoot-traefik",
+						Components: []core.ShootExtensionComponent{
+							{Name: "traefik", Version: new("3.1.4")},
+							{Name: "traefik", Version: new("3.1.4")},
+						},
+					},
+				}
+
+				Expect(ValidateShoot(shoot)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+					"Type":  Equal(field.ErrorTypeDuplicate),
+					"Field": Equal("spec.extensions[0].components[1].name"),
+				}))))
+			})
+
+			It("should reject a component entry that pins nothing", func() {
+				shoot.Spec.Extensions = []core.Extension{
+					{
+						Type: "shoot-traefik",
+						Components: []core.ShootExtensionComponent{
+							{Name: "traefik"},
+						},
+					},
+				}
+
+				Expect(ValidateShoot(shoot)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+					"Type":  Equal(field.ErrorTypeRequired),
+					"Field": Equal("spec.extensions[0].components[0]"),
+				}))))
+			})
+
+			It("should reject an empty pinned version", func() {
+				shoot.Spec.Extensions = []core.Extension{
+					{
+						Type: "shoot-traefik",
+						Components: []core.ShootExtensionComponent{
+							{Name: "traefik", Version: new("")},
+						},
+					},
+				}
+
+				Expect(ValidateShoot(shoot)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+					"Type":  Equal(field.ErrorTypeRequired),
+					"Field": Equal("spec.extensions[0].components[0].version"),
+				}))))
+			})
+
+			It("should reject an unsupported auto-update strategy", func() {
+				shoot.Spec.Extensions = []core.Extension{
+					{
+						Type: "shoot-traefik",
+						AutoUpdate: &core.ExtensionAutoUpdate{
+							Enabled:        true,
+							UpdateStrategy: new(core.MachineImageUpdateStrategy("weekly")),
+						},
+					},
+				}
+
+				Expect(ValidateShoot(shoot)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+					"Type":  Equal(field.ErrorTypeNotSupported),
+					"Field": Equal("spec.extensions[0].autoUpdate.updateStrategy"),
+				}))))
+			})
+		})
+
 		It("should forbid empty Shoot resources", func() {
 			shoot := &core.Shoot{
 				ObjectMeta: metav1.ObjectMeta{},
@@ -699,44 +780,6 @@ var _ = Describe("Shoot Validation Tests", func() {
 					"Type":  Equal(field.ErrorTypeNotSupported),
 					"Field": Equal("spec.addons.kubernetesDashboard.authenticationMode"),
 				}))))
-			})
-
-			It("should forbid nginx ingress addon", func() {
-				shoot.Spec.Addons = &core.Addons{NginxIngress: &core.NginxIngress{Addon: core.Addon{Enabled: true}}}
-
-				errorList := ValidateShoot(shoot)
-
-				Expect(errorList).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
-					"Type":   Equal(field.ErrorTypeForbidden),
-					"Field":  Equal("spec.addons.nginxIngress.enabled"),
-					"Detail": ContainSubstring("nginx ingress addon disallowed by landscape operator"),
-				}))))
-			})
-
-			It("should forbid enabling nginx ingress addon", func() {
-				shoot.Spec.Addons = nil
-
-				newShoot := prepareShootForUpdate(shoot)
-				newShoot.Spec.Addons = &core.Addons{NginxIngress: &core.NginxIngress{Addon: core.Addon{Enabled: true}}}
-
-				errorList := ValidateShootUpdate(newShoot, shoot)
-
-				Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
-					"Type":   Equal(field.ErrorTypeForbidden),
-					"Field":  Equal("spec.addons.nginxIngress.enabled"),
-					"Detail": ContainSubstring("nginx ingress addon disallowed by landscape operator"),
-				}))))
-			})
-
-			It("should allow disabling nginx ingress addon", func() {
-				shoot.Spec.Addons = &core.Addons{NginxIngress: &core.NginxIngress{Addon: core.Addon{Enabled: true}}}
-
-				newShoot := prepareShootForUpdate(shoot)
-				newShoot.Spec.Addons = nil
-
-				errorList := ValidateShootUpdate(newShoot, shoot)
-
-				Expect(errorList).To(BeEmpty())
 			})
 		})
 
@@ -1255,6 +1298,80 @@ var _ = Describe("Shoot Validation Tests", func() {
 				}))))
 			})
 
+			Describe("worker pools count", func() {
+				var (
+					tooManyWorkerPoolsError = PointTo(MatchFields(IgnoreExtras, Fields{
+						"Type":   Equal(field.ErrorTypeTooMany),
+						"Field":  Equal("spec.provider.workers"),
+						"Detail": Equal("must have at most 300 items"),
+					}))
+
+					workersWithCount = func(count int) []core.Worker {
+						workers := make([]core.Worker, 0, count)
+						for i := range count {
+							w := worker.DeepCopy()
+							w.Name = fmt.Sprintf("worker-%d", i)
+							workers = append(workers, *w)
+						}
+						return workers
+					}
+				)
+
+				BeforeEach(func() {
+					shoot.Spec.CloudProfileName = nil
+					shoot.Spec.CloudProfile = &core.CloudProfileReference{Kind: "CloudProfile", Name: "test-profile"}
+					shoot.Spec.SecretBindingName = nil
+					shoot.Spec.CredentialsBindingName = new("my-credentials")
+				})
+
+				It("should allow creating a Shoot with the maximum number of worker pools", func() {
+					shoot.Spec.Provider.Workers = workersWithCount(300)
+
+					Expect(ValidateShoot(shoot)).To(BeEmpty())
+				})
+
+				It("should forbid creating a Shoot with more than the maximum number of worker pools", func() {
+					shoot.Spec.Provider.Workers = workersWithCount(301)
+
+					Expect(ValidateShoot(shoot)).To(ConsistOf(tooManyWorkerPoolsError))
+				})
+
+				DescribeTable("updating a Shoot with Kubernetes version < 1.38",
+					func(oldCount, newCount int, matcher gomegatypes.GomegaMatcher) {
+						shoot.Spec.Kubernetes.Version = "1.37.0"
+						shoot.Spec.Provider.Workers = workersWithCount(oldCount)
+						newShoot := prepareShootForUpdate(shoot)
+						newShoot.Spec.Provider.Workers = workersWithCount(newCount)
+
+						Expect(ValidateShootUpdate(newShoot, shoot)).To(matcher)
+					},
+
+					Entry("should allow increasing the worker pools count up to the maximum", 299, 300, BeEmpty()),
+					Entry("should forbid increasing the worker pools count above the maximum", 300, 301, ConsistOf(tooManyWorkerPoolsError)),
+					Entry("should allow an unchanged worker pools count above the maximum", 301, 301, BeEmpty()),
+					Entry("should forbid increasing a worker pools count which is already above the maximum", 301, 302, ConsistOf(tooManyWorkerPoolsError)),
+					Entry("should forbid decreasing a worker pools count which stays above the maximum", 302, 301, ConsistOf(tooManyWorkerPoolsError)),
+					Entry("should allow decreasing a worker pools count to the maximum", 301, 300, BeEmpty()),
+				)
+
+				It("should forbid an unchanged worker pools count above the maximum for Kubernetes version >= 1.38", func() {
+					shoot.Spec.Kubernetes.Version = "1.38.0"
+					shoot.Spec.Provider.Workers = workersWithCount(301)
+					newShoot := prepareShootForUpdate(shoot)
+
+					Expect(ValidateShootUpdate(newShoot, shoot)).To(ConsistOf(tooManyWorkerPoolsError))
+				})
+
+				It("should forbid updating the Kubernetes version to 1.38 when the worker pools count is above the maximum", func() {
+					shoot.Spec.Kubernetes.Version = "1.37.0"
+					shoot.Spec.Provider.Workers = workersWithCount(301)
+					newShoot := prepareShootForUpdate(shoot)
+					newShoot.Spec.Kubernetes.Version = "1.38.0"
+
+					Expect(ValidateShootUpdate(newShoot, shoot)).To(ConsistOf(tooManyWorkerPoolsError))
+				})
+			})
+
 			It("should forbid invalid worker configuration", func() {
 				w := invalidWorker.DeepCopy()
 				shoot.Spec.Provider.Workers = []core.Worker{*w}
@@ -1496,6 +1613,8 @@ var _ = Describe("Shoot Validation Tests", func() {
 					shoot.Namespace = "garden"
 
 					shoot.Spec.Provider.Workers[0].UpdateStrategy = new(core.AutoInPlaceUpdate)
+					shoot.Spec.Provider.Workers[0].MaxSurge = new(intstr.FromInt32(0))
+					shoot.Spec.Provider.Workers[0].MaxUnavailable = new(intstr.FromInt32(1))
 
 					w := worker
 					w.Name = "worker-2"
@@ -1542,28 +1661,8 @@ var _ = Describe("Shoot Validation Tests", func() {
 					}))))
 				})
 
-				It("should prevent setting other values than min=max=1", func() {
-					shoot.Spec.Provider.Workers[0].ControlPlane = &core.WorkerControlPlane{}
-					shoot.Spec.Provider.Workers[0].Minimum = 3
-					shoot.Spec.Provider.Workers[0].Maximum = 3
-
-					Expect(ValidateShoot(shoot)).To(ContainElements(
-						PointTo(MatchFields(IgnoreExtras, Fields{
-							"Type":   Equal(field.ErrorTypeInvalid),
-							"Field":  Equal("spec.provider.workers[0].minimum"),
-							"Detail": ContainSubstring("self-hosted shoots only support minimum=maximum=1 for the control plane worker pool (might change in the future)"),
-						})),
-						PointTo(MatchFields(IgnoreExtras, Fields{
-							"Type":   Equal(field.ErrorTypeInvalid),
-							"Field":  Equal("spec.provider.workers[0].maximum"),
-							"Detail": ContainSubstring("control plane worker pool must have maximum=1 when high availability is not configured"),
-						})),
-					))
-				})
-
 				It("should prevent maximum != 1 without high availability", func() {
 					shoot.Spec.Provider.Workers[0].ControlPlane = &core.WorkerControlPlane{}
-					shoot.Spec.Provider.Workers[0].Minimum = 3
 					shoot.Spec.Provider.Workers[0].Maximum = 3
 
 					Expect(ValidateShoot(shoot)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
@@ -1573,11 +1672,50 @@ var _ = Describe("Shoot Validation Tests", func() {
 					}))))
 				})
 
-				It("should allow maximum=3 with high availability failure tolerance type node except for HA restriction", func() {
+				It("should allow minimum=maximum=1 without high availability", func() {
+					shoot.Spec.Provider.Workers[0].ControlPlane = &core.WorkerControlPlane{}
+
+					Expect(ValidateShoot(shoot)).To(BeEmpty())
+				})
+
+				It("should prevent maxSurge != 0 without high availability and AutoInPlaceUpdate update strategy", func() {
+					shoot.Spec.Provider.Workers[0].ControlPlane = &core.WorkerControlPlane{}
+					shoot.Spec.Provider.Workers[0].MaxSurge = new(intstr.FromInt32(1))
+
+					Expect(ValidateShoot(shoot)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
+						"Type":   Equal(field.ErrorTypeInvalid),
+						"Field":  Equal("spec.provider.workers[0].maxSurge"),
+						"Detail": ContainSubstring("control plane worker pool must have maxSurge=0 when update strategy is AutoInPlaceUpdate"),
+					}))))
+				})
+
+				It("should prevent maxUnavailable != 1 without high availability and AutoInPlaceUpdate update strategy", func() {
+					shoot.Spec.Provider.Workers[0].ControlPlane = &core.WorkerControlPlane{}
+					shoot.Spec.Provider.Workers[0].MaxUnavailable = new(intstr.FromInt32(2))
+
+					Expect(ValidateShoot(shoot)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
+						"Type":   Equal(field.ErrorTypeInvalid),
+						"Field":  Equal("spec.provider.workers[0].maxUnavailable"),
+						"Detail": ContainSubstring("control plane worker pool must have maxUnavailable=1 when update strategy is AutoInPlaceUpdate"),
+					}))))
+				})
+
+				It("should prevent minimum != maximum", func() {
+					shoot.Spec.Provider.Workers[0].ControlPlane = &core.WorkerControlPlane{}
+					shoot.Spec.Provider.Workers[0].Minimum = 0
+
+					Expect(ValidateShoot(shoot)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
+						"Type":   Equal(field.ErrorTypeInvalid),
+						"Field":  Equal("spec.provider.workers[0].minimum"),
+						"Detail": ContainSubstring("control plane worker pool must have minimum=maximum"),
+					}))))
+				})
+
+				It("should allow minimum=maximum=3 with high availability", func() {
 					shoot.Spec.Provider.Workers[0].ControlPlane = &core.WorkerControlPlane{}
 					shoot.Spec.Provider.Workers[0].Minimum = 3
 					shoot.Spec.Provider.Workers[0].Maximum = 3
-					shoot.Spec.Provider.Workers[0].MaxSurge = new(intstr.FromInt32(1))
+					shoot.Spec.Provider.Workers[0].MaxSurge = new(intstr.FromInt32(0))
 					shoot.Spec.Provider.Workers[0].MaxUnavailable = new(intstr.FromInt32(1))
 					shoot.Spec.ControlPlane = &core.ControlPlane{
 						HighAvailability: &core.HighAvailability{
@@ -1587,19 +1725,13 @@ var _ = Describe("Shoot Validation Tests", func() {
 						},
 					}
 
-					Expect(ValidateShoot(shoot)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
-						"Type":   Equal(field.ErrorTypeInvalid),
-						"Field":  Equal("spec.provider.workers[0].minimum"),
-						"Detail": ContainSubstring("self-hosted shoots only support minimum=maximum=1 for the control plane worker pool (might change in the future)"),
-					}))))
+					Expect(ValidateShoot(shoot)).To(BeEmpty())
 				})
 
 				It("should prevent maximum != 3 with high availability", func() {
 					shoot.Spec.Provider.Workers[0].ControlPlane = &core.WorkerControlPlane{}
 					shoot.Spec.Provider.Workers[0].Minimum = 5
 					shoot.Spec.Provider.Workers[0].Maximum = 5
-					shoot.Spec.Provider.Workers[0].MaxSurge = new(intstr.FromInt32(1))
-					shoot.Spec.Provider.Workers[0].MaxUnavailable = new(intstr.FromInt32(1))
 					shoot.Spec.ControlPlane = &core.ControlPlane{
 						HighAvailability: &core.HighAvailability{
 							FailureTolerance: core.FailureTolerance{
@@ -1615,12 +1747,71 @@ var _ = Describe("Shoot Validation Tests", func() {
 					}))))
 				})
 
-				It("should prevent maxSurge != 1 with high availability", func() {
+				It("should allow maxSurge=0 and maxUnavailable=1 with high availability and in-place update strategy", func() {
 					shoot.Spec.Provider.Workers[0].ControlPlane = &core.WorkerControlPlane{}
 					shoot.Spec.Provider.Workers[0].Minimum = 3
 					shoot.Spec.Provider.Workers[0].Maximum = 3
-					shoot.Spec.Provider.Workers[0].MaxSurge = new(intstr.FromInt32(2))
+					shoot.Spec.Provider.Workers[0].MaxSurge = new(intstr.FromInt32(0))
 					shoot.Spec.Provider.Workers[0].MaxUnavailable = new(intstr.FromInt32(1))
+					shoot.Spec.ControlPlane = &core.ControlPlane{
+						HighAvailability: &core.HighAvailability{
+							FailureTolerance: core.FailureTolerance{
+								Type: core.FailureToleranceTypeNode,
+							},
+						},
+					}
+
+					Expect(ValidateShoot(shoot)).To(BeEmpty())
+				})
+
+				It("should prevent maxSurge != 0 with high availability and in-place update strategy", func() {
+					shoot.Spec.Provider.Workers[0].ControlPlane = &core.WorkerControlPlane{}
+					shoot.Spec.Provider.Workers[0].Minimum = 3
+					shoot.Spec.Provider.Workers[0].Maximum = 3
+					shoot.Spec.Provider.Workers[0].MaxSurge = new(intstr.FromInt32(1))
+					shoot.Spec.Provider.Workers[0].MaxUnavailable = new(intstr.FromInt32(1))
+					shoot.Spec.ControlPlane = &core.ControlPlane{
+						HighAvailability: &core.HighAvailability{
+							FailureTolerance: core.FailureTolerance{
+								Type: core.FailureToleranceTypeNode,
+							},
+						},
+					}
+
+					Expect(ValidateShoot(shoot)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
+						"Type":   Equal(field.ErrorTypeInvalid),
+						"Field":  Equal("spec.provider.workers[0].maxSurge"),
+						"Detail": ContainSubstring("control plane worker pool must have maxSurge=0 when update strategy is AutoInPlaceUpdate"),
+					}))))
+				})
+
+				It("should prevent maxUnavailable != 1 with high availability and in-place update strategy", func() {
+					shoot.Spec.Provider.Workers[0].ControlPlane = &core.WorkerControlPlane{}
+					shoot.Spec.Provider.Workers[0].Minimum = 3
+					shoot.Spec.Provider.Workers[0].Maximum = 3
+					shoot.Spec.Provider.Workers[0].MaxSurge = new(intstr.FromInt32(0))
+					shoot.Spec.Provider.Workers[0].MaxUnavailable = new(intstr.FromInt32(2))
+					shoot.Spec.ControlPlane = &core.ControlPlane{
+						HighAvailability: &core.HighAvailability{
+							FailureTolerance: core.FailureTolerance{
+								Type: core.FailureToleranceTypeNode,
+							},
+						},
+					}
+
+					Expect(ValidateShoot(shoot)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
+						"Type":   Equal(field.ErrorTypeInvalid),
+						"Field":  Equal("spec.provider.workers[0].maxUnavailable"),
+						"Detail": ContainSubstring("control plane worker pool must have maxUnavailable=1 when update strategy is AutoInPlaceUpdate"),
+					}))))
+				})
+
+				It("should prevent maxSurge != 1 with high availability and rolling update strategy", func() {
+					shoot.Spec.Provider.Workers[0].ControlPlane = &core.WorkerControlPlane{}
+					shoot.Spec.Provider.Workers[0].UpdateStrategy = new(core.AutoRollingUpdate)
+					shoot.Spec.Provider.Workers[0].Minimum = 3
+					shoot.Spec.Provider.Workers[0].Maximum = 3
+					shoot.Spec.Provider.Workers[0].MaxSurge = new(intstr.FromInt32(2))
 					shoot.Spec.ControlPlane = &core.ControlPlane{
 						HighAvailability: &core.HighAvailability{
 							FailureTolerance: core.FailureTolerance{
@@ -1636,12 +1827,34 @@ var _ = Describe("Shoot Validation Tests", func() {
 					}))))
 				})
 
-				It("should prevent maxUnavailable != 1 with high availability", func() {
+				It("should require maxSurge to equal the number of zones with high availability and rolling update strategy", func() {
 					shoot.Spec.Provider.Workers[0].ControlPlane = &core.WorkerControlPlane{}
+					shoot.Spec.Provider.Workers[0].UpdateStrategy = new(core.AutoRollingUpdate)
 					shoot.Spec.Provider.Workers[0].Minimum = 3
 					shoot.Spec.Provider.Workers[0].Maximum = 3
 					shoot.Spec.Provider.Workers[0].MaxSurge = new(intstr.FromInt32(1))
-					shoot.Spec.Provider.Workers[0].MaxUnavailable = new(intstr.FromInt32(0))
+					shoot.Spec.Provider.Workers[0].Zones = []string{"a", "b", "c"}
+					shoot.Spec.ControlPlane = &core.ControlPlane{
+						HighAvailability: &core.HighAvailability{
+							FailureTolerance: core.FailureTolerance{
+								Type: core.FailureToleranceTypeZone,
+							},
+						},
+					}
+
+					Expect(ValidateShoot(shoot)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
+						"Type":   Equal(field.ErrorTypeInvalid),
+						"Field":  Equal("spec.provider.workers[0].maxSurge"),
+						"Detail": ContainSubstring("control plane worker pool must have maxSurge=3 when high availability is configured"),
+					}))))
+				})
+
+				It("should prevent maxUnavailable != 0 with high availability and rolling update strategy", func() {
+					shoot.Spec.Provider.Workers[0].ControlPlane = &core.WorkerControlPlane{}
+					shoot.Spec.Provider.Workers[0].UpdateStrategy = new(core.AutoRollingUpdate)
+					shoot.Spec.Provider.Workers[0].Minimum = 3
+					shoot.Spec.Provider.Workers[0].Maximum = 3
+					shoot.Spec.Provider.Workers[0].MaxUnavailable = new(intstr.FromInt32(1))
 					shoot.Spec.ControlPlane = &core.ControlPlane{
 						HighAvailability: &core.HighAvailability{
 							FailureTolerance: core.FailureTolerance{
@@ -1653,16 +1866,16 @@ var _ = Describe("Shoot Validation Tests", func() {
 					Expect(ValidateShoot(shoot)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
 						"Type":   Equal(field.ErrorTypeInvalid),
 						"Field":  Equal("spec.provider.workers[0].maxUnavailable"),
-						"Detail": ContainSubstring("control plane worker pool must have maxUnavailable=1 when high availability is configured"),
+						"Detail": ContainSubstring("control plane worker pool must have maxUnavailable=0 when high availability is configured"),
 					}))))
 				})
 
 				It("should prevent zone failure tolerance without 3 zones", func() {
 					shoot.Spec.Provider.Workers[0].ControlPlane = &core.WorkerControlPlane{}
+					shoot.Spec.Provider.Workers[0].UpdateStrategy = new(core.AutoRollingUpdate)
 					shoot.Spec.Provider.Workers[0].Minimum = 3
 					shoot.Spec.Provider.Workers[0].Maximum = 3
-					shoot.Spec.Provider.Workers[0].MaxSurge = new(intstr.FromInt32(1))
-					shoot.Spec.Provider.Workers[0].MaxUnavailable = new(intstr.FromInt32(1))
+					shoot.Spec.Provider.Workers[0].MaxSurge = new(intstr.FromInt32(2))
 					shoot.Spec.Provider.Workers[0].Zones = []string{"a", "b"}
 					shoot.Spec.ControlPlane = &core.ControlPlane{
 						HighAvailability: &core.HighAvailability{
@@ -1679,12 +1892,13 @@ var _ = Describe("Shoot Validation Tests", func() {
 					}))))
 				})
 
-				It("should allow zone failure tolerance with 3 zones except for HA restriction", func() {
+				It("should allow zone failure tolerance with 3 zones", func() {
 					shoot.Spec.Provider.Workers[0].ControlPlane = &core.WorkerControlPlane{}
+					shoot.Spec.Provider.Workers[0].UpdateStrategy = new(core.AutoRollingUpdate)
 					shoot.Spec.Provider.Workers[0].Minimum = 3
 					shoot.Spec.Provider.Workers[0].Maximum = 3
-					shoot.Spec.Provider.Workers[0].MaxSurge = new(intstr.FromInt32(1))
-					shoot.Spec.Provider.Workers[0].MaxUnavailable = new(intstr.FromInt32(1))
+					shoot.Spec.Provider.Workers[0].MaxSurge = new(intstr.FromInt32(3))
+					shoot.Spec.Provider.Workers[0].MaxUnavailable = new(intstr.FromInt32(0))
 					shoot.Spec.Provider.Workers[0].Zones = []string{"a", "b", "c"}
 					shoot.Spec.ControlPlane = &core.ControlPlane{
 						HighAvailability: &core.HighAvailability{
@@ -1694,11 +1908,7 @@ var _ = Describe("Shoot Validation Tests", func() {
 						},
 					}
 
-					Expect(ValidateShoot(shoot)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
-						"Type":   Equal(field.ErrorTypeInvalid),
-						"Field":  Equal("spec.provider.workers[0].minimum"),
-						"Detail": ContainSubstring("self-hosted shoots only support minimum=maximum=1 for the control plane worker pool (might change in the future)"),
-					}))))
+					Expect(ValidateShoot(shoot)).To(BeEmpty())
 				})
 
 				It("should prevent marking a shoot as 'self-hosted' after creation", func() {
@@ -2317,6 +2527,109 @@ var _ = Describe("Shoot Validation Tests", func() {
 				}))))
 			})
 
+			Context("changing the domain", func() {
+				var newShoot *core.Shoot
+
+				BeforeEach(func() {
+					DeferCleanup(test.WithFeatureGate(features.DefaultFeatureGate, features.MutableShootDomains, true))
+
+					shoot.Status.LastOperation = &core.LastOperation{Type: core.LastOperationTypeReconcile, State: core.LastOperationStateSucceeded}
+					shoot.Spec.Addons = nil
+
+					newShoot = prepareShootForUpdate(shoot)
+					newShoot.Spec.DNS.Domain = new("another-domain.com")
+				})
+
+				It("should forbid updating the dns domain without an operation annotation", func() {
+					errorList := ValidateShootUpdate(newShoot, shoot)
+
+					Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+						"Type":  Equal(field.ErrorTypeForbidden),
+						"Field": Equal("spec.dns.domain"),
+					}))))
+				})
+
+				DescribeTable("should allow updating the dns domain together with the start of a CA rotation",
+					func(operation string) {
+						metav1.SetMetaDataAnnotation(&newShoot.ObjectMeta, "gardener.cloud/operation", operation)
+
+						Expect(ValidateShootUpdate(newShoot, shoot)).To(BeEmpty())
+					},
+
+					Entry("rotate-ca-start", "rotate-ca-start"),
+					Entry("rotate-ca-start-without-workers-rollout", "rotate-ca-start-without-workers-rollout"),
+					Entry("rotate-credentials-start", "rotate-credentials-start"),
+					Entry("rotate-credentials-start-without-workers-rollout", "rotate-credentials-start-without-workers-rollout"),
+				)
+
+				It("should forbid updating the dns domain with an unrelated operation annotation", func() {
+					metav1.SetMetaDataAnnotation(&newShoot.ObjectMeta, "gardener.cloud/operation", "reconcile")
+
+					errorList := ValidateShootUpdate(newShoot, shoot)
+
+					Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+						"Type":  Equal(field.ErrorTypeForbidden),
+						"Field": Equal("spec.dns.domain"),
+					}))))
+				})
+
+				It("should forbid unsetting the dns domain", func() {
+					metav1.SetMetaDataAnnotation(&newShoot.ObjectMeta, "gardener.cloud/operation", "rotate-ca-start")
+					newShoot.Spec.DNS.Domain = nil
+
+					errorList := ValidateShootUpdate(newShoot, shoot)
+
+					Expect(errorList).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
+						"Type":   Equal(field.ErrorTypeForbidden),
+						"Field":  Equal("spec.dns.domain"),
+						"Detail": Equal("the domain cannot be unset"),
+					}))))
+				})
+
+				It("should forbid updating the dns domain of a self-hosted shoot", func() {
+					metav1.SetMetaDataAnnotation(&newShoot.ObjectMeta, "gardener.cloud/operation", "rotate-ca-start")
+					newShoot.Spec.Provider.Workers[0].ControlPlane = &core.WorkerControlPlane{}
+
+					errorList := ValidateShootUpdate(newShoot, shoot)
+
+					Expect(errorList).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
+						"Type":   Equal(field.ErrorTypeForbidden),
+						"Field":  Equal("spec.dns.domain"),
+						"Detail": Equal("changing the domain is not supported for self-hosted shoots"),
+					}))))
+				})
+
+				It("should forbid updating the dns providers while the domain is changed", func() {
+					metav1.SetMetaDataAnnotation(&newShoot.ObjectMeta, "gardener.cloud/operation", "rotate-ca-start")
+					newShoot.Spec.DNS.Providers[0].Domains = &core.DNSIncludeExclude{Include: []string{"foo.example.com"}}
+
+					errorList := ValidateShootUpdate(newShoot, shoot)
+
+					Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+						"Type":   Equal(field.ErrorTypeForbidden),
+						"Field":  Equal("spec.dns.providers"),
+						"Detail": Equal("the DNS providers cannot be changed while the domain is changed"),
+					}))))
+				})
+
+				It("should forbid updating the dns domain while a CA rotation is in progress", func() {
+					metav1.SetMetaDataAnnotation(&newShoot.ObjectMeta, "gardener.cloud/operation", "rotate-ca-start")
+					newShoot.Status.Credentials = &core.ShootCredentials{
+						Rotation: &core.ShootCredentialsRotation{
+							CertificateAuthorities: &core.CARotation{Phase: core.RotationPrepared},
+						},
+					}
+
+					errorList := ValidateShootUpdate(newShoot, shoot)
+
+					Expect(errorList).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
+						"Type":   Equal(field.ErrorTypeForbidden),
+						"Field":  Equal("metadata.annotations[gardener.cloud/operation]"),
+						"Detail": Equal("cannot start CA rotation if .status.credentials.rotation.certificateAuthorities.phase is not 'Completed'"),
+					}))))
+				})
+			})
+
 			It("should forbid updating the dns providers", func() {
 				oldShoot := shoot.DeepCopy()
 				oldShoot.Spec.DNS.Providers[0].Type = new("some-dns-provider")
@@ -2597,7 +2910,7 @@ var _ = Describe("Shoot Validation Tests", func() {
 					Expect(ValidateShoot(shoot)).ToNot(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
 						"Type":   Equal(field.ErrorTypeForbidden),
 						"Field":  Equal("spec.dns.providers[0].secretName"),
-						"Detail": Equal("for Kubernetes versions >= 1.35, secretName field is no longer supported"),
+						"Detail": Equal("for Kubernetes versions >= 1.35, secretName field is no longer supported; the 'secretName' field must be removed with the same request upgrading the kubernetes version"),
 					}))))
 				})
 			})
@@ -2611,7 +2924,7 @@ var _ = Describe("Shoot Validation Tests", func() {
 					matcher := ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
 						"Type":   Equal(field.ErrorTypeForbidden),
 						"Field":  Equal("spec.dns.providers[0].secretName"),
-						"Detail": Equal("for Kubernetes versions >= 1.35, secretName field is no longer supported"),
+						"Detail": Equal("for Kubernetes versions >= 1.35, secretName field is no longer supported; the 'secretName' field must be removed with the same request upgrading the kubernetes version"),
 					})))
 
 					if !expectForbidden {
@@ -6270,6 +6583,7 @@ var _ = Describe("Shoot Validation Tests", func() {
 			DescribeTable("completing rotation of all credentials",
 				func(allowed bool, status core.ShootStatus) {
 					metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, "maintenance.gardener.cloud/operation", "rotate-credentials-complete")
+					status.Credentials.Rotation.SSHKeypair = &core.ShootSSHKeypairRotation{Phase: new(core.RotationPrepared)}
 					shoot.Status = status
 
 					matcher := BeEmpty()
@@ -6872,6 +7186,9 @@ var _ = Describe("Shoot Validation Tests", func() {
 							ETCDEncryptionKey: &core.ETCDEncryptionKeyRotation{
 								Phase: core.RotationCompleted,
 							},
+							SSHKeypair: &core.ShootSSHKeypairRotation{
+								Phase: new(core.RotationPrepared),
+							},
 						},
 					},
 				}
@@ -7209,6 +7526,125 @@ var _ = Describe("Shoot Validation Tests", func() {
 					}),
 			)
 
+			DescribeTable("SSH keypair rotation lifecycle",
+				func(operation string, phase core.CredentialsRotationPhase, allowed bool) {
+					metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, "gardener.cloud/operation", operation)
+					shoot.Status.LastOperation = &core.LastOperation{}
+					shoot.Status.Credentials = &core.ShootCredentials{Rotation: &core.ShootCredentialsRotation{SSHKeypair: &core.ShootSSHKeypairRotation{Phase: new(phase)}}}
+					if allowed {
+						Expect(ValidateShoot(shoot)).To(BeEmpty())
+					} else {
+						Expect(ValidateShoot(shoot)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeForbidden), "Field": Equal("metadata.annotations[gardener.cloud/operation]")}))))
+					}
+				},
+				Entry("start initially", "rotate-ssh-keypair-start", core.CredentialsRotationPhase(""), true),
+				Entry("start after completion", "rotate-ssh-keypair-start", core.RotationCompleted, true),
+				Entry("cannot restart prepared rotation", "rotate-ssh-keypair-start", core.RotationPrepared, false),
+				Entry("cannot complete with empty phase", "rotate-ssh-keypair-complete", core.CredentialsRotationPhase(""), false),
+				Entry("cannot complete before preparation", "rotate-ssh-keypair-complete", core.RotationPreparing, false),
+				Entry("complete prepared rotation", "rotate-ssh-keypair-complete", core.RotationPrepared, true),
+				Entry("cannot complete twice", "rotate-ssh-keypair-complete", core.RotationCompleted, false),
+				Entry("legacy starts initially", "rotate-ssh-keypair", core.CredentialsRotationPhase(""), true),
+				Entry("legacy completes prepared rotation", "rotate-ssh-keypair", core.RotationPrepared, true),
+				Entry("legacy cannot interrupt preparing", "rotate-ssh-keypair", core.RotationPreparing, false),
+				Entry("legacy cannot interrupt completing", "rotate-ssh-keypair", core.RotationCompleting, false),
+				Entry("conflicting phases", "rotate-ssh-keypair-start;rotate-ssh-keypair-complete", core.RotationPrepared, false),
+				Entry("conflicting phases with empty phase", "rotate-ssh-keypair-start;rotate-ssh-keypair-complete", core.CredentialsRotationPhase(""), false),
+			)
+
+			DescribeTable("completing credentials rotation accepts prepared or empty SSH phase when SSH is enabled",
+				func(annotation string, sshEnabled bool, rotation *core.ShootSSHKeypairRotation, allowed bool) {
+					metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, annotation, "rotate-credentials-complete")
+					shoot.Spec.Provider.WorkersSettings = &core.WorkersSettings{SSHAccess: &core.SSHAccess{Enabled: sshEnabled}}
+					shoot.Status.Credentials = &core.ShootCredentials{Rotation: &core.ShootCredentialsRotation{
+						CertificateAuthorities: &core.CARotation{Phase: core.RotationPrepared},
+						ServiceAccountKey:      &core.ServiceAccountKeyRotation{Phase: core.RotationPrepared},
+						ETCDEncryptionKey:      &core.ETCDEncryptionKeyRotation{Phase: core.RotationPrepared},
+						SSHKeypair:             rotation,
+					}}
+
+					if allowed {
+						Expect(ValidateShoot(shoot)).To(BeEmpty())
+					} else {
+						Expect(ValidateShoot(shoot)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+							"Type":   Equal(field.ErrorTypeForbidden),
+							"Field":  Equal("metadata.annotations[" + annotation + "]"),
+							"Detail": Equal("cannot complete rotation of all credentials if .status.credentials.rotation.sshKeypair.phase is not 'Prepared'"),
+						}))))
+					}
+				},
+				Entry("missing SSH rotation", "gardener.cloud/operation", true, (*core.ShootSSHKeypairRotation)(nil), true),
+				Entry("empty SSH phase", "gardener.cloud/operation", true, &core.ShootSSHKeypairRotation{}, true),
+				Entry("explicitly empty SSH phase", "gardener.cloud/operation", true, &core.ShootSSHKeypairRotation{Phase: new(core.CredentialsRotationPhase(""))}, true),
+				Entry("preparing SSH phase", "gardener.cloud/operation", true, &core.ShootSSHKeypairRotation{Phase: new(core.RotationPreparing)}, false),
+				Entry("prepared SSH phase", "gardener.cloud/operation", true, &core.ShootSSHKeypairRotation{Phase: new(core.RotationPrepared)}, true),
+				Entry("completed SSH phase", "gardener.cloud/operation", true, &core.ShootSSHKeypairRotation{Phase: new(core.RotationCompleted)}, false),
+				Entry("SSH disabled", "gardener.cloud/operation", false, (*core.ShootSSHKeypairRotation)(nil), true),
+				Entry("maintenance with empty SSH phase", "maintenance.gardener.cloud/operation", true, &core.ShootSSHKeypairRotation{}, true),
+				Entry("maintenance with prepared SSH phase", "maintenance.gardener.cloud/operation", true, &core.ShootSSHKeypairRotation{Phase: new(core.RotationPrepared)}, true),
+			)
+
+			DescribeTable("SSH rotation combinations are validated by phase and ignored when SSH is disabled",
+				func(operations string, sshPhase, credentialsPhase core.CredentialsRotationPhase) {
+					for _, annotation := range []string{"gardener.cloud/operation", "maintenance.gardener.cloud/operation"} {
+						metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, annotation, operations)
+						for _, sshEnabled := range []bool{true, false} {
+							shoot.Spec.Provider.WorkersSettings = &core.WorkersSettings{SSHAccess: &core.SSHAccess{Enabled: sshEnabled}}
+							shoot.Status.LastOperation = &core.LastOperation{Type: core.LastOperationTypeReconcile}
+							shoot.Status.Credentials = &core.ShootCredentials{Rotation: &core.ShootCredentialsRotation{
+								CertificateAuthorities: &core.CARotation{Phase: credentialsPhase},
+								ServiceAccountKey:      &core.ServiceAccountKeyRotation{Phase: credentialsPhase},
+								ETCDEncryptionKey:      &core.ETCDEncryptionKeyRotation{Phase: credentialsPhase},
+								SSHKeypair:             &core.ShootSSHKeypairRotation{Phase: new(sshPhase)},
+							}}
+
+							if sshEnabled {
+								Expect(ValidateShoot(shoot)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+									"Type":   Equal(field.ErrorTypeForbidden),
+									"Field":  Equal("metadata.annotations[" + annotation + "]"),
+									"Detail": ContainSubstring(".status.credentials.rotation.sshKeypair.phase"),
+								}))))
+							} else {
+								Expect(ValidateShoot(shoot)).To(BeEmpty())
+							}
+						}
+						delete(shoot.Annotations, annotation)
+					}
+				},
+				Entry("SSH start and complete", "rotate-ssh-keypair-start;rotate-ssh-keypair-complete", core.RotationPrepared, core.RotationCompleted),
+				Entry("SSH start and complete with empty phase", "rotate-ssh-keypair-start;rotate-ssh-keypair-complete", core.CredentialsRotationPhase(""), core.RotationCompleted),
+				Entry("credentials start and SSH complete", "rotate-credentials-start;rotate-ssh-keypair-complete", core.RotationPrepared, core.RotationCompleted),
+				Entry("credentials start without workers rollout and SSH complete", "rotate-credentials-start-without-workers-rollout;rotate-ssh-keypair-complete", core.RotationPrepared, core.RotationCompleted),
+			)
+
+			DescribeTable("credentials completion cannot be combined with SSH rotation start",
+				func(operations string, rotation *core.ShootSSHKeypairRotation) {
+					for _, annotation := range []string{"gardener.cloud/operation", "maintenance.gardener.cloud/operation"} {
+						metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, annotation, operations)
+						for _, sshEnabled := range []bool{true, false} {
+							shoot.Spec.Provider.WorkersSettings = &core.WorkersSettings{SSHAccess: &core.SSHAccess{Enabled: sshEnabled}}
+							shoot.Status.Credentials = &core.ShootCredentials{Rotation: &core.ShootCredentialsRotation{
+								CertificateAuthorities: &core.CARotation{Phase: core.RotationPrepared},
+								ServiceAccountKey:      &core.ServiceAccountKeyRotation{Phase: core.RotationPrepared},
+								ETCDEncryptionKey:      &core.ETCDEncryptionKeyRotation{Phase: core.RotationPrepared},
+								SSHKeypair:             rotation,
+							}}
+							Expect(ValidateShoot(shoot)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
+								"Type":   Equal(field.ErrorTypeForbidden),
+								"Field":  Equal("metadata.annotations[" + annotation + "]"),
+								"Detail": ContainSubstring("operation 'rotate-credentials-complete' is not permitted to be run together with rotate-ssh-keypair-start"),
+							}))))
+						}
+						delete(shoot.Annotations, annotation)
+					}
+				},
+				Entry("missing SSH rotation", "rotate-credentials-complete;rotate-ssh-keypair-start", (*core.ShootSSHKeypairRotation)(nil)),
+				Entry("nil SSH phase", "rotate-credentials-complete;rotate-ssh-keypair-start", &core.ShootSSHKeypairRotation{}),
+				Entry("empty SSH phase", "rotate-credentials-complete;rotate-ssh-keypair-start", &core.ShootSSHKeypairRotation{Phase: new(core.CredentialsRotationPhase(""))}),
+				Entry("prepared SSH phase", "rotate-credentials-complete;rotate-ssh-keypair-start", &core.ShootSSHKeypairRotation{Phase: new(core.RotationPrepared)}),
+				Entry("reverse order", "rotate-ssh-keypair-start;rotate-credentials-complete", &core.ShootSSHKeypairRotation{}),
+			)
+
 			DescribeTable("completing ETCD encryption key rotation",
 				func(allowed bool, status core.ShootStatus) {
 					metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, "gardener.cloud/operation", "rotate-etcd-encryption-key-complete")
@@ -7381,6 +7817,9 @@ var _ = Describe("Shoot Validation Tests", func() {
 								},
 								ETCDEncryptionKey: &core.ETCDEncryptionKeyRotation{
 									Phase: core.RotationPrepared,
+								},
+								SSHKeypair: &core.ShootSSHKeypairRotation{
+									Phase: new(core.RotationPrepared),
 								},
 							},
 						}

@@ -210,7 +210,9 @@ Additionally, the annotation `resources.gardener.cloud/deletion-propagation-on-i
 
 When a `ManagedResource` is deleted, the controller deletes all managed resources from the target cluster.
 In case the resources still have entries in their `.metadata.finalizers[]` list, they will remain stuck in the system until another entity removes the finalizers.
-If you want the controller to forcefully finalize the deletion after some grace period (i.e., setting `.metadata.finalizers=null`), you can annotate the managed resources with `resources.gardener.cloud/finalize-deletion-after=<duration>`, e.g., `resources.gardener.cloud/finalize-deletion-after=1h`.
+If you want the controller to forcefully finalize the deletion after some grace period (i.e., setting `.metadata.finalizers=null`), you can annotate the individual managed objects with `resources.gardener.cloud/finalize-deletion-after=<duration>`, e.g., `resources.gardener.cloud/finalize-deletion-after=1h`.
+
+Alternatively, the `ManagedResource` itself can be annotated with `resources.gardener.cloud/force-deletion=true`. In this case, the controller forcefully deletes all underlying resources with `GracePeriodSeconds=0` and removes their finalizers. During shoot deletion, gardenlet automatically sets this annotation on `ManagedResource`s that are stuck in deletion after a configurable grace period (default `5m`).
 
 #### Preserving `replicas` or `resources` in Workload Resources
 
@@ -768,113 +770,6 @@ spec:
 The respective pods don't need any additional labels.
 If the annotation's value is empty (`[]`) then all ports are allowed.
 
-#### Services Exposed via `Ingress` Resources
-
-The controller can optionally be configured to watch `Ingress` resources by specifying the pod and namespace selectors for the `Ingress` controller.
-If this information is provided, it automatically creates `NetworkPolicy` resources allowing the respective ingress/egress traffic for the backends exposed by the `Ingress`es.
-This way, neither custom `NetworkPolicy`s nor custom labels must be provided.
-
-The needed configuration is part of the component configuration:
-
-```yaml
-controllers:
-  networkPolicy:
-    enabled: true
-    concurrentSyncs: 5
-  # namespaceSelectors:
-  # - matchLabels:
-  #     kubernetes.io/metadata.name: default
-    ingressControllerSelector:
-      namespace: default
-      podSelector:
-        matchLabels:
-          foo: bar
-```
-
-As an example, let's assume that above `gardener-resource-manager` `Service` was exposed via the following `Ingress` resource:
-
-```yaml
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: gardener-resource-manager
-  namespace: a
-spec:
-  rules:
-  - host: grm.foo.example.com
-    http:
-      paths:
-      - backend:
-          service:
-            name: gardener-resource-manager
-            port:
-              number: 443
-        path: /
-        pathType: Prefix
-```
-
-As a result, the controller would automatically create the following `NetworkPolicy`s:
-
-
-```yaml
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  annotations:
-    gardener.cloud/description: Allows ingress TCP traffic to port 10250 for pods
-      selected by the a/gardener-resource-manager service selector from ingress controller
-      pods running in the default namespace labeled with map[foo:bar].
-  name: ingress-to-gardener-resource-manager-tcp-10250-from-ingress-controller
-  namespace: a
-spec:
-  ingress:
-  - from:
-    - podSelector:
-        matchLabels:
-          foo: bar
-      namespaceSelector:
-        matchLabels:
-          kubernetes.io/metadata.name: default
-    ports:
-    - port: 10250
-      protocol: TCP
-  podSelector:
-    matchLabels:
-      app: gardener-resource-manager
-  policyTypes:
-  - Ingress
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  annotations:
-    gardener.cloud/description: Allows egress TCP traffic to port 10250 from pods
-      running in the default namespace labeled with map[foo:bar] to pods selected by
-      the a/gardener-resource-manager service selector.
-  name: egress-to-a-gardener-resource-manager-tcp-10250-from-ingress-controller
-  namespace: default
-spec:
-  egress:
-  - to:
-    - podSelector:
-        matchLabels:
-          app: gardener-resource-manager
-      namespaceSelector:
-        matchLabels:
-          kubernetes.io/metadata.name: a
-    ports:
-    - port: 10250
-      protocol: TCP
-  podSelector:
-    matchLabels:
-      foo: bar
-  policyTypes:
-  - Egress
-```
-
-> ℹ️ Note that `Ingress` resources reference the service port while `NetworkPolicy`s reference the target port/container port.
-> The controller automatically translates this when reconciling the `NetworkPolicy` resources.
-
 #### Services Exposed via Istio `VirtualService` Resources
 
 The controller watches Istio `VirtualService` resources and automatically creates `NetworkPolicy` resources allowing the respective ingress/egress traffic for the backends exposed by the `VirtualService`s.
@@ -1025,12 +920,13 @@ The controller adds the `node-agent.gardener.cloud/reconciliation-delay` annotat
 
 #### [High Availability Config Controller](../../pkg/resourcemanager/controller/node/highavailabilityconfig)
 
-The [high availability config webhook](#high-availability-config) uses `ScheduleAnyway` instead of `DoNotSchedule` for the hostname topology spread constraint when there is at most one node in the cluster.
-This prevents multi-replica pods from being stuck `Pending` during initial bootstrapping before additional nodes have joined.
+The [high availability config webhook](#high-availability-config) adapts the topology spread constraints to the cluster's current topology:
+It uses `ScheduleAnyway` instead of `DoNotSchedule` for the hostname topology spread constraint when there is at most one node in the cluster, and it caps the zones to those of the currently schedulable system components nodes (see the webhook description for the rationale).
+This prevents multi-replica pods from being stuck `Pending` during initial bootstrapping before additional nodes have joined, or after enabling the `zone` failure tolerance before worker nodes have rolled out across all configured zones.
 
-However, when additional nodes join later, nothing re-triggers the webhook to tighten the constraint.
-This controller watches `Node` `create` and `delete` events and, when the node count crosses the single-node threshold (in either direction), empty-patches HA-relevant `Deployment`s and `StatefulSet`s whose hostname topology spread constraint requires adaptation.
-This re-triggers the webhook, which then applies the correct topology spread constraints based on the current node count.
+However, when nodes join or leave later, nothing re-triggers the webhook to adapt the constraints.
+This controller watches `Node` `create` and `delete` events and, when either the node count crosses the single-node threshold or the set of zones of schedulable system components nodes changes from/to multiple zones, empty-patches HA-relevant `Deployment`s and `StatefulSet`s whose hostname or zone topology spread constraint requires adaptation.
+This re-triggers the webhook, which then applies the correct topology spread constraints based on the current cluster topology.
 
 The controller is enabled automatically when the high availability config webhook is enabled.
 
@@ -1077,6 +973,13 @@ The webhook performs the following actions:
    ```
 
    This ensures that all pods are pinned to only nodes in exactly those concrete zones.
+
+   > [!NOTE]
+   > The `high-availability-config.resources.gardener.cloud/zones` annotation is the configured ceiling of zones that _may_ eventually host system components.
+   > The actual nodes can live in a subset of those zones - during (self-hosted shoot) bootstrapping, or after enabling the `zone` failure tolerance before worker nodes have rolled out across all zones.
+   > Hence, the webhook caps the zones to those of the currently schedulable nodes that can host system components (i.e., nodes labeled `worker.gardener.cloud/system-components=true` and not `.spec.unschedulable`) whenever less than two such zones are available.
+   > This affects both the node affinity above and the zone topology spread constraint below, so that pods are neither pinned to an empty zone nor forced to spread across zones that have no nodes yet.
+   > Node readiness is deliberately _not_ considered: it flaps on reboots and kubelet restarts, which must not shuffle the hard zone affinity. The [high availability config controller](#high-availability-config-controller) re-triggers the webhook once the available zones change.
 
 3. [Topology Spread Constraints](https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/) are added to the pod template spec when the `.spec.replicas` are greater than `1`. When the `high-availability-config.resources.gardener.cloud/zones` annotation ...
 
@@ -1289,6 +1192,20 @@ It also reacts for the `druid.gardener.cloud/v1alpha1.Etcd` resources.
 
 The webhook validates the resources specifications for `CREATE` and `UPDATE` requests.
 
+#### `node-agent-restriction` webhook
+
+This webhook is served for shoot `kube-apiserver`s and complements the [`node-agent-authorizer` webhook](#node-agent-authorizer-webhook).
+The `node-agent-authorizer` derives several authorization decisions from the `worker.gardener.cloud/gardener-node-agent-secret-name` and `kubernetes.io/hostname` labels on a `Node`.
+Since `gardener-node-agent` is allowed to modify its own `Node`'s metadata, this webhook rejects `UPDATE` requests from `gardener-node-agent` users which add, remove, or change these two labels, while permitting all other `Node` metadata changes.
+
+The webhook additionally rejects `CREATE` requests for `CertificateSigningRequest`s with the `kubernetes.io/kube-apiserver-client` signer whose common name does not match the requesting `gardener-node-agent` user (both are of the form `gardener.cloud:node-agent:machine:<machine>`) or whose organization is not `gardener.cloud:node-agents`.
+This prevents a compromised `gardener-node-agent` from requesting a client certificate for a different identity, which the [`node-agent-authorizer` webhook](#node-agent-authorizer-webhook) does not restrict (it allows `create` unconditionally, as the object name is not part of the `SubjectAccessReview` for `create`).
+
+> [!NOTE]
+> `Lease` `create` requests are deliberately not hardened by this webhook. The `node-agent-authorizer` derives the allowed `Lease` names from `Node` labels (made immutable above) and the operating system config secret annotation, never from existing `Lease`s. It already restricts `get`/`update`/`patch` by name, and `create` can neither seize an existing leader-election `Lease` (it already exists) nor feed any authorization input.
+
+Its `failurePolicy` is `Fail`: the webhook enforces a security boundary, so an `Ignore` policy would let a compromised `gardener-node-agent` widen its authorization scope during any `gardener-resource-manager` downtime, defeating the hardening.
+
 ### Authorization Webhooks
 
 #### `node-agent-authorizer` webhook
@@ -1307,7 +1224,10 @@ Today, the following rules are implemented:
 |------------------------------|------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `CertificateSigningRequests` | `get` , `create`                               | Allow `create` requests for all `CertificateSigningRequests` s. Allow `get` requests for `CertificateSigningRequests` s created by the same user.                                                                                                                                                                                                                                                                                                                                            |
 | `Events`                     | `create` , `patch`                             | Allow to `create` and `patch` all `Event` s.                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `Leases`                     | `get` , `list` , `watch` , `create` , `update` | Allow `get` , `list` , `watch` , `create` , `update` requests for `Leases` with the name `gardener-node-agent-<node-name>` in `kube-system` namespace.                                                                                                                                                                                                                                                                                                                                       |
+| `Leases`                     | `get` , `list` , `watch` , `create` , `update` | Allow `get` , `list` , `watch` , `update` , `patch` requests for the `gardener-node-agent-<node-name>` heartbeat `Lease` in `kube-system` namespace. Additionally, allow them for the serial operating system config reconciliation leader-election `Lease` (named after the worker pool's operating system config secret) when that secret carries the `reconciliation.osc.node-agent.gardener.cloud/serial` annotation. `create` requests are allowed unconditionally because the object name is not part of the `SubjectAccessReview` for `create`.                                                                                                                                                                                                                                                                                                                                       |
 | `Nodes`                      | `get` , `list` , `watch` , `patch` , `update`  | Allow `get` , `watch` , `patch` , `update` requests for the `Node` where `gardener-node-agent` is running. Allow `list` requests for all nodes.                                                                                                                                                                                                                                                                                                                                              |
 | `Secrets`                    | `get` , `list` , `watch`                       | Allow `get` , `list` , `watch` request to `gardener-valitail` secret and the gardener-node-agent-secret of the worker group of the `Node` where `gardener-node-agent` is running.                                                                                                                                                                                                                                                                                                            |
 | `Pods`                       | `get` , `list` , `watch` , `delete`            | Allow `list` and `watch` permissions on `Pods` . For Shoot clusters running Kubernetes v1.32 or later, where the `AuthorizeWithSelectors` feature gate is enabled (it's beta and enabled by default in v1.32+), allow `list` and `watch` only if the request contains a field selector `spec.nodeName=<node-on-which-gardener-node-agent-is-running>` . Allow `get` and `delete` requests if the `.spec.nodeName` of the `Pod` matches the `Node` on which `gardener-node-agent` is running. |
+
+Several of these decisions depend on `Node` labels (`worker.gardener.cloud/gardener-node-agent-secret-name` and `kubernetes.io/hostname`).
+Since `gardener-node-agent` is otherwise allowed to modify its own `Node`'s metadata, the [`node-agent-restriction` webhook](#node-agent-restriction-webhook) makes these two labels immutable for `gardener-node-agent` users so that they cannot widen their own authorization scope.

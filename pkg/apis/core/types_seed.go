@@ -117,6 +117,10 @@ type Backup struct {
 	// Supported referenced resources are v1.Secrets and
 	// security.gardener.cloud/v1alpha1.WorkloadIdentity
 	CredentialsRef *corev1.ObjectReference
+
+	// BucketName is the name of the backup bucket at the provider. Defaults to the seed's UID.
+	// This field can be altered in order to relocate a bucket location.
+	BucketName *string
 }
 
 // SeedDNS contains the external domain and configuration for the DNS provider
@@ -162,14 +166,19 @@ type Ingress struct {
 	// Domain specifies the ingress domain of the Seed cluster pointing to the ingress controller endpoint. It will be used
 	// to construct ingress URLs for system applications running in Shoot clusters. Once set this field is immutable.
 	Domain string
-	// Controller configures a Gardener managed Ingress Controller listening on the ingressDomain
-	Controller IngressController
+	// Controller configures a Gardener managed Ingress Controller listening on the ingressDomain.
+	//
+	// Deprecated: This field has no effect as the nginx ingress controller has been retired.
+	// TODO(scheererj): Remove in v1.160.
+	Controller *IngressController
 }
 
-// IngressController enables a Gardener managed Ingress Controller listening on the ingressDomain
+// IngressController enables a Gardener managed Ingress Controller listening on the ingressDomain.
+//
+// Deprecated: IngressController is no longer used. It will be removed in v1.160.
 type IngressController struct {
 	// Kind defines which kind of IngressController to use, for example `nginx`
-	Kind string
+	Kind *string
 	// ProviderConfig specifies infrastructure specific configuration for the ingressController
 	ProviderConfig *runtime.RawExtension
 }

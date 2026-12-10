@@ -41,6 +41,7 @@ import (
 	"github.com/gardener/gardener/pkg/controllerutils"
 	"github.com/gardener/gardener/pkg/features"
 	"github.com/gardener/gardener/pkg/utils"
+	errorsutils "github.com/gardener/gardener/pkg/utils/errors"
 	"github.com/gardener/gardener/pkg/utils/flow"
 	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
 	"github.com/gardener/gardener/pkg/utils/gardener/tokenrequest"
@@ -428,7 +429,7 @@ func (r *Reconciler) updateStatusOperationError(ctx context.Context, garden *ope
 	}
 	garden.Status.LastOperation.Type = operationType
 	garden.Status.LastOperation.State = gardencorev1beta1.LastOperationStateError
-	garden.Status.LastOperation.Description = err.Error() + " Operation will be retried."
+	garden.Status.LastOperation.Description = err.Error() + errorsutils.OperationWillBeRetried
 	garden.Status.LastOperation.LastUpdateTime = metav1.NewTime(r.Clock.Now().UTC())
 
 	if err2 := r.RuntimeClientSet.Client().Status().Patch(ctx, garden, patch); err2 != nil {
@@ -680,6 +681,42 @@ func vpaEnabled(settings *operatorv1alpha1.Settings) bool {
 		return ptr.Deref(settings.VerticalPodAutoscaler.Enabled, false)
 	}
 	return false
+}
+
+// isLoggingEnabled returns true if the logging stack is enabled. Default is enabled.
+func isLoggingEnabled(logging *operatorconfigv1alpha1.Logging) bool {
+	if logging != nil {
+		return ptr.Deref(logging.Enabled, true)
+	}
+	return true
+}
+
+// isValiEnabled returns true if the logging stack and Vali are enabled and the RemoveVali feature gate is turned
+// off. Default is enabled.
+func isValiEnabled(logging *operatorconfigv1alpha1.Logging) bool {
+	if !isLoggingEnabled(logging) {
+		return false
+	}
+	if features.DefaultFeatureGate.Enabled(features.VictoriaLogsBackend) &&
+		features.DefaultFeatureGate.Enabled(features.RemoveVali) {
+		return false
+	}
+	if logging != nil && logging.Vali != nil {
+		return ptr.Deref(logging.Vali.Enabled, true)
+	}
+	return true
+}
+
+// isVictoriaLogsEnabled returns true if the logging stack and VictoriaLogs are enabled and the VictoriaLogsBackend
+// feature gate is turned on. Default is enabled.
+func isVictoriaLogsEnabled(logging *operatorconfigv1alpha1.Logging) bool {
+	if !isLoggingEnabled(logging) || !features.DefaultFeatureGate.Enabled(features.VictoriaLogsBackend) {
+		return false
+	}
+	if logging != nil && logging.VictoriaLogs != nil {
+		return ptr.Deref(logging.VictoriaLogs.Enabled, true)
+	}
+	return true
 }
 
 func pvcAutoscalerEnabled(settings *operatorv1alpha1.Settings) bool {

@@ -176,6 +176,7 @@ func mustIncreaseGeneration(oldShoot, newShoot *core.Shoot) bool {
 						v1beta1constants.OperationRotateETCDEncryptionKeyStart,
 						v1beta1constants.OperationRotateObservabilityCredentials,
 						v1beta1constants.ShootOperationRotateSSHKeypair,
+						v1beta1constants.OperationRotateSSHKeypairStart,
 					)
 				case v1beta1constants.OperationRotateCredentialsStartWithoutWorkersRollout:
 					// We remove operations that are covered by rotate-credentials-start-without-workers-rollout
@@ -186,6 +187,7 @@ func mustIncreaseGeneration(oldShoot, newShoot *core.Shoot) bool {
 						v1beta1constants.OperationRotateETCDEncryptionKeyStart,
 						v1beta1constants.OperationRotateObservabilityCredentials,
 						v1beta1constants.ShootOperationRotateSSHKeypair,
+						v1beta1constants.OperationRotateSSHKeypairStart,
 					)
 				case v1beta1constants.OperationRotateCredentialsComplete:
 					// We remove operations that are covered by rotate-credentials-complete
@@ -193,9 +195,13 @@ func mustIncreaseGeneration(oldShoot, newShoot *core.Shoot) bool {
 					updatedOperations = v1beta1helper.RemoveOperation(updatedOperations, v1beta1constants.OperationRotateCAComplete,
 						v1beta1constants.OperationRotateServiceAccountKeyComplete,
 						v1beta1constants.OperationRotateETCDEncryptionKeyComplete,
+						v1beta1constants.OperationRotateSSHKeypairComplete,
+						v1beta1constants.ShootOperationRotateSSHKeypair,
 					)
 
-				case v1beta1constants.ShootOperationRotateSSHKeypair:
+				case v1beta1constants.ShootOperationRotateSSHKeypair,
+					v1beta1constants.OperationRotateSSHKeypairStart,
+					v1beta1constants.OperationRotateSSHKeypairComplete:
 					if !gardencorehelper.ShootEnablesSSHAccess(newShoot) {
 						// If SSH is not enabled for the Shoot, don't increase generation, just remove the annotation
 						updatedOperations = v1beta1helper.RemoveOperation(updatedOperations, operation)
@@ -267,8 +273,7 @@ func (shootStrategy) Canonicalize(obj runtime.Object) {
 	// Addons were previously defaulted to set the Kubernetes dashboard authentication mode.
 	// We can safely set it to nil when user has not explicitly enabled addons.
 	if addons := shoot.Spec.Addons; addons != nil &&
-		addons.KubernetesDashboard != nil && !addons.KubernetesDashboard.Enabled &&
-		addons.NginxIngress == nil {
+		addons.KubernetesDashboard != nil && !addons.KubernetesDashboard.Enabled {
 		shoot.Spec.Addons = nil
 	}
 
@@ -400,6 +405,7 @@ func (shootStatusStrategy) PrepareForUpdate(_ context.Context, obj, old runtime.
 		newShoot.Generation = oldShoot.Generation + 1
 	}
 
+	SyncNodesCIDRFromStatus(newShoot)
 	// Ensure credentialsRef is synced even on /status subresource requests.
 	// Some clients are patching just the status which still results in update events
 	// for those watching the resource.
@@ -561,4 +567,18 @@ func SyncDNSProviderCredentials(shoot *core.Shoot) {
 
 func isSecretDNSProviderCredentialsRef(credentialsRef *autoscalingv1.CrossVersionObjectReference) bool {
 	return credentialsRef != nil && credentialsRef.APIVersion == "v1" && credentialsRef.Kind == "Secret"
+}
+
+// SyncNodesCIDRFromStatus back-fills the nodes CIDR discovered by the infrastructure extension into the spec.
+// gardenlet writes the discovered value only to the status via the `/status` subresource; gardener-apiserver copies
+// it into the spec so that the write is attributed to gardener-apiserver and not to gardenlet.
+func SyncNodesCIDRFromStatus(shoot *core.Shoot) {
+	if shoot.Spec.Networking == nil || shoot.Spec.Networking.Nodes != nil {
+		return
+	}
+	if shoot.Status.Networking == nil || len(shoot.Status.Networking.Nodes) == 0 {
+		return
+	}
+
+	shoot.Spec.Networking.Nodes = &shoot.Status.Networking.Nodes[0]
 }

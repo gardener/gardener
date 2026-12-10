@@ -140,31 +140,28 @@ var _ = Describe("handler", func() {
 		})
 
 		Context("when resource already exists and operation is CREATE", func() {
-			It("should allow the request", func() {
+			It("should still run normal admission checks (there is no generic already-exists fast path)", func() {
 				request.UserInfo = gardenletUser
 				request.Operation = admissionv1.Create
 				request.Kind = metav1.GroupVersionKind{
 					Group:   gardencorev1beta1.SchemeGroupVersion.Group,
 					Version: gardencorev1beta1.SchemeGroupVersion.Version,
-					Kind:    "BackupEntry",
+					Kind:    "ShootState",
 				}
 				request.Resource = metav1.GroupVersionResource{
 					Group:    gardencorev1beta1.SchemeGroupVersion.Group,
-					Resource: "backupentries",
+					Resource: "shootstates",
 				}
 				request.Name = "foo"
 				request.Namespace = "bar"
 
-				backupEntry := &gardencorev1beta1.BackupEntry{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:      request.Name,
-						Namespace: request.Namespace,
-					},
-				}
-				Expect(fakeClient.Create(ctx, backupEntry)).To(Succeed())
+				Expect(fakeClient.Create(ctx, &gardencorev1beta1.ShootState{
+					ObjectMeta: metav1.ObjectMeta{Name: request.Name, Namespace: request.Namespace},
+				})).To(Succeed())
 
-				responseAllowed.Result.Message = "object already exists"
-				Expect(handler.Handle(ctx, request)).To(Equal(responseAllowed))
+				// A ShootState that already exists is NOT waved through; the Shoot-ownership check still runs and
+				// rejects because the owning Shoot does not exist.
+				Expect(handler.Handle(ctx, request).Allowed).To(BeFalse())
 			})
 		})
 
@@ -477,8 +474,21 @@ var _ = Describe("handler", func() {
 				})
 
 				Context("when operation is delete", func() {
+					encodeDeleteBucket := func(seedNameInBackupBucket *string) {
+						GinkgoHelper()
+						objData, err := runtime.Encode(encoder, &gardencorev1beta1.BackupBucket{
+							ObjectMeta: metav1.ObjectMeta{Name: request.Name},
+							Spec: gardencorev1beta1.BackupBucketSpec{
+								SeedName: seedNameInBackupBucket,
+							},
+						})
+						Expect(err).NotTo(HaveOccurred())
+						request.OldObject.Raw = objData
+					}
+
 					BeforeEach(func() {
 						request.Operation = admissionv1.Delete
+						encodeDeleteBucket(&seedName)
 					})
 
 					It("should return an error because reading the Seed failed", func() {
@@ -493,37 +503,56 @@ var _ = Describe("handler", func() {
 						}))
 					})
 
-					It("should forbid the request because the seed UID and the bucket name does not match", func() {
-						seed := &gardencorev1beta1.Seed{
-							ObjectMeta: metav1.ObjectMeta{
-								Name: seedName,
-							},
-						}
-						Expect(fakeClient.Create(ctx, seed)).To(Succeed())
-
-						Expect(handler.Handle(ctx, request)).To(Equal(admission.Response{
-							AdmissionResponse: admissionv1.AdmissionResponse{
-								Allowed: false,
-								Result: &metav1.Status{
-									Code:    int32(http.StatusForbidden),
-									Message: "cannot delete unrelated BackupBucket",
+					DescribeTable("should forbid deleting a bucket not associated with the seed",
+						func(seedNameInBackupBucket *string) {
+							seed := &gardencorev1beta1.Seed{
+								ObjectMeta: metav1.ObjectMeta{
+									Name: seedName,
+									UID:  "seed-uid",
 								},
-							},
-						}))
-					})
+							}
+							Expect(fakeClient.Create(ctx, seed)).To(Succeed())
+							encodeDeleteBucket(seedNameInBackupBucket)
 
-					It("should allow the request because the seed UID and the bucket name does match", func() {
-						seed := &gardencorev1beta1.Seed{
-							ObjectMeta: metav1.ObjectMeta{
-								Name: seedName,
-							},
-						}
-						Expect(fakeClient.Create(ctx, seed)).To(Succeed())
+							Expect(handler.Handle(ctx, request)).To(Equal(admission.Response{
+								AdmissionResponse: admissionv1.AdmissionResponse{
+									Allowed: false,
+									Result: &metav1.Status{
+										Code:    int32(http.StatusForbidden),
+										Message: "cannot delete unrelated BackupBucket",
+									},
+								},
+							}))
+						},
 
-						request.Name = string(seed.UID)
+						Entry("seed name is nil", nil),
+						Entry("seed name is different", new("other-seed")),
+						Entry("seed name is the Seed UID instead of its name", new("seed-uid")),
+					)
 
-						Expect(handler.Handle(ctx, request)).To(Equal(responseAllowed))
-					})
+					DescribeTable("should allow deleting a bucket associated with the seed regardless of its name",
+						func(bucketName string) {
+							seed := &gardencorev1beta1.Seed{
+								ObjectMeta: metav1.ObjectMeta{
+									Name: seedName,
+									UID:  "seed-uid",
+								},
+								Spec: gardencorev1beta1.SeedSpec{
+									Backup: &gardencorev1beta1.Backup{BucketName: new("current-bucket")},
+								},
+							}
+							Expect(fakeClient.Create(ctx, seed)).To(Succeed())
+
+							request.Name = bucketName
+							encodeDeleteBucket(&seedName)
+
+							Expect(handler.Handle(ctx, request)).To(Equal(responseAllowed))
+						},
+
+						Entry("UID-based name", "seed-uid"),
+						Entry("current custom name", "current-bucket"),
+						Entry("historical custom name", "old-bucket"),
+					)
 				})
 
 				When("operation is UPDATE", func() {
@@ -672,6 +701,64 @@ var _ = Describe("handler", func() {
 
 						Expect(handler.Handle(ctx, request)).To(Equal(responseAllowed))
 					})
+				})
+
+				When("operation is UPDATE on the status subresource", func() {
+					var encodeStatusBucket func(*corev1.SecretReference) []byte
+
+					BeforeEach(func() {
+						request.Operation = admissionv1.Update
+						request.SubResource = "status"
+						request.Resource = metav1.GroupVersionResource{
+							Group:    gardencorev1beta1.SchemeGroupVersion.Group,
+							Version:  gardencorev1beta1.SchemeGroupVersion.Version,
+							Resource: "backupbuckets",
+						}
+						request.Name = "bucket-" + seedName
+						request.UserInfo = gardenletUser
+
+						encodeStatusBucket = func(generatedSecretRef *corev1.SecretReference) []byte {
+							GinkgoHelper()
+							objData, err := runtime.Encode(encoder, &gardencorev1beta1.BackupBucket{
+								ObjectMeta: metav1.ObjectMeta{Name: "bucket-" + seedName},
+								Status:     gardencorev1beta1.BackupBucketStatus{GeneratedSecretRef: generatedSecretRef},
+							})
+							Expect(err).NotTo(HaveOccurred())
+							return objData
+						}
+					})
+
+					It("should allow the request when the generated secret reference is not set", func() {
+						request.Object.Raw = encodeStatusBucket(nil)
+
+						Expect(handler.Handle(ctx, request)).To(Equal(responseAllowed))
+					})
+
+					It("should allow the request when the generated secret reference matches the expected shape", func() {
+						request.Object.Raw = encodeStatusBucket(&corev1.SecretReference{Namespace: "garden", Name: "generated-bucket-bucket-" + seedName})
+
+						Expect(handler.Handle(ctx, request)).To(Equal(responseAllowed))
+					})
+
+					DescribeTable("should forbid the request when the generated secret reference does not match the expected shape",
+						func(generatedSecretRef *corev1.SecretReference) {
+							request.Object.Raw = encodeStatusBucket(generatedSecretRef)
+
+							Expect(handler.Handle(ctx, request)).To(Equal(admission.Response{
+								AdmissionResponse: admissionv1.AdmissionResponse{
+									Allowed: false,
+									Result: &metav1.Status{
+										Code:    int32(http.StatusForbidden),
+										Message: fmt.Sprintf("gardenlet may only set .status.generatedSecretRef of BackupBucket to secret %q in namespace %q", "generated-bucket-bucket-"+seedName, "garden"),
+									},
+								},
+							}))
+						},
+
+						Entry("wrong namespace", &corev1.SecretReference{Namespace: "garden-foo", Name: "generated-bucket-bucket-" + seedName}),
+						Entry("wrong name", &corev1.SecretReference{Namespace: "garden", Name: "other-team-credentials"}),
+						Entry("empty reference", &corev1.SecretReference{}),
+					)
 				})
 			})
 
@@ -939,6 +1026,53 @@ var _ = Describe("handler", func() {
 							Expect(fakeClient.Create(ctx, backupEntry)).To(Succeed())
 
 							Expect(handler.Handle(ctx, request)).To(Equal(responseAllowed))
+						})
+
+						It("should allow the request if the source BackupEntry already exists with an unchanged spec, even if the original BackupEntry spec no longer matches (retried migration)", func() {
+							Expect(fakeClient.Create(ctx, shoot)).To(Succeed())
+
+							// The source BackupEntry already exists from a previous (successful) CREATE with the same spec as
+							// the incoming request, while the original BackupEntry's spec has since been modified. The request
+							// must be validated against the existing source BackupEntry, not the (now mismatching) original.
+							Expect(fakeClient.Create(ctx, &gardencorev1beta1.BackupEntry{
+								ObjectMeta: metav1.ObjectMeta{
+									Name:      fmt.Sprintf("%s-%s", v1beta1constants.BackupSourcePrefix, shootBackupEntryName),
+									Namespace: namespace,
+								},
+								Spec: gardencorev1beta1.BackupEntrySpec{BucketName: bucketName, SeedName: &seedName},
+							})).To(Succeed())
+							Expect(fakeClient.Create(ctx, &gardencorev1beta1.BackupEntry{
+								ObjectMeta: metav1.ObjectMeta{
+									Name:      shootBackupEntryName,
+									Namespace: namespace,
+								},
+								Spec: gardencorev1beta1.BackupEntrySpec{BucketName: "some-different-bucket", SeedName: new("some-different-seedname")},
+							})).To(Succeed())
+
+							responseAllowed.Result.Message = "source BackupEntry already exists"
+							Expect(handler.Handle(ctx, request)).To(Equal(responseAllowed))
+						})
+
+						It("should forbid the request if the already existing source BackupEntry has a different spec", func() {
+							Expect(fakeClient.Create(ctx, shoot)).To(Succeed())
+
+							Expect(fakeClient.Create(ctx, &gardencorev1beta1.BackupEntry{
+								ObjectMeta: metav1.ObjectMeta{
+									Name:      fmt.Sprintf("%s-%s", v1beta1constants.BackupSourcePrefix, shootBackupEntryName),
+									Namespace: namespace,
+								},
+								Spec: gardencorev1beta1.BackupEntrySpec{BucketName: "some-other-seeds-bucket", SeedName: &seedName},
+							})).To(Succeed())
+
+							Expect(handler.Handle(ctx, request)).To(Equal(admission.Response{
+								AdmissionResponse: admissionv1.AdmissionResponse{
+									Allowed: false,
+									Result: &metav1.Status{
+										Code:    int32(http.StatusForbidden),
+										Message: fmt.Sprintf("spec of the already existing source BackupEntry %s-%s does not match the incoming spec", v1beta1constants.BackupSourcePrefix, shootBackupEntryName),
+									},
+								},
+							}))
 						})
 
 						It("should allow creation of source BackupEntry if a matching BackupEntry exists and shoot is in live-migrate phase", func() {
@@ -1295,6 +1429,28 @@ var _ = Describe("handler", func() {
 						response := handler.Handle(ctx, request)
 						Expect(response.Allowed).To(BeFalse())
 						Expect(response.Result.Message).To(ContainSubstring("must not modify .spec of ManagedSeed"))
+					})
+
+					It("should deny when the operation annotation is set to force-redeploy", func() {
+						oldMS := &seedmanagementv1alpha1.ManagedSeed{
+							ObjectMeta: metav1.ObjectMeta{Name: "foo"},
+							Spec: seedmanagementv1alpha1.ManagedSeedSpec{
+								Shoot: &seedmanagementv1alpha1.Shoot{Name: "my-shoot"},
+							},
+						}
+						newMS := oldMS.DeepCopy()
+						newMS.Annotations = map[string]string{"gardener.cloud/operation": "force-redeploy"}
+
+						oldRaw, err := stdjson.Marshal(oldMS)
+						Expect(err).NotTo(HaveOccurred())
+						newRaw, err := stdjson.Marshal(newMS)
+						Expect(err).NotTo(HaveOccurred())
+						request.OldObject = runtime.RawExtension{Raw: oldRaw}
+						request.Object = runtime.RawExtension{Raw: newRaw}
+
+						response := handler.Handle(ctx, request)
+						Expect(response.Allowed).To(BeFalse())
+						Expect(response.Result.Message).To(ContainSubstring(`must not set the "gardener.cloud/operation" annotation to "force-redeploy" on ManagedSeed`))
 					})
 				})
 			})
@@ -3540,6 +3696,44 @@ BkEao/FEz4eQuV5atSD0S78+aF4BriEtWKKjXECTCxMuqcA24vGOgHIrEbKd7zSC
 						response := handler.Handle(ctx, request)
 						Expect(response.Allowed).To(BeFalse())
 						Expect(response.Result.Message).To(ContainSubstring("must not modify .spec of Gardenlet"))
+					})
+
+					It("should deny when the operation annotation is set to force-redeploy", func() {
+						oldGardenlet := &seedmanagementv1alpha1.Gardenlet{
+							ObjectMeta: metav1.ObjectMeta{Name: seedName, Namespace: v1beta1constants.GardenNamespace},
+						}
+						newGardenlet := oldGardenlet.DeepCopy()
+						newGardenlet.Annotations = map[string]string{"gardener.cloud/operation": "force-redeploy"}
+
+						oldRaw, err := stdjson.Marshal(oldGardenlet)
+						Expect(err).NotTo(HaveOccurred())
+						newRaw, err := stdjson.Marshal(newGardenlet)
+						Expect(err).NotTo(HaveOccurred())
+						request.OldObject = runtime.RawExtension{Raw: oldRaw}
+						request.Object = runtime.RawExtension{Raw: newRaw}
+
+						response := handler.Handle(ctx, request)
+						Expect(response.Allowed).To(BeFalse())
+						Expect(response.Result.Message).To(ContainSubstring(`must not set the "gardener.cloud/operation" annotation to "force-redeploy" on Gardenlet`))
+					})
+
+					It("should deny when the operation annotation is set to renew-kubeconfig", func() {
+						oldGardenlet := &seedmanagementv1alpha1.Gardenlet{
+							ObjectMeta: metav1.ObjectMeta{Name: seedName, Namespace: v1beta1constants.GardenNamespace},
+						}
+						newGardenlet := oldGardenlet.DeepCopy()
+						newGardenlet.Annotations = map[string]string{"gardener.cloud/operation": "renew-kubeconfig"}
+
+						oldRaw, err := stdjson.Marshal(oldGardenlet)
+						Expect(err).NotTo(HaveOccurred())
+						newRaw, err := stdjson.Marshal(newGardenlet)
+						Expect(err).NotTo(HaveOccurred())
+						request.OldObject = runtime.RawExtension{Raw: oldRaw}
+						request.Object = runtime.RawExtension{Raw: newRaw}
+
+						response := handler.Handle(ctx, request)
+						Expect(response.Allowed).To(BeFalse())
+						Expect(response.Result.Message).To(ContainSubstring(`must not set the "gardener.cloud/operation" annotation to "renew-kubeconfig" on Gardenlet`))
 					})
 				})
 

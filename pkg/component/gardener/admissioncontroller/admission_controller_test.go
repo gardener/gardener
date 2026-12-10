@@ -418,7 +418,7 @@ func verifyExpectations(ctx context.Context, fakeClient client.Client, consistOf
 			Namespace: namespace,
 			Labels: map[string]string{
 				"resources.gardener.cloud/purpose": "token-requestor",
-				"resources.gardener.cloud/class":   "garden-transitional",
+				"resources.gardener.cloud/class":   "garden",
 			},
 			Annotations: map[string]string{
 				"serviceaccount.resources.gardener.cloud/name":      "gardener-admission-controller",
@@ -848,11 +848,9 @@ func clusterRole() *rbacv1.ClusterRole {
 					"backupentries",
 					"controllerdeployments",
 					"controllerinstallations",
-					"internalsecrets",
 					"secretbindings",
 					"seeds",
 					"shoots",
-					"shootstates",
 					"projects",
 				},
 				Verbs: []string{"get", "list", "watch"},
@@ -1322,7 +1320,7 @@ func validatingWebhookConfiguration(namespace string, caBundle []byte, testValue
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{gardencorev1beta1.GroupName},
 							APIVersions: []string{"v1beta1"},
-							Resources:   []string{"backupbuckets"},
+							Resources:   []string{"backupbuckets", "backupbuckets/status"},
 						},
 					},
 					{
@@ -1350,16 +1348,24 @@ func validatingWebhookConfiguration(namespace string, caBundle []byte, testValue
 						},
 					},
 					{
+						Operations: []admissionregistrationv1.OperationType{admissionregistrationv1.Create, admissionregistrationv1.Update},
+						Rule: admissionregistrationv1.Rule{
+							APIGroups:   []string{"seedmanagement.gardener.cloud"},
+							APIVersions: []string{"v1alpha1"},
+							Resources:   []string{"gardenlets"},
+						},
+					},
+					{
 						Operations: []admissionregistrationv1.OperationType{admissionregistrationv1.Update},
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{"seedmanagement.gardener.cloud"},
 							APIVersions: []string{"v1alpha1"},
-							Resources:   []string{"gardenlets", "managedseeds"},
+							Resources:   []string{"managedseeds"},
 						},
 					},
 				},
 				MatchConditions: []admissionregistrationv1.MatchCondition{
-					{Name: "spec-changed-or-not-update", Expression: `request.operation != 'UPDATE' || object.spec != oldObject.spec`},
+					{Name: "spec-or-annotations-changed-or-not-update", Expression: `request.operation != 'UPDATE' || object.spec != oldObject.spec || has(object.metadata.annotations) != has(oldObject.metadata.annotations) || (has(object.metadata.annotations) && object.metadata.annotations != oldObject.metadata.annotations)`},
 				},
 				FailurePolicy: &failurePolicyFail,
 				MatchPolicy:   &matchPolicyEquivalent,
@@ -1395,7 +1401,7 @@ func validatingWebhookConfiguration(namespace string, caBundle []byte, testValue
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{"core.gardener.cloud"},
 							APIVersions: []string{"v1beta1"},
-							Resources:   []string{"backupbuckets", "backupentries", "controllerinstallations"},
+							Resources:   []string{"backupbuckets", "backupbuckets/status", "backupentries", "controllerinstallations"},
 						},
 					},
 					{
@@ -1407,7 +1413,7 @@ func validatingWebhookConfiguration(namespace string, caBundle []byte, testValue
 						},
 					},
 					{
-						Operations: []admissionregistrationv1.OperationType{admissionregistrationv1.Update},
+						Operations: []admissionregistrationv1.OperationType{admissionregistrationv1.Create, admissionregistrationv1.Update},
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{"seedmanagement.gardener.cloud"},
 							APIVersions: []string{"v1alpha1"},
@@ -1424,7 +1430,7 @@ func validatingWebhookConfiguration(namespace string, caBundle []byte, testValue
 					},
 				},
 				MatchConditions: []admissionregistrationv1.MatchCondition{
-					{Name: "spec-changed-or-not-update", Expression: `request.operation != 'UPDATE' || object.spec != oldObject.spec`},
+					{Name: "spec-or-annotations-changed-or-not-update", Expression: `request.operation != 'UPDATE' || object.spec != oldObject.spec || has(object.metadata.annotations) != has(oldObject.metadata.annotations) || (has(object.metadata.annotations) && object.metadata.annotations != oldObject.metadata.annotations)`},
 				},
 				FailurePolicy: &failurePolicyFail,
 				MatchPolicy:   &matchPolicyEquivalent,

@@ -42,10 +42,22 @@ spec:
                     log_format:
                       text_format_source:
                         inline_string: "[%START_TIME%] \"%REQ(:METHOD)% %REQ(X-ENVOY-ORIGINAL-PATH?:PATH)% %PROTOCOL%\" %RESPONSE_CODE% %RESPONSE_FLAGS% %RESPONSE_CODE_DETAILS% %CONNECTION_TERMINATION_DETAILS% \"%UPSTREAM_TRANSPORT_FAILURE_REASON%\" %BYTES_RECEIVED% %BYTES_SENT% %DURATION% %RESP(X-ENVOY-UPSTREAM-SERVICE-TIME)% \"%REQ(X-FORWARDED-FOR)%\" \"%REQ(USER-AGENT)%\" \"%REQ(X-REQUEST-ID)%\" \"%REQ(:AUTHORITY)%\" \"%UPSTREAM_HOST%\" %UPSTREAM_CLUSTER_RAW% %UPSTREAM_LOCAL_ADDRESS% %DOWNSTREAM_LOCAL_ADDRESS% %DOWNSTREAM_REMOTE_ADDRESS% %REQUESTED_SERVER_NAME% %ROUTE_NAME%\n"
+              stream_idle_timeout: 21600s
+              request_timeout: 86400s
+              normalize_path: true
+              merge_slashes: true
+              common_http_protocol_options:
+                idle_timeout: 21600s
+                max_connection_duration: 86400s
+                max_stream_duration: 86400s
+                headers_with_underscores_action: REJECT_REQUEST
               http2_protocol_options:
                  max_concurrent_streams: 100
                  initial_stream_window_size: 65536 # 64 KiB
                  initial_connection_window_size: 1048576 # 1 MiB
+              request_headers_timeout: 60s
+              path_with_escaped_slashes_action: UNESCAPE_AND_REDIRECT
+              strip_trailing_host_dot: true
               route_config:
                 name: {{ .TargetClusterAPIServerProxy }}
                 virtual_hosts:
@@ -90,8 +102,20 @@ spec:
                     inlineString: |
                       function envoy_on_request(request_handle)
                         -- Drop headers used by kube-apiserver authentication proxy.
-                        local remove = {"{{ .APIServerRequestHeaderUserName }}", "{{ .APIServerRequestHeaderGroup }}"}
+                        local remove = {"{{ .APIServerRequestHeaderUserName }}", "{{ .APIServerRequestHeaderGroup }}", "{{ .APIServerRequestHeaderUID }}"}
                         for key, value in pairs(remove) do
+                          request_handle:headers():remove(value)
+                        end
+
+                        -- Drop all extra headers (keys prefixed with "{{ .APIServerRequestHeaderPrefixExtra }}") used by the kube-apiserver authentication proxy.
+                        local extraPrefix = string.lower("{{ .APIServerRequestHeaderPrefixExtra }}")
+                        local removeExtra = {}
+                        for key, value in pairs(request_handle:headers()) do
+                          if string.sub(string.lower(key), 1, string.len(extraPrefix)) == extraPrefix then
+                            table.insert(removeExtra, key)
+                          end
+                        end
+                        for key, value in pairs(removeExtra) do
                           request_handle:headers():remove(value)
                         end
 
@@ -109,6 +133,7 @@ spec:
                           -- Kill request if CN is empty.
                           if cn == "" then
                             request_handle:respond({[":status"] = "400"}, "Invalid certificate subject")
+                            streamInfo:drainConnectionUponCompletion()
                             return
                           end
 
@@ -120,6 +145,7 @@ spec:
                           local notAfter = ssl:expirationPeerCertificate()
                           if now >= notAfter or now < notBefore then
                             request_handle:respond({[":status"] = "401"}, "Client certificate is expired or not yet valid")
+                            streamInfo:drainConnectionUponCompletion()
                             return
                           end
 
@@ -153,8 +179,8 @@ spec:
                         -- connections like forgotten kubectl port-forward or exec commands, and ensures
                         -- requests do not outlive the client certificate.
                         -- See https://www.envoyproxy.io/docs/envoy/latest/faq/configuration/timeouts#route-timeouts
-                        request_handle:headers():add("x-envoy-upstream-rq-timeout-ms", tostring(upstreamTimeoutMilliseconds))
-                        request_handle:headers():add("x-envoy-upstream-rq-per-try-timeout-ms", tostring(upstreamTimeoutMilliseconds))
+                        request_handle:headers():replace("x-envoy-upstream-rq-timeout-ms", tostring(upstreamTimeoutMilliseconds))
+                        request_handle:headers():replace("x-envoy-upstream-rq-per-try-timeout-ms", tostring(upstreamTimeoutMilliseconds))
                       end
 
                       function envoy_on_response(response_handle)

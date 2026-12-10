@@ -6,23 +6,74 @@ package controller_test
 
 import (
 	"context"
+	"errors"
 
+	"github.com/go-logr/logr"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	gardenletconfigv1alpha1 "github.com/gardener/gardener/pkg/apis/config/gardenlet/v1alpha1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
+	resourcesv1alpha1 "github.com/gardener/gardener/pkg/apis/resources/v1alpha1"
 	"github.com/gardener/gardener/pkg/apis/seedmanagement/encoding"
-	gardenletdeployer "github.com/gardener/gardener/pkg/controller/gardenletdeployer"
+	"github.com/gardener/gardener/pkg/controller/gardenletdeployer"
 	operatorclient "github.com/gardener/gardener/pkg/operator/client"
 	. "github.com/gardener/gardener/pkg/operator/controller"
 	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
 )
+
+var _ = Describe("#MapToCAInjectionSecrets", func() {
+	var log logr.Logger
+
+	BeforeEach(func() {
+		log = logr.Discard()
+	})
+
+	It("should only enqueue operator-managed Secrets with CA injection enabled", func() {
+		newSecret := func(name, purpose, class, inject string) *corev1.Secret {
+			return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
+				Name: name, Namespace: "default",
+				Labels: map[string]string{
+					resourcesv1alpha1.ResourceManagerPurpose: purpose,
+					resourcesv1alpha1.ResourceManagerClass:   class,
+				},
+				Annotations: map[string]string{resourcesv1alpha1.ServiceAccountInjectCABundle: inject},
+			}}
+		}
+		purpose := resourcesv1alpha1.LabelPurposeTokenRequest
+		gardenClass := resourcesv1alpha1.ResourceManagerClassGarden
+		c := fakeclient.NewClientBuilder().WithObjects(
+			newSecret("eligible", purpose, gardenClass, "true"),
+			newSecret("other-class", purpose, resourcesv1alpha1.ResourceManagerClassShoot, "true"),
+			newSecret("unclassified", purpose, "", "true"),
+			newSecret("disabled", purpose, gardenClass, "false"),
+			newSecret("unannotated", purpose, gardenClass, ""),
+			newSecret("invalid", purpose, gardenClass, "invalid"),
+			newSecret("irrelevant", "other-purpose", gardenClass, "true"),
+		).Build()
+		expectedRequest := func(name string) reconcile.Request {
+			return reconcile.Request{NamespacedName: client.ObjectKey{Namespace: "default", Name: name}}
+		}
+		Expect(MapToCAInjectionSecrets(log, c)(context.Background(), nil)).To(ConsistOf(expectedRequest("eligible")))
+	})
+
+	It("should return no requests when listing Secrets fails", func() {
+		c := fakeclient.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
+			List: func(context.Context, client.WithWatch, client.ObjectList, ...client.ListOption) error {
+				return errors.New("list failed")
+			},
+		}).Build()
+		Expect(MapToCAInjectionSecrets(log, c)(context.Background(), nil)).To(BeEmpty())
+	})
+})
 
 var _ = Describe("#TargetNamespaceForTokenRequestorController", func() {
 	var (

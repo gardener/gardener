@@ -134,7 +134,7 @@ func (o *otelCollector) WithAuthenticationProxy(b bool) {
 
 func (o *otelCollector) newKubeRBACProxyClusterAccessSecret() *gardenerutils.AccessSecret {
 	if o.values.IsGardenCluster {
-		return gardenerutils.NewGardenTransitionalAccessSecret(kubeRBACProxyName, o.namespace)
+		return gardenerutils.NewGardenAccessSecret(kubeRBACProxyName, o.namespace)
 	}
 	return gardenerutils.NewShootAccessSecret(kubeRBACProxyName, o.namespace)
 }
@@ -638,6 +638,19 @@ func (o *otelCollector) openTelemetryCollector(namespace, lokiEndpoint, genericT
 			Processors: []string{
 				"memory_limiter",
 				"batch",
+			},
+		}
+	}
+
+	// Without any backend the config would have no pipelines and be invalid, so fall back to the "nop" exporter.
+	if o.values.RemoveVali && !o.values.VictoriaLogsBackend {
+		obj.Spec.Config.Exporters.Object["nop"] = map[string]any{}
+		obj.Spec.Config.Service.Pipelines["logs/nop"] = &otelv1beta1.Pipeline{
+			Exporters: []string{
+				"nop",
+			},
+			Receivers: []string{
+				"otlp",
 			},
 		}
 	}

@@ -406,12 +406,21 @@ type ShootKubeconfigRotation struct {
 
 // ShootSSHKeypairRotation contains information about the ssh-keypair credential rotation.
 type ShootSSHKeypairRotation struct {
+	// Phase describes the phase of the ssh-keypair credential rotation.
+	// +optional
+	Phase *CredentialsRotationPhase `json:"phase,omitempty" protobuf:"bytes,3,opt,name=phase"`
 	// LastInitiationTime is the most recent time when the ssh-keypair credential rotation was initiated.
 	// +optional
 	LastInitiationTime *metav1.Time `json:"lastInitiationTime,omitempty" protobuf:"bytes,1,opt,name=lastInitiationTime"`
 	// LastCompletionTime is the most recent time when the ssh-keypair credential rotation was successfully completed.
 	// +optional
 	LastCompletionTime *metav1.Time `json:"lastCompletionTime,omitempty" protobuf:"bytes,2,opt,name=lastCompletionTime"`
+	// LastInitiationFinishedTime is the most recent time when preparation of the ssh-keypair rotation completed.
+	// +optional
+	LastInitiationFinishedTime *metav1.Time `json:"lastInitiationFinishedTime,omitempty" protobuf:"bytes,4,opt,name=lastInitiationFinishedTime"`
+	// LastCompletionTriggeredTime is the most recent time when completion of the ssh-keypair rotation was triggered.
+	// +optional
+	LastCompletionTriggeredTime *metav1.Time `json:"lastCompletionTriggeredTime,omitempty" protobuf:"bytes,5,opt,name=lastCompletionTriggeredTime"`
 }
 
 // ObservabilityRotation contains information about the observability credential rotation.
@@ -530,9 +539,8 @@ type Addons struct {
 	// KubernetesDashboard holds configuration settings for the kubernetes dashboard addon.
 	// +optional
 	KubernetesDashboard *KubernetesDashboard `json:"kubernetesDashboard,omitempty" protobuf:"bytes,1,opt,name=kubernetesDashboard"`
-	// NginxIngress holds configuration settings for the nginx-ingress addon.
-	// +optional
-	NginxIngress *NginxIngress `json:"nginxIngress,omitempty" protobuf:"bytes,2,opt,name=nginxIngress"`
+	// NginxIngress  is tombstoned to show why 2 is reserved protobuf tag.
+	// NginxIngress *NginxIngress `json:"nginxIngress,omitempty" protobuf:"bytes,2,opt,name=nginxIngress"`
 }
 
 // Addon allows enabling or disabling a specific addon and is used to derive from.
@@ -556,23 +564,6 @@ const (
 	KubernetesDashboardAuthModeToken = "token"
 )
 
-// NginxIngress describes configuration values for the nginx-ingress addon.
-type NginxIngress struct {
-	Addon `json:",inline" protobuf:"bytes,1,opt,name=addon"`
-
-	// LoadBalancerSourceRanges is list of allowed IP sources for NginxIngress
-	// +optional
-	LoadBalancerSourceRanges []string `json:"loadBalancerSourceRanges,omitempty" protobuf:"bytes,2,rep,name=loadBalancerSourceRanges"`
-	// Config contains custom configuration for the nginx-ingress-controller configuration.
-	// See https://github.com/kubernetes/ingress-nginx/blob/master/docs/user-guide/nginx-configuration/configmap.md#configuration-options
-	// +optional
-	Config map[string]string `json:"config,omitempty" protobuf:"bytes,3,rep,name=config"`
-	// ExternalTrafficPolicy controls the `.spec.externalTrafficPolicy` value of the load balancer `Service`
-	// exposing the nginx-ingress. Defaults to `Cluster`.
-	// +optional
-	ExternalTrafficPolicy *corev1.ServiceExternalTrafficPolicy `json:"externalTrafficPolicy,omitempty" protobuf:"bytes,4,opt,name=externalTrafficPolicy,casttype=k8s.io/api/core/v1.ServiceExternalTrafficPolicy"`
-}
-
 // ControlPlane holds information about the general settings for the control plane of a shoot.
 type ControlPlane struct {
 	// HighAvailability holds the configuration settings for high availability of the
@@ -589,7 +580,8 @@ type ControlPlane struct {
 // DNS holds information about the provider, the hosted zone id and the domain.
 type DNS struct {
 	// Domain is the external available domain of the Shoot cluster. This domain will be written into the
-	// kubeconfig that is handed out to end-users. This field is immutable.
+	// kubeconfig that is handed out to end-users. This field is immutable, unless the MutableShootDomains feature gate
+	// is enabled. Then it can be changed together with the start of a certificate authorities rotation.
 	// +optional
 	Domain *string `json:"domain,omitempty" protobuf:"bytes,1,opt,name=domain"`
 	// Providers is a list of DNS providers that shall be enabled for this shoot cluster. Only relevant if
@@ -1790,7 +1782,7 @@ type Provider struct {
 	// definition in the documentation of your provider extension.
 	// +optional
 	InfrastructureConfig *runtime.RawExtension `json:"infrastructureConfig,omitempty" protobuf:"bytes,3,opt,name=infrastructureConfig"`
-	// Workers is a list of worker groups.
+	// Workers is a list of worker groups. At most 300 worker groups are allowed.
 	// +patchMergeKey=name
 	// +patchStrategy=merge
 	// +optional
@@ -1821,7 +1813,7 @@ type Worker struct {
 	// Name is the name of the worker group.
 	// +required
 	Name string `json:"name" protobuf:"bytes,6,opt,name=name"`
-	// Machine contains information about the machine type and image.
+	// Machine contains information about the machine type, image and architecture.
 	// +required
 	Machine Machine `json:"machine" protobuf:"bytes,7,opt,name=machine"`
 	// Maximum is the maximum number of machines to create.
@@ -2041,7 +2033,7 @@ type WorkerKubernetes struct {
 	Version *string `json:"version,omitempty" protobuf:"bytes,2,opt,name=version"`
 }
 
-// Machine contains information about the machine type and image.
+// Machine contains information about the machine type, image and architecture.
 type Machine struct {
 	// Type is the machine type of the worker group.
 	// +required
@@ -2145,7 +2137,9 @@ type WorkersSettings struct {
 // SSHAccess contains settings regarding ssh access to the worker nodes.
 type SSHAccess struct {
 	// Enabled indicates whether the SSH access to the worker nodes is ensured to be enabled or disabled in systemd.
-	// Defaults to true.
+	// Defaults to:
+	// - true, for Shoots with Kubernetes version < 1.38 and for self-hosted Shoots with managed infrastructure
+	// - false, for Shoots with Kubernetes version >= 1.38
 	// +required
 	Enabled bool `json:"enabled" protobuf:"varint,1,opt,name=enabled"`
 }
@@ -2299,18 +2293,21 @@ const (
 	// ShootLiveMigrationDestinationKubeAPIServerReady indicates that the destination kube-apiserver
 	// is deployed and ready.
 	ShootLiveMigrationDestinationKubeAPIServerReady ConditionType = "DestinationKubeAPIServerReady"
-	// ShootLiveMigrationMigrateDNSRecords indicates that DNS records have been updated
-	// to point to the destination seed.
-	ShootLiveMigrationMigrateDNSRecords ConditionType = "MigrateDNSRecords"
+	// ShootLiveMigrationMigrateSourceSeedComponents indicates that migration of components in the
+	// source seed has been completed.
+	ShootLiveMigrationMigrateSourceSeedComponents ConditionType = "MigrateSourceSeedComponents"
 	// ShootLiveMigrationEtcdMigrationComplete indicates that the etcd cluster has been
 	// fully migrated to the destination seed.
 	ShootLiveMigrationEtcdMigrationComplete ConditionType = "EtcdMigrationComplete"
-	// ShootLiveMigrationSourceSeedCleanup indicates that cleanup of resources in the
-	// source seed has been completed.
-	ShootLiveMigrationSourceSeedCleanup ConditionType = "SourceSeedCleanup"
+	// ShootLiveMigrationSourceKubeAPIServerDeleted indicates that the source kube-apiserver
+	// has been deleted, forcing worker nodes to reconnect to the destination kube-apiserver.
+	ShootLiveMigrationSourceKubeAPIServerDeleted ConditionType = "SourceKubeAPIServerDeleted"
 	// ShootLiveMigrationMigrationCompleted indicates that the live control plane migration
 	// has completed successfully.
 	ShootLiveMigrationMigrationCompleted ConditionType = "MigrationCompleted"
+	// ShootLiveMigrationSourceSeedFinalTeardown indicates that the final teardown of the source
+	// seed has been completed successfully.
+	ShootLiveMigrationSourceSeedFinalTeardown ConditionType = "SourceSeedFinalTeardown"
 )
 
 // ShootPurpose is a type alias for string.

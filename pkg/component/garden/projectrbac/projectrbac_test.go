@@ -7,7 +7,6 @@ package projectrbac_test
 import (
 	"context"
 	"errors"
-	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -457,6 +456,26 @@ var _ = Describe("ProjectRBAC", func() {
 			Expect(c.Get(ctx, client.ObjectKeyFromObject(roleBindingProjectExtensionRole1), actualRB)).To(Succeed())
 			Expect(actualRB.Subjects).To(Equal(roleBindingProjectExtensionRole1.Subjects))
 		})
+
+		It("should not overwrite the aggregated rules of extension cluster roles", func() {
+			project.Spec.Members = []gardencorev1beta1.ProjectMember{{Role: "extension:" + extensionRole1}}
+
+			aggregatedRules := []rbacv1.PolicyRule{{
+				APIGroups: []string{"foo.gardener.cloud"},
+				Resources: []string{"bars"},
+				Verbs:     []string{"get"},
+			}}
+
+			clusterRole := clusterRoleProjectExtensionRole1.DeepCopy()
+			clusterRole.Rules = aggregatedRules
+			Expect(c.Create(ctx, clusterRole)).To(Succeed())
+
+			Expect(projectRBAC.Deploy(ctx)).To(Succeed())
+
+			Expect(c.Get(ctx, client.ObjectKeyFromObject(clusterRole), clusterRole)).To(Succeed())
+			Expect(clusterRole.AggregationRule).To(Equal(clusterRoleProjectExtensionRole1.AggregationRule))
+			Expect(clusterRole.Rules).To(Equal(aggregatedRules))
+		})
 	})
 
 	Describe("#Destroy", func() {
@@ -549,20 +568,6 @@ var _ = Describe("ProjectRBAC", func() {
 
 		It("should return an error because deleting a stale clusterrole failed", func() {
 			fakeClient := fakeclient.NewClientBuilder().WithScheme(kubernetes.GardenScheme).WithInterceptorFuncs(interceptor.Funcs{
-				List: func(ctx context.Context, cl client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
-					// The fake client filters cluster-scoped resources by namespace (unlike the real
-					// API server which ignores InNamespace for cluster-scoped resources). Strip the
-					// InNamespace option so that ClusterRoles are returned by the list call.
-					if _, ok := list.(*rbacv1.ClusterRoleList); ok {
-						filteredOpts := slices.DeleteFunc(opts, func(opt client.ListOption) bool {
-							_, isInNamespace := opt.(client.InNamespace)
-							return isInNamespace
-						})
-
-						return cl.List(ctx, list, filteredOpts...)
-					}
-					return cl.List(ctx, list, opts...)
-				},
 				Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
 					// The rolebinding deletes succeed, but the first clusterrole delete fails
 					if _, ok := obj.(*rbacv1.ClusterRole); ok {
@@ -605,9 +610,10 @@ var _ = Describe("ProjectRBAC", func() {
 
 			Expect(projectRBAC.DeleteStaleExtensionRolesResources(ctx)).To(Succeed())
 
-			// Verify role1 still exists (not stale), role2 was deleted (stale)
 			Expect(c.Get(ctx, client.ObjectKeyFromObject(rb1), &rbacv1.RoleBinding{})).To(Succeed())
 			Expect(c.Get(ctx, client.ObjectKeyFromObject(rb2), &rbacv1.RoleBinding{})).To(BeNotFoundError())
+			Expect(c.Get(ctx, client.ObjectKeyFromObject(cr1), &rbacv1.ClusterRole{})).To(Succeed())
+			Expect(c.Get(ctx, client.ObjectKeyFromObject(cr2), &rbacv1.ClusterRole{})).To(BeNotFoundError())
 		})
 	})
 })

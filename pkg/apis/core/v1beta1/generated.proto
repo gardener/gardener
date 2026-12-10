@@ -75,10 +75,6 @@ message Addons {
   // KubernetesDashboard holds configuration settings for the kubernetes dashboard addon.
   // +optional
   optional KubernetesDashboard kubernetesDashboard = 1;
-
-  // NginxIngress holds configuration settings for the nginx-ingress addon.
-  // +optional
-  optional NginxIngress nginxIngress = 2;
 }
 
 // AdmissionPlugin contains information about a specific admission plugin and its corresponding configuration.
@@ -168,6 +164,11 @@ message Backup {
   // security.gardener.cloud/v1alpha1.WorkloadIdentity
   // +optional
   optional .k8s.io.api.core.v1.ObjectReference credentialsRef = 5;
+
+  // BucketName is the name of the backup bucket at the provider. Defaults to the seed's UID.
+  // This field can be altered in order to relocate a bucket location.
+  // +optional
+  optional string bucketName = 6;
 }
 
 // BackupBucket holds details about backup bucket
@@ -1015,7 +1016,8 @@ message CoreDNSRewriting {
 // DNS holds information about the provider, the hosted zone id and the domain.
 message DNS {
   // Domain is the external available domain of the Shoot cluster. This domain will be written into the
-  // kubeconfig that is handed out to end-users. This field is immutable.
+  // kubeconfig that is handed out to end-users. This field is immutable, unless the MutableShootDomains feature gate
+  // is enabled. Then it can be changed together with the start of a certificate authorities rotation.
   // +optional
   optional string domain = 1;
 
@@ -1332,6 +1334,51 @@ message Extension {
   // Disabled allows to disable extensions that were marked as 'automatically enabled' by Gardener administrators.
   // +optional
   optional bool disabled = 3;
+
+  // AutoUpdate is the default auto-update policy for the components of this extension. It applies to
+  // every component that does not define its own autoUpdate. Only relevant for extension types that
+  // publish an ExtensionProfile.
+  // +optional
+  optional ExtensionAutoUpdate autoUpdate = 4;
+
+  // Components pins the versions of the components managed by this extension and optionally overrides
+  // the auto-update policy per component. A pinned version is validated against the matching
+  // ExtensionProfile. Only relevant for extension types that publish an ExtensionProfile.
+  // +optional
+  // +patchMergeKey=name
+  // +patchStrategy=merge
+  repeated ShootExtensionComponent components = 5;
+}
+
+// ExtensionAutoUpdate defines the auto-update policy for the components of an extension.
+message ExtensionAutoUpdate {
+  // Enabled indicates whether components are automatically upgraded within the configured update strategy.
+  // When disabled, a component only moves off its pinned version once that version expires (force-upgrade).
+  // +required
+  optional bool enabled = 1;
+
+  // UpdateStrategy is the auto-update strategy to use while enabled. Possible values are: patch, minor, major.
+  // +optional
+  optional string updateStrategy = 2;
+}
+
+// ExtensionCompatibility is a compatibility envelope for an offered version.
+message ExtensionCompatibility {
+  // Validations is a list of CEL rules, all of which must evaluate to true against the shoot. The CEL
+  // environment binds the variable `shoot` to the Shoot being admitted.
+  // +optional
+  repeated ExtensionCompatibilityValidation validations = 1;
+}
+
+// ExtensionCompatibilityValidation is a single CEL compatibility rule.
+message ExtensionCompatibilityValidation {
+  // Rule is a CEL expression evaluated against the shoot, bound to the variable `shoot`. It must return a boolean.
+  // +required
+  optional string rule = 1;
+
+  // Message is the message surfaced when the rule evaluates to false.
+  // +optional
+  optional string message = 2;
 }
 
 // ExtensionExposure holds the type and provider config of the exposure extension.
@@ -1344,6 +1391,82 @@ message ExtensionExposure {
   // ProviderConfig holds the extension specific configuration.
   // +optional
   optional .k8s.io.apimachinery.pkg.runtime.RawExtension providerConfig = 2;
+}
+
+// ExtensionProfile describes the offered component versions and their lifecycle for an
+// extension-managed component. One ExtensionProfile exists per participating extension type;
+// the binding to the extension type is the object's name (metadata.name equals the extension type).
+message ExtensionProfile {
+  // Standard object metadata.
+  // +optional
+  optional .k8s.io.apimachinery.pkg.apis.meta.v1.ObjectMeta metadata = 1;
+
+  // Spec defines the offered component versions and the update policy.
+  // +required
+  optional ExtensionProfileSpec spec = 2;
+
+  // Status contains the computed classification of the offered versions.
+  // +required
+  optional ExtensionProfileStatus status = 3;
+}
+
+// ExtensionProfileComponent is a named component of an extension with an independently versioned lifecycle.
+message ExtensionProfileComponent {
+  // Name is the name of the component.
+  // +required
+  optional string name = 1;
+
+  // UpdateStrategy overrides the profile-level update strategy for this component.
+  // +optional
+  optional ExtensionUpdateStrategy updateStrategy = 2;
+
+  // Versions is the list of offered versions of this component.
+  // +optional
+  // +patchMergeKey=version
+  // +patchStrategy=merge
+  repeated ExtensionVersion versions = 3;
+}
+
+// ExtensionProfileComponentStatus is the computed status for a single component.
+message ExtensionProfileComponentStatus {
+  // Name is the name of the component.
+  // +required
+  optional string name = 1;
+
+  // Versions is the list of offered versions with their currently computed classification.
+  // +optional
+  repeated ExpirableVersionStatus versions = 2;
+}
+
+// ExtensionProfileList is a collection of ExtensionProfiles.
+message ExtensionProfileList {
+  // Standard list object metadata.
+  // +optional
+  optional .k8s.io.apimachinery.pkg.apis.meta.v1.ListMeta metadata = 1;
+
+  // Items is the list of ExtensionProfiles.
+  repeated ExtensionProfile items = 2;
+}
+
+// ExtensionProfileSpec is the specification of an ExtensionProfile.
+message ExtensionProfileSpec {
+  // UpdateStrategy is the default auto-update policy for this extension type. It is applied to a
+  // component that does not define its own updateStrategy.
+  // +required
+  optional ExtensionUpdateStrategy updateStrategy = 1;
+
+  // Components is the list of named components offered by this extension, each versioned independently.
+  // +optional
+  // +patchMergeKey=name
+  // +patchStrategy=merge
+  repeated ExtensionProfileComponent components = 2;
+}
+
+// ExtensionProfileStatus is the computed status of an ExtensionProfile.
+message ExtensionProfileStatus {
+  // Components mirrors spec.components and carries the computed classification of each offered version.
+  // +optional
+  repeated ExtensionProfileComponentStatus components = 1;
 }
 
 // ExtensionResourceState contains the kind of the extension custom resource and its last observed state in the Shoot's
@@ -1368,6 +1491,41 @@ message ExtensionResourceState {
   // Resources holds a list of named resource references that can be referred to in the state by their names.
   // +optional
   repeated NamedResourceReference resources = 5;
+}
+
+// ExtensionUpdateStrategy defines the auto-update policy for an extension or one of its components.
+message ExtensionUpdateStrategy {
+  // Default is the update strategy applied when a shoot does not request an explicit strategy. Required
+  // at the profile level; at the component level it may be omitted and is then inherited from the profile.
+  // Possible values are: patch, minor, major.
+  // +optional
+  optional string default = 1;
+
+  // Supported is the allow-list of update strategies this extension implements. Admission rejects any
+  // shoot (or default) requesting a strategy not listed here. Default must be contained in Supported.
+  // +required
+  repeated string supported = 2;
+}
+
+// ExtensionVersion is a single offered version of a component with its lifecycle and compatibility envelope.
+message ExtensionVersion {
+  // Version is the version identifier. Must be a valid semantic version.
+  // +required
+  optional string version = 1;
+
+  // Lifecycle defines the lifecycle stages for this version (reusing the classification semantics of
+  // CloudProfile versions). At least one stage must be provided.
+  // +required
+  repeated LifecycleStage lifecycle = 2;
+
+  // Compatibility is an optional compatibility envelope evaluated against the shoot on admission.
+  // +optional
+  optional ExtensionCompatibility compatibility = 3;
+
+  // ProviderConfig is optional, opaque, extension-owned per-version metadata. It is not written to the
+  // Shoot spec; gardenlet carries it into the seed Extension resource when the version is resolved.
+  // +optional
+  optional .k8s.io.apimachinery.pkg.runtime.RawExtension providerConfig = 4;
 }
 
 // FailureTolerance describes information about failure tolerance level of a highly available resource.
@@ -1524,16 +1682,20 @@ message Ingress {
   // +required
   optional string domain = 1;
 
-  // Controller configures a Gardener managed Ingress Controller listening on the ingressDomain
-  // +required
+  // Controller configures a Gardener managed Ingress Controller listening on the ingressDomain.
+  //
+  // Deprecated: This field has no effect as the nginx ingress controller has been retired.
+  // TODO(scheererj): Remove in v1.160.
+  // +optional
   optional IngressController controller = 2;
 }
 
-// IngressController enables a Gardener managed Ingress Controller listening on the ingressDomain
+// IngressController enables a Gardener managed Ingress Controller listening on the ingressDomain.
+//
+// Deprecated: IngressController is no longer used. It will be removed in v1.160.
 message IngressController {
-  // Kind defines which kind of IngressController to use. At the moment only `nginx` is supported
-  // +kubebuilder:validation:Enum="nginx"
-  // +required
+  // Kind defines which kind of IngressController to use, for example `nginx`
+  // +optional
   optional string kind = 1;
 
   // ProviderConfig specifies infrastructure specific configuration for the ingressController
@@ -2188,7 +2350,7 @@ message LoadBalancerServicesProxyProtocol {
   optional bool allowed = 1;
 }
 
-// Machine contains information about the machine type and image.
+// Machine contains information about the machine type, image and architecture.
 message Machine {
   // Type is the machine type of the worker group.
   // +required
@@ -2617,25 +2779,6 @@ message NetworkingStatus {
   repeated string egressCIDRs = 4;
 }
 
-// NginxIngress describes configuration values for the nginx-ingress addon.
-message NginxIngress {
-  optional Addon addon = 1;
-
-  // LoadBalancerSourceRanges is list of allowed IP sources for NginxIngress
-  // +optional
-  repeated string loadBalancerSourceRanges = 2;
-
-  // Config contains custom configuration for the nginx-ingress-controller configuration.
-  // See https://github.com/kubernetes/ingress-nginx/blob/master/docs/user-guide/nginx-configuration/configmap.md#configuration-options
-  // +optional
-  map<string, string> config = 3;
-
-  // ExternalTrafficPolicy controls the `.spec.externalTrafficPolicy` value of the load balancer `Service`
-  // exposing the nginx-ingress. Defaults to `Cluster`.
-  // +optional
-  optional string externalTrafficPolicy = 4;
-}
-
 // NodeLocalDNS contains the settings of the node local DNS components running in the data plane of the Shoot cluster.
 message NodeLocalDNS {
   // Enabled indicates whether node local DNS is enabled or not.
@@ -2877,7 +3020,7 @@ message Provider {
   // +optional
   optional .k8s.io.apimachinery.pkg.runtime.RawExtension infrastructureConfig = 3;
 
-  // Workers is a list of worker groups.
+  // Workers is a list of worker groups. At most 300 worker groups are allowed.
   // +patchMergeKey=name
   // +patchStrategy=merge
   // +optional
@@ -2976,7 +3119,9 @@ message ResourceWatchCacheSize {
 // SSHAccess contains settings regarding ssh access to the worker nodes.
 message SSHAccess {
   // Enabled indicates whether the SSH access to the worker nodes is ensured to be enabled or disabled in systemd.
-  // Defaults to true.
+  // Defaults to:
+  // - true, for Shoots with Kubernetes version < 1.38 and for self-hosted Shoots with managed infrastructure
+  // - false, for Shoots with Kubernetes version >= 1.38
   // +required
   optional bool enabled = 1;
 }
@@ -3653,6 +3798,27 @@ message ShootCredentialsRotation {
   optional ETCDEncryptionKeyRotation etcdEncryptionKey = 6;
 }
 
+// ShootExtensionComponent pins the version of a single component managed by an extension.
+message ShootExtensionComponent {
+  // Name is the name of the component as listed in the ExtensionProfile.
+  // +required
+  optional string name = 1;
+
+  // Version pins the component version. A partial version is resolved to the highest matching supported
+  // version at admission. When omitted, the extension behaves as before this field existed.
+  // +optional
+  optional string version = 2;
+
+  // AutoUpdate overrides the extension-level auto-update policy for this component.
+  // +optional
+  optional ExtensionAutoUpdate autoUpdate = 3;
+
+  // UpdateStrategy overrides the resolved update strategy for this component. Possible values are:
+  // patch, minor, major.
+  // +optional
+  optional string updateStrategy = 4;
+}
+
 // ShootKubeconfigRotation contains information about the kubeconfig credential rotation.
 message ShootKubeconfigRotation {
   // LastInitiationTime is the most recent time when the kubeconfig credential rotation was initiated.
@@ -3704,6 +3870,10 @@ message ShootNetworks {
 
 // ShootSSHKeypairRotation contains information about the ssh-keypair credential rotation.
 message ShootSSHKeypairRotation {
+  // Phase describes the phase of the ssh-keypair credential rotation.
+  // +optional
+  optional string phase = 3;
+
   // LastInitiationTime is the most recent time when the ssh-keypair credential rotation was initiated.
   // +optional
   optional .k8s.io.apimachinery.pkg.apis.meta.v1.Time lastInitiationTime = 1;
@@ -3711,6 +3881,14 @@ message ShootSSHKeypairRotation {
   // LastCompletionTime is the most recent time when the ssh-keypair credential rotation was successfully completed.
   // +optional
   optional .k8s.io.apimachinery.pkg.apis.meta.v1.Time lastCompletionTime = 2;
+
+  // LastInitiationFinishedTime is the most recent time when preparation of the ssh-keypair rotation completed.
+  // +optional
+  optional .k8s.io.apimachinery.pkg.apis.meta.v1.Time lastInitiationFinishedTime = 4;
+
+  // LastCompletionTriggeredTime is the most recent time when completion of the ssh-keypair rotation was triggered.
+  // +optional
+  optional .k8s.io.apimachinery.pkg.apis.meta.v1.Time lastCompletionTriggeredTime = 5;
 }
 
 // ShootSpec is the specification of a Shoot.
@@ -4213,7 +4391,7 @@ message Worker {
   // +required
   optional string name = 6;
 
-  // Machine contains information about the machine type and image.
+  // Machine contains information about the machine type, image and architecture.
   // +required
   optional Machine machine = 7;
 

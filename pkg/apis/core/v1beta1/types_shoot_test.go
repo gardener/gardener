@@ -5,15 +5,45 @@
 package v1beta1_test
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 
 	. "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 )
 
 var _ = Describe("Shoot", func() {
+	DescribeTable("ShootSSHKeypairRotation preserves the optional phase",
+		func(phase *CredentialsRotationPhase, expectedJSON string) {
+			rotation := &ShootSSHKeypairRotation{Phase: phase}
+			data, err := json.Marshal(rotation)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(string(data)).To(Equal(expectedJSON))
+
+			decoded := &ShootSSHKeypairRotation{}
+			Expect(json.Unmarshal(data, decoded)).To(Succeed())
+			Expect(decoded).To(Equal(rotation))
+
+			data, err = rotation.Marshal()
+			Expect(err).NotTo(HaveOccurred())
+			decoded = &ShootSSHKeypairRotation{}
+			Expect(decoded.Unmarshal(data)).To(Succeed())
+			Expect(decoded).To(Equal(rotation))
+
+			copied := rotation.DeepCopy()
+			Expect(copied).To(Equal(rotation))
+			if phase != nil {
+				Expect(copied.Phase).NotTo(BeIdenticalTo(rotation.Phase))
+			}
+		},
+		Entry("unset", (*CredentialsRotationPhase)(nil), `{}`),
+		Entry("empty", new(CredentialsRotationPhase("")), `{"phase":""}`),
+		Entry("prepared", new(RotationPrepared), `{"phase":"Prepared"}`),
+	)
+
 	Describe("ServiceAccountConfig", func() {
 		It("should not allow to reuse protobuf numbers of already removed fields", func() {
 			obj := reflect.ValueOf(ServiceAccountConfig{}).Type()
@@ -148,6 +178,20 @@ var _ = Describe("Shoot", func() {
 				protobufNum := strings.Split(f.Tag.Get("protobuf"), ",")[1]
 				if protobufNum == "18" {
 					Fail("protobuf 18 in ShootStatus is reserved for removed encryptedResources field")
+				}
+			}
+		})
+	})
+
+	Describe("Addons", func() {
+		It("should not allow to reuse protobuf numbers of already removed fields", func() {
+			obj := reflect.ValueOf(Addons{}).Type()
+			for i := 0; i < obj.NumField(); i++ {
+				f := obj.Field(i)
+
+				protobufNum := strings.Split(f.Tag.Get("protobuf"), ",")[1]
+				if protobufNum == "2" {
+					Fail("protobuf 2 in Addons is reserved for removed nginxIngress field")
 				}
 			}
 		})

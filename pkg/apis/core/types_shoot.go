@@ -303,10 +303,16 @@ type ShootKubeconfigRotation struct {
 
 // ShootSSHKeypairRotation contains information about the ssh-keypair credential rotation.
 type ShootSSHKeypairRotation struct {
+	// Phase describes the phase of the ssh-keypair credential rotation.
+	Phase *CredentialsRotationPhase
 	// LastInitiationTime is the most recent time when the ssh-keypair credential rotation was initiated.
 	LastInitiationTime *metav1.Time
 	// LastCompletionTime is the most recent time when the ssh-keypair credential rotation was successfully completed.
 	LastCompletionTime *metav1.Time
+	// LastInitiationFinishedTime is the most recent time when preparation of the ssh-keypair rotation completed.
+	LastInitiationFinishedTime *metav1.Time
+	// LastCompletionTriggeredTime is the most recent time when completion of the ssh-keypair rotation was triggered.
+	LastCompletionTriggeredTime *metav1.Time
 }
 
 // ObservabilityRotation contains information about the observability credential rotation.
@@ -405,8 +411,6 @@ type ShootAdvertisedAddress struct {
 type Addons struct {
 	// KubernetesDashboard holds configuration settings for the kubernetes dashboard addon.
 	KubernetesDashboard *KubernetesDashboard
-	// NginxIngress holds configuration settings for the nginx-ingress addon.
-	NginxIngress *NginxIngress
 }
 
 // Addon allows enabling or disabling a specific addon and is used to derive from.
@@ -428,20 +432,6 @@ const (
 	KubernetesDashboardAuthModeToken = "token"
 )
 
-// NginxIngress describes configuration values for the nginx-ingress addon.
-type NginxIngress struct {
-	Addon
-
-	// LoadBalancerSourceRanges is list of allowed IP sources for NginxIngress
-	LoadBalancerSourceRanges []string
-	// Config contains custom configuration for the nginx-ingress-controller configuration.
-	// See https://github.com/kubernetes/ingress-nginx/blob/master/docs/user-guide/nginx-configuration/configmap.md#configuration-options
-	Config map[string]string
-	// ExternalTrafficPolicy controls the `.spec.externalTrafficPolicy` value of the load balancer `Service`
-	// exposing the nginx-ingress. Defaults to `Cluster`.
-	ExternalTrafficPolicy *corev1.ServiceExternalTrafficPolicy
-}
-
 // ControlPlane holds information about the general settings for the control plane of a shoot.
 type ControlPlane struct {
 	// HighAvailability holds the configuration settings for high availability of the
@@ -456,7 +446,8 @@ type ControlPlane struct {
 // DNS holds information about the provider, the hosted zone id and the domain.
 type DNS struct {
 	// Domain is the external available domain of the Shoot cluster. This domain will be written into the
-	// kubeconfig that is handed out to end-users. This field is immutable.
+	// kubeconfig that is handed out to end-users. This field is immutable, unless the MutableShootDomains feature gate
+	// is enabled. Then it can be changed together with the start of a certificate authorities rotation.
 	Domain *string
 	// Providers is a list of DNS providers that shall be enabled for this shoot cluster. Only relevant if
 	// not a default domain is used.
@@ -1341,7 +1332,7 @@ type Provider struct {
 	// InfrastructureConfig contains the provider-specific infrastructure config blob. Please look up the concrete
 	// definition in the documentation of your provider extension.
 	InfrastructureConfig *runtime.RawExtension
-	// Workers is a list of worker groups.
+	// Workers is a list of worker groups. At most 300 worker groups are allowed.
 	Workers []Worker
 	// WorkersSettings contains settings for all workers.
 	WorkersSettings *WorkersSettings
@@ -1362,7 +1353,7 @@ type Worker struct {
 	Labels map[string]string
 	// Name is the name of the worker group.
 	Name string
-	// Machine contains information about the machine type and image.
+	// Machine contains information about the machine type, image and architecture.
 	Machine Machine
 	// Maximum is the maximum number of machines to create.
 	// This value is divided by the number of configured zones for a fair distribution.
@@ -1536,7 +1527,7 @@ type WorkerKubernetes struct {
 	Version *string
 }
 
-// Machine contains information about the machine type and image.
+// Machine contains information about the machine type, image and architecture.
 type Machine struct {
 	// Type is the machine type of the worker group.
 	Type string
@@ -1626,7 +1617,9 @@ type WorkersSettings struct {
 // SSHAccess contains settings regarding ssh access to the worker nodes.
 type SSHAccess struct {
 	// Enabled indicates whether the SSH access to the worker nodes is ensured to be enabled or disabled in systemd.
-	// Defaults to true.
+	// Defaults to:
+	// - true, for Shoots with Kubernetes version < 1.38 and for self-hosted Shoots with managed infrastructure
+	// - false, for Shoots with Kubernetes version >= 1.38
 	Enabled bool
 }
 

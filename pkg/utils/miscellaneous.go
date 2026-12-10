@@ -16,6 +16,7 @@ import (
 
 	"github.com/elliotchance/orderedmap/v3"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	utilnet "k8s.io/apimachinery/pkg/util/net"
 )
 
 // MergeMaps takes two maps <a>, <b> and merges them. If <b> defines a value with a key
@@ -236,4 +237,39 @@ func PreferredIPAddress(preferIPv6 bool, addrs ...net.IP) net.IP {
 	}
 
 	return fallback
+}
+
+var (
+	// LookupIP is an alias for net.LookupIP that can be overridden in tests.
+	LookupIP = net.LookupIP
+	// ResolveBindAddress is an alias for utilnet.ResolveBindAddress that can be overridden in tests.
+	ResolveBindAddress = utilnet.ResolveBindAddress
+)
+
+// chooseHostIP resolves the host's IP address for the preferred IP family using the default route.
+func chooseHostIP(preferIPv6 bool) (net.IP, error) {
+	bindAddress := net.IPv4zero
+	if preferIPv6 {
+		bindAddress = net.IPv6unspecified
+	}
+	return ResolveBindAddress(bindAddress)
+}
+
+// MachineIP returns the IP address based on the given hostname. It prefers IPv6 addresses if indicated, yet falling
+// back to any available address. If hostname lookup fails or yields no address, it falls back to resolving the host's
+// IP address via the default route.
+// Similar to https://github.com/kubernetes/kubernetes/blob/ec9f0d55360f74337f9ef40879434a063821ff5b/pkg/kubelet/nodestatus/setters.go#L162-L178
+func MachineIP(hostName string, preferIPv6 bool) (net.IP, error) {
+	if addrs, err := LookupIP(hostName); err == nil {
+		if ip := PreferredIPAddress(preferIPv6, addrs...); ip != nil {
+			return ip, nil
+		}
+	}
+
+	ip, err := chooseHostIP(preferIPv6)
+	if err != nil {
+		return nil, fmt.Errorf("failed to determine IP address for machine %s from default route: %w", hostName, err)
+	}
+
+	return ip, nil
 }

@@ -121,8 +121,19 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		v1beta1.ExposureClassList{}.OpenAPIModelName():                            schema_pkg_apis_core_v1beta1_ExposureClassList(ref),
 		v1beta1.ExposureClassScheduling{}.OpenAPIModelName():                      schema_pkg_apis_core_v1beta1_ExposureClassScheduling(ref),
 		v1beta1.Extension{}.OpenAPIModelName():                                    schema_pkg_apis_core_v1beta1_Extension(ref),
+		v1beta1.ExtensionAutoUpdate{}.OpenAPIModelName():                          schema_pkg_apis_core_v1beta1_ExtensionAutoUpdate(ref),
+		v1beta1.ExtensionCompatibility{}.OpenAPIModelName():                       schema_pkg_apis_core_v1beta1_ExtensionCompatibility(ref),
+		v1beta1.ExtensionCompatibilityValidation{}.OpenAPIModelName():             schema_pkg_apis_core_v1beta1_ExtensionCompatibilityValidation(ref),
 		v1beta1.ExtensionExposure{}.OpenAPIModelName():                            schema_pkg_apis_core_v1beta1_ExtensionExposure(ref),
+		v1beta1.ExtensionProfile{}.OpenAPIModelName():                             schema_pkg_apis_core_v1beta1_ExtensionProfile(ref),
+		v1beta1.ExtensionProfileComponent{}.OpenAPIModelName():                    schema_pkg_apis_core_v1beta1_ExtensionProfileComponent(ref),
+		v1beta1.ExtensionProfileComponentStatus{}.OpenAPIModelName():              schema_pkg_apis_core_v1beta1_ExtensionProfileComponentStatus(ref),
+		v1beta1.ExtensionProfileList{}.OpenAPIModelName():                         schema_pkg_apis_core_v1beta1_ExtensionProfileList(ref),
+		v1beta1.ExtensionProfileSpec{}.OpenAPIModelName():                         schema_pkg_apis_core_v1beta1_ExtensionProfileSpec(ref),
+		v1beta1.ExtensionProfileStatus{}.OpenAPIModelName():                       schema_pkg_apis_core_v1beta1_ExtensionProfileStatus(ref),
 		v1beta1.ExtensionResourceState{}.OpenAPIModelName():                       schema_pkg_apis_core_v1beta1_ExtensionResourceState(ref),
+		v1beta1.ExtensionUpdateStrategy{}.OpenAPIModelName():                      schema_pkg_apis_core_v1beta1_ExtensionUpdateStrategy(ref),
+		v1beta1.ExtensionVersion{}.OpenAPIModelName():                             schema_pkg_apis_core_v1beta1_ExtensionVersion(ref),
 		v1beta1.FailureTolerance{}.OpenAPIModelName():                             schema_pkg_apis_core_v1beta1_FailureTolerance(ref),
 		v1beta1.Gardener{}.OpenAPIModelName():                                     schema_pkg_apis_core_v1beta1_Gardener(ref),
 		v1beta1.GardenerResourceData{}.OpenAPIModelName():                         schema_pkg_apis_core_v1beta1_GardenerResourceData(ref),
@@ -182,7 +193,6 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		v1beta1.NamespacedCloudProfileStatus{}.OpenAPIModelName():                 schema_pkg_apis_core_v1beta1_NamespacedCloudProfileStatus(ref),
 		v1beta1.Networking{}.OpenAPIModelName():                                   schema_pkg_apis_core_v1beta1_Networking(ref),
 		v1beta1.NetworkingStatus{}.OpenAPIModelName():                             schema_pkg_apis_core_v1beta1_NetworkingStatus(ref),
-		v1beta1.NginxIngress{}.OpenAPIModelName():                                 schema_pkg_apis_core_v1beta1_NginxIngress(ref),
 		v1beta1.NodeLocalDNS{}.OpenAPIModelName():                                 schema_pkg_apis_core_v1beta1_NodeLocalDNS(ref),
 		v1beta1.OCIRepository{}.OpenAPIModelName():                                schema_pkg_apis_core_v1beta1_OCIRepository(ref),
 		v1beta1.ObservabilityRotation{}.OpenAPIModelName():                        schema_pkg_apis_core_v1beta1_ObservabilityRotation(ref),
@@ -239,6 +249,7 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		v1beta1.ShootAdvertisedAddress{}.OpenAPIModelName():                       schema_pkg_apis_core_v1beta1_ShootAdvertisedAddress(ref),
 		v1beta1.ShootCredentials{}.OpenAPIModelName():                             schema_pkg_apis_core_v1beta1_ShootCredentials(ref),
 		v1beta1.ShootCredentialsRotation{}.OpenAPIModelName():                     schema_pkg_apis_core_v1beta1_ShootCredentialsRotation(ref),
+		v1beta1.ShootExtensionComponent{}.OpenAPIModelName():                      schema_pkg_apis_core_v1beta1_ShootExtensionComponent(ref),
 		v1beta1.ShootKubeconfigRotation{}.OpenAPIModelName():                      schema_pkg_apis_core_v1beta1_ShootKubeconfigRotation(ref),
 		v1beta1.ShootList{}.OpenAPIModelName():                                    schema_pkg_apis_core_v1beta1_ShootList(ref),
 		v1beta1.ShootMachineImage{}.OpenAPIModelName():                            schema_pkg_apis_core_v1beta1_ShootMachineImage(ref),
@@ -266,6 +277,8 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		operationsv1alpha1.Bastion{}.OpenAPIModelName():                           schema_pkg_apis_operations_v1alpha1_Bastion(ref),
 		operationsv1alpha1.BastionIngressPolicy{}.OpenAPIModelName():              schema_pkg_apis_operations_v1alpha1_BastionIngressPolicy(ref),
 		operationsv1alpha1.BastionList{}.OpenAPIModelName():                       schema_pkg_apis_operations_v1alpha1_BastionList(ref),
+		operationsv1alpha1.BastionMachine{}.OpenAPIModelName():                    schema_pkg_apis_operations_v1alpha1_BastionMachine(ref),
+		operationsv1alpha1.BastionMachineImage{}.OpenAPIModelName():               schema_pkg_apis_operations_v1alpha1_BastionMachineImage(ref),
 		operationsv1alpha1.BastionSpec{}.OpenAPIModelName():                       schema_pkg_apis_operations_v1alpha1_BastionSpec(ref),
 		operationsv1alpha1.BastionStatus{}.OpenAPIModelName():                     schema_pkg_apis_operations_v1alpha1_BastionStatus(ref),
 		securityv1alpha1.ContextObject{}.OpenAPIModelName():                       schema_pkg_apis_security_v1alpha1_ContextObject(ref),
@@ -1288,17 +1301,11 @@ func schema_pkg_apis_core_v1beta1_Addons(ref common.ReferenceCallback) common.Op
 							Ref:         ref(v1beta1.KubernetesDashboard{}.OpenAPIModelName()),
 						},
 					},
-					"nginxIngress": {
-						SchemaProps: spec.SchemaProps{
-							Description: "NginxIngress holds configuration settings for the nginx-ingress addon.",
-							Ref:         ref(v1beta1.NginxIngress{}.OpenAPIModelName()),
-						},
-					},
 				},
 			},
 		},
 		Dependencies: []string{
-			v1beta1.KubernetesDashboard{}.OpenAPIModelName(), v1beta1.NginxIngress{}.OpenAPIModelName()},
+			v1beta1.KubernetesDashboard{}.OpenAPIModelName()},
 	}
 }
 
@@ -1527,6 +1534,13 @@ func schema_pkg_apis_core_v1beta1_Backup(ref common.ReferenceCallback) common.Op
 						SchemaProps: spec.SchemaProps{
 							Description: "CredentialsRef is reference to a resource holding the credentials used for authentication with the object store service where the backups are stored. Supported referenced resources are v1.Secrets and security.gardener.cloud/v1alpha1.WorkloadIdentity",
 							Ref:         ref(corev1.ObjectReference{}.OpenAPIModelName()),
+						},
+					},
+					"bucketName": {
+						SchemaProps: spec.SchemaProps{
+							Description: "BucketName is the name of the backup bucket at the provider. Defaults to the seed's UID. This field can be altered in order to relocate a bucket location.",
+							Type:        []string{"string"},
+							Format:      "",
 						},
 					},
 				},
@@ -3668,7 +3682,7 @@ func schema_pkg_apis_core_v1beta1_DNS(ref common.ReferenceCallback) common.OpenA
 				Properties: map[string]spec.Schema{
 					"domain": {
 						SchemaProps: spec.SchemaProps{
-							Description: "Domain is the external available domain of the Shoot cluster. This domain will be written into the kubeconfig that is handed out to end-users. This field is immutable.",
+							Description: "Domain is the external available domain of the Shoot cluster. This domain will be written into the kubeconfig that is handed out to end-users. This field is immutable, unless the MutableShootDomains feature gate is enabled. Then it can be changed together with the start of a certificate authorities rotation.",
 							Type:        []string{"string"},
 							Format:      "",
 						},
@@ -4399,12 +4413,123 @@ func schema_pkg_apis_core_v1beta1_Extension(ref common.ReferenceCallback) common
 							Format:      "",
 						},
 					},
+					"autoUpdate": {
+						SchemaProps: spec.SchemaProps{
+							Description: "AutoUpdate is the default auto-update policy for the components of this extension. It applies to every component that does not define its own autoUpdate. Only relevant for extension types that publish an ExtensionProfile.",
+							Ref:         ref(v1beta1.ExtensionAutoUpdate{}.OpenAPIModelName()),
+						},
+					},
+					"components": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-patch-merge-key": "name",
+								"x-kubernetes-patch-strategy":  "merge",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "Components pins the versions of the components managed by this extension and optionally overrides the auto-update policy per component. A pinned version is validated against the matching ExtensionProfile. Only relevant for extension types that publish an ExtensionProfile.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(v1beta1.ShootExtensionComponent{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
 				},
 				Required: []string{"type"},
 			},
 		},
 		Dependencies: []string{
-			runtime.RawExtension{}.OpenAPIModelName()},
+			v1beta1.ExtensionAutoUpdate{}.OpenAPIModelName(), v1beta1.ShootExtensionComponent{}.OpenAPIModelName(), runtime.RawExtension{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apis_core_v1beta1_ExtensionAutoUpdate(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "ExtensionAutoUpdate defines the auto-update policy for the components of an extension.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"enabled": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Enabled indicates whether components are automatically upgraded within the configured update strategy. When disabled, a component only moves off its pinned version once that version expires (force-upgrade).",
+							Default:     false,
+							Type:        []string{"boolean"},
+							Format:      "",
+						},
+					},
+					"updateStrategy": {
+						SchemaProps: spec.SchemaProps{
+							Description: "UpdateStrategy is the auto-update strategy to use while enabled. Possible values are: patch, minor, major.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+				Required: []string{"enabled"},
+			},
+		},
+	}
+}
+
+func schema_pkg_apis_core_v1beta1_ExtensionCompatibility(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "ExtensionCompatibility is a compatibility envelope for an offered version.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"validations": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Validations is a list of CEL rules, all of which must evaluate to true against the shoot. The CEL environment binds the variable `shoot` to the Shoot being admitted.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(v1beta1.ExtensionCompatibilityValidation{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		Dependencies: []string{
+			v1beta1.ExtensionCompatibilityValidation{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apis_core_v1beta1_ExtensionCompatibilityValidation(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "ExtensionCompatibilityValidation is a single CEL compatibility rule.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"rule": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Rule is a CEL expression evaluated against the shoot, bound to the variable `shoot`. It must return a boolean.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"message": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Message is the message surfaced when the rule evaluates to false.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+				Required: []string{"rule"},
+			},
+		},
 	}
 }
 
@@ -4433,6 +4558,263 @@ func schema_pkg_apis_core_v1beta1_ExtensionExposure(ref common.ReferenceCallback
 		},
 		Dependencies: []string{
 			runtime.RawExtension{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apis_core_v1beta1_ExtensionProfile(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "ExtensionProfile describes the offered component versions and their lifecycle for an extension-managed component. One ExtensionProfile exists per participating extension type; the binding to the extension type is the object's name (metadata.name equals the extension type).",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"kind": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"apiVersion": {
+						SchemaProps: spec.SchemaProps{
+							Description: "APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"metadata": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Standard object metadata.",
+							Default:     map[string]interface{}{},
+							Ref:         ref(metav1.ObjectMeta{}.OpenAPIModelName()),
+						},
+					},
+					"spec": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Spec defines the offered component versions and the update policy.",
+							Default:     map[string]interface{}{},
+							Ref:         ref(v1beta1.ExtensionProfileSpec{}.OpenAPIModelName()),
+						},
+					},
+					"status": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Status contains the computed classification of the offered versions.",
+							Default:     map[string]interface{}{},
+							Ref:         ref(v1beta1.ExtensionProfileStatus{}.OpenAPIModelName()),
+						},
+					},
+				},
+				Required: []string{"spec", "status"},
+			},
+		},
+		Dependencies: []string{
+			v1beta1.ExtensionProfileSpec{}.OpenAPIModelName(), v1beta1.ExtensionProfileStatus{}.OpenAPIModelName(), metav1.ObjectMeta{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apis_core_v1beta1_ExtensionProfileComponent(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "ExtensionProfileComponent is a named component of an extension with an independently versioned lifecycle.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"name": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Name is the name of the component.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"updateStrategy": {
+						SchemaProps: spec.SchemaProps{
+							Description: "UpdateStrategy overrides the profile-level update strategy for this component.",
+							Ref:         ref(v1beta1.ExtensionUpdateStrategy{}.OpenAPIModelName()),
+						},
+					},
+					"versions": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-patch-merge-key": "version",
+								"x-kubernetes-patch-strategy":  "merge",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "Versions is the list of offered versions of this component.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(v1beta1.ExtensionVersion{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"name"},
+			},
+		},
+		Dependencies: []string{
+			v1beta1.ExtensionUpdateStrategy{}.OpenAPIModelName(), v1beta1.ExtensionVersion{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apis_core_v1beta1_ExtensionProfileComponentStatus(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "ExtensionProfileComponentStatus is the computed status for a single component.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"name": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Name is the name of the component.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"versions": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Versions is the list of offered versions with their currently computed classification.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(v1beta1.ExpirableVersionStatus{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"name"},
+			},
+		},
+		Dependencies: []string{
+			v1beta1.ExpirableVersionStatus{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apis_core_v1beta1_ExtensionProfileList(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "ExtensionProfileList is a collection of ExtensionProfiles.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"kind": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Kind is a string value representing the REST resource this object represents. Servers may infer this from the endpoint the client submits requests to. Cannot be updated. In CamelCase. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"apiVersion": {
+						SchemaProps: spec.SchemaProps{
+							Description: "APIVersion defines the versioned schema of this representation of an object. Servers should convert recognized schemas to the latest internal value, and may reject unrecognized values. More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"metadata": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Standard list object metadata.",
+							Default:     map[string]interface{}{},
+							Ref:         ref(metav1.ListMeta{}.OpenAPIModelName()),
+						},
+					},
+					"items": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Items is the list of ExtensionProfiles.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(v1beta1.ExtensionProfile{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"items"},
+			},
+		},
+		Dependencies: []string{
+			v1beta1.ExtensionProfile{}.OpenAPIModelName(), metav1.ListMeta{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apis_core_v1beta1_ExtensionProfileSpec(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "ExtensionProfileSpec is the specification of an ExtensionProfile.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"updateStrategy": {
+						SchemaProps: spec.SchemaProps{
+							Description: "UpdateStrategy is the default auto-update policy for this extension type. It is applied to a component that does not define its own updateStrategy.",
+							Default:     map[string]interface{}{},
+							Ref:         ref(v1beta1.ExtensionUpdateStrategy{}.OpenAPIModelName()),
+						},
+					},
+					"components": {
+						VendorExtensible: spec.VendorExtensible{
+							Extensions: spec.Extensions{
+								"x-kubernetes-patch-merge-key": "name",
+								"x-kubernetes-patch-strategy":  "merge",
+							},
+						},
+						SchemaProps: spec.SchemaProps{
+							Description: "Components is the list of named components offered by this extension, each versioned independently.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(v1beta1.ExtensionProfileComponent{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"updateStrategy"},
+			},
+		},
+		Dependencies: []string{
+			v1beta1.ExtensionProfileComponent{}.OpenAPIModelName(), v1beta1.ExtensionUpdateStrategy{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apis_core_v1beta1_ExtensionProfileStatus(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "ExtensionProfileStatus is the computed status of an ExtensionProfile.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"components": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Components mirrors spec.components and carries the computed classification of each offered version.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(v1beta1.ExtensionProfileComponentStatus{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		Dependencies: []string{
+			v1beta1.ExtensionProfileComponentStatus{}.OpenAPIModelName()},
 	}
 }
 
@@ -4490,6 +4872,90 @@ func schema_pkg_apis_core_v1beta1_ExtensionResourceState(ref common.ReferenceCal
 		},
 		Dependencies: []string{
 			v1beta1.NamedResourceReference{}.OpenAPIModelName(), runtime.RawExtension{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apis_core_v1beta1_ExtensionUpdateStrategy(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "ExtensionUpdateStrategy defines the auto-update policy for an extension or one of its components.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"default": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Default is the update strategy applied when a shoot does not request an explicit strategy. Required at the profile level; at the component level it may be omitted and is then inherited from the profile. Possible values are: patch, minor, major.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"supported": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Supported is the allow-list of update strategies this extension implements. Admission rejects any shoot (or default) requesting a strategy not listed here. Default must be contained in Supported.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Type:   []string{"string"},
+										Format: "",
+									},
+								},
+							},
+						},
+					},
+				},
+				Required: []string{"supported"},
+			},
+		},
+	}
+}
+
+func schema_pkg_apis_core_v1beta1_ExtensionVersion(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "ExtensionVersion is a single offered version of a component with its lifecycle and compatibility envelope.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"version": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Version is the version identifier. Must be a valid semantic version.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"lifecycle": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Lifecycle defines the lifecycle stages for this version (reusing the classification semantics of CloudProfile versions). At least one stage must be provided.",
+							Type:        []string{"array"},
+							Items: &spec.SchemaOrArray{
+								Schema: &spec.Schema{
+									SchemaProps: spec.SchemaProps{
+										Ref: ref(v1beta1.LifecycleStage{}.OpenAPIModelName()),
+									},
+								},
+							},
+						},
+					},
+					"compatibility": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Compatibility is an optional compatibility envelope evaluated against the shoot on admission.",
+							Ref:         ref(v1beta1.ExtensionCompatibility{}.OpenAPIModelName()),
+						},
+					},
+					"providerConfig": {
+						SchemaProps: spec.SchemaProps{
+							Description: "ProviderConfig is optional, opaque, extension-owned per-version metadata. It is not written to the Shoot spec; gardenlet carries it into the seed Extension resource when the version is resolved.",
+							Ref:         ref(runtime.RawExtension{}.OpenAPIModelName()),
+						},
+					},
+				},
+				Required: []string{"version", "lifecycle"},
+			},
+		},
+		Dependencies: []string{
+			v1beta1.ExtensionCompatibility{}.OpenAPIModelName(), v1beta1.LifecycleStage{}.OpenAPIModelName(), runtime.RawExtension{}.OpenAPIModelName()},
 	}
 }
 
@@ -4860,13 +5326,12 @@ func schema_pkg_apis_core_v1beta1_Ingress(ref common.ReferenceCallback) common.O
 					},
 					"controller": {
 						SchemaProps: spec.SchemaProps{
-							Description: "Controller configures a Gardener managed Ingress Controller listening on the ingressDomain",
-							Default:     map[string]interface{}{},
+							Description: "Controller configures a Gardener managed Ingress Controller listening on the ingressDomain.\n\nDeprecated: This field has no effect as the nginx ingress controller has been retired.",
 							Ref:         ref(v1beta1.IngressController{}.OpenAPIModelName()),
 						},
 					},
 				},
-				Required: []string{"domain", "controller"},
+				Required: []string{"domain"},
 			},
 		},
 		Dependencies: []string{
@@ -4878,13 +5343,12 @@ func schema_pkg_apis_core_v1beta1_IngressController(ref common.ReferenceCallback
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
 			SchemaProps: spec.SchemaProps{
-				Description: "IngressController enables a Gardener managed Ingress Controller listening on the ingressDomain",
+				Description: "IngressController enables a Gardener managed Ingress Controller listening on the ingressDomain.\n\nDeprecated: IngressController is no longer used. It will be removed in v1.160.",
 				Type:        []string{"object"},
 				Properties: map[string]spec.Schema{
 					"kind": {
 						SchemaProps: spec.SchemaProps{
-							Description: "Kind defines which kind of IngressController to use. At the moment only `nginx` is supported",
-							Default:     "",
+							Description: "Kind defines which kind of IngressController to use, for example `nginx`",
 							Type:        []string{"string"},
 							Format:      "",
 						},
@@ -4896,7 +5360,6 @@ func schema_pkg_apis_core_v1beta1_IngressController(ref common.ReferenceCallback
 						},
 					},
 				},
-				Required: []string{"kind"},
 			},
 		},
 		Dependencies: []string{
@@ -6201,7 +6664,7 @@ func schema_pkg_apis_core_v1beta1_Machine(ref common.ReferenceCallback) common.O
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
 			SchemaProps: spec.SchemaProps{
-				Description: "Machine contains information about the machine type and image.",
+				Description: "Machine contains information about the machine type, image and architecture.",
 				Type:        []string{"object"},
 				Properties: map[string]spec.Schema{
 					"type": {
@@ -7289,65 +7752,6 @@ func schema_pkg_apis_core_v1beta1_NetworkingStatus(ref common.ReferenceCallback)
 	}
 }
 
-func schema_pkg_apis_core_v1beta1_NginxIngress(ref common.ReferenceCallback) common.OpenAPIDefinition {
-	return common.OpenAPIDefinition{
-		Schema: spec.Schema{
-			SchemaProps: spec.SchemaProps{
-				Description: "NginxIngress describes configuration values for the nginx-ingress addon.",
-				Type:        []string{"object"},
-				Properties: map[string]spec.Schema{
-					"enabled": {
-						SchemaProps: spec.SchemaProps{
-							Description: "Enabled indicates whether the addon is enabled or not.",
-							Default:     false,
-							Type:        []string{"boolean"},
-							Format:      "",
-						},
-					},
-					"loadBalancerSourceRanges": {
-						SchemaProps: spec.SchemaProps{
-							Description: "LoadBalancerSourceRanges is list of allowed IP sources for NginxIngress",
-							Type:        []string{"array"},
-							Items: &spec.SchemaOrArray{
-								Schema: &spec.Schema{
-									SchemaProps: spec.SchemaProps{
-										Type:   []string{"string"},
-										Format: "",
-									},
-								},
-							},
-						},
-					},
-					"config": {
-						SchemaProps: spec.SchemaProps{
-							Description: "Config contains custom configuration for the nginx-ingress-controller configuration. See https://github.com/kubernetes/ingress-nginx/blob/master/docs/user-guide/nginx-configuration/configmap.md#configuration-options",
-							Type:        []string{"object"},
-							AdditionalProperties: &spec.SchemaOrBool{
-								Allows: true,
-								Schema: &spec.Schema{
-									SchemaProps: spec.SchemaProps{
-										Type:   []string{"string"},
-										Format: "",
-									},
-								},
-							},
-						},
-					},
-					"externalTrafficPolicy": {
-						SchemaProps: spec.SchemaProps{
-							Description: "ExternalTrafficPolicy controls the `.spec.externalTrafficPolicy` value of the load balancer `Service` exposing the nginx-ingress. Defaults to `Cluster`.\n\nPossible enum values:\n - `\"Cluster\"` routes traffic to all endpoints.\n - `\"Local\"` preserves the source IP of the traffic by routing only to endpoints on the same node as the traffic was received on (dropping the traffic if there are no local endpoints).",
-							Type:        []string{"string"},
-							Format:      "",
-							Enum:        []interface{}{"Cluster", "Local"},
-						},
-					},
-				},
-				Required: []string{"enabled"},
-			},
-		},
-	}
-}
-
 func schema_pkg_apis_core_v1beta1_NodeLocalDNS(ref common.ReferenceCallback) common.OpenAPIDefinition {
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
@@ -7944,7 +8348,7 @@ func schema_pkg_apis_core_v1beta1_Provider(ref common.ReferenceCallback) common.
 							},
 						},
 						SchemaProps: spec.SchemaProps{
-							Description: "Workers is a list of worker groups.",
+							Description: "Workers is a list of worker groups. At most 300 worker groups are allowed.",
 							Type:        []string{"array"},
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{
@@ -8269,7 +8673,7 @@ func schema_pkg_apis_core_v1beta1_SSHAccess(ref common.ReferenceCallback) common
 				Properties: map[string]spec.Schema{
 					"enabled": {
 						SchemaProps: spec.SchemaProps{
-							Description: "Enabled indicates whether the SSH access to the worker nodes is ensured to be enabled or disabled in systemd. Defaults to true.",
+							Description: "Enabled indicates whether the SSH access to the worker nodes is ensured to be enabled or disabled in systemd. Defaults to: - true, for Shoots with Kubernetes version < 1.38 and for self-hosted Shoots with managed infrastructure - false, for Shoots with Kubernetes version >= 1.38",
 							Default:     false,
 							Type:        []string{"boolean"},
 							Format:      "",
@@ -9961,6 +10365,50 @@ func schema_pkg_apis_core_v1beta1_ShootCredentialsRotation(ref common.ReferenceC
 	}
 }
 
+func schema_pkg_apis_core_v1beta1_ShootExtensionComponent(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "ShootExtensionComponent pins the version of a single component managed by an extension.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"name": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Name is the name of the component as listed in the ExtensionProfile.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"version": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Version pins the component version. A partial version is resolved to the highest matching supported version at admission. When omitted, the extension behaves as before this field existed.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"autoUpdate": {
+						SchemaProps: spec.SchemaProps{
+							Description: "AutoUpdate overrides the extension-level auto-update policy for this component.",
+							Ref:         ref(v1beta1.ExtensionAutoUpdate{}.OpenAPIModelName()),
+						},
+					},
+					"updateStrategy": {
+						SchemaProps: spec.SchemaProps{
+							Description: "UpdateStrategy overrides the resolved update strategy for this component. Possible values are: patch, minor, major.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+				Required: []string{"name"},
+			},
+		},
+		Dependencies: []string{
+			v1beta1.ExtensionAutoUpdate{}.OpenAPIModelName()},
+	}
+}
+
 func schema_pkg_apis_core_v1beta1_ShootKubeconfigRotation(ref common.ReferenceCallback) common.OpenAPIDefinition {
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
@@ -10109,6 +10557,13 @@ func schema_pkg_apis_core_v1beta1_ShootSSHKeypairRotation(ref common.ReferenceCa
 				Description: "ShootSSHKeypairRotation contains information about the ssh-keypair credential rotation.",
 				Type:        []string{"object"},
 				Properties: map[string]spec.Schema{
+					"phase": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Phase describes the phase of the ssh-keypair credential rotation.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
 					"lastInitiationTime": {
 						SchemaProps: spec.SchemaProps{
 							Description: "LastInitiationTime is the most recent time when the ssh-keypair credential rotation was initiated.",
@@ -10118,6 +10573,18 @@ func schema_pkg_apis_core_v1beta1_ShootSSHKeypairRotation(ref common.ReferenceCa
 					"lastCompletionTime": {
 						SchemaProps: spec.SchemaProps{
 							Description: "LastCompletionTime is the most recent time when the ssh-keypair credential rotation was successfully completed.",
+							Ref:         ref(metav1.Time{}.OpenAPIModelName()),
+						},
+					},
+					"lastInitiationFinishedTime": {
+						SchemaProps: spec.SchemaProps{
+							Description: "LastInitiationFinishedTime is the most recent time when preparation of the ssh-keypair rotation completed.",
+							Ref:         ref(metav1.Time{}.OpenAPIModelName()),
+						},
+					},
+					"lastCompletionTriggeredTime": {
+						SchemaProps: spec.SchemaProps{
+							Description: "LastCompletionTriggeredTime is the most recent time when completion of the ssh-keypair rotation was triggered.",
 							Ref:         ref(metav1.Time{}.OpenAPIModelName()),
 						},
 					},
@@ -11191,7 +11658,7 @@ func schema_pkg_apis_core_v1beta1_Worker(ref common.ReferenceCallback) common.Op
 					},
 					"machine": {
 						SchemaProps: spec.SchemaProps{
-							Description: "Machine contains information about the machine type and image.",
+							Description: "Machine contains information about the machine type, image and architecture.",
 							Default:     map[string]interface{}{},
 							Ref:         ref(v1beta1.Machine{}.OpenAPIModelName()),
 						},
@@ -11588,6 +12055,67 @@ func schema_pkg_apis_operations_v1alpha1_BastionList(ref common.ReferenceCallbac
 	}
 }
 
+func schema_pkg_apis_operations_v1alpha1_BastionMachine(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "BastionMachine contains information about the machine type and image.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"type": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Type is the machine type of the bastion.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"image": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Image holds information about the machine image to use for the bastion.",
+							Default:     map[string]interface{}{},
+							Ref:         ref(operationsv1alpha1.BastionMachineImage{}.OpenAPIModelName()),
+						},
+					},
+				},
+				Required: []string{"type", "image"},
+			},
+		},
+		Dependencies: []string{
+			operationsv1alpha1.BastionMachineImage{}.OpenAPIModelName()},
+	}
+}
+
+func schema_pkg_apis_operations_v1alpha1_BastionMachineImage(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "BastionMachineImage defines the name and the version of the bastion's machine image in any environment. Has to be defined in the respective CloudProfile.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"name": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Name is the name of the image.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+					"version": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Version is the version of the image.",
+							Default:     "",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+				Required: []string{"name", "version"},
+			},
+		},
+	}
+}
+
 func schema_pkg_apis_operations_v1alpha1_BastionSpec(ref common.ReferenceCallback) common.OpenAPIDefinition {
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
@@ -11637,12 +12165,18 @@ func schema_pkg_apis_operations_v1alpha1_BastionSpec(ref common.ReferenceCallbac
 							},
 						},
 					},
+					"machine": {
+						SchemaProps: spec.SchemaProps{
+							Description: "Machine contains information about the bastion machine type and image.",
+							Ref:         ref(operationsv1alpha1.BastionMachine{}.OpenAPIModelName()),
+						},
+					},
 				},
 				Required: []string{"shootRef", "sshPublicKey", "ingress"},
 			},
 		},
 		Dependencies: []string{
-			operationsv1alpha1.BastionIngressPolicy{}.OpenAPIModelName(), corev1.LocalObjectReference{}.OpenAPIModelName()},
+			operationsv1alpha1.BastionIngressPolicy{}.OpenAPIModelName(), operationsv1alpha1.BastionMachine{}.OpenAPIModelName(), corev1.LocalObjectReference{}.OpenAPIModelName()},
 	}
 }
 

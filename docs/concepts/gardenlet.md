@@ -462,6 +462,7 @@ There are a few special cases that overwrite or confine how often and under whic
 - In case the gardenlet config allows it (`controllers.shoot.respectSyncPeriodOverwrite`, disabled by default), shoots can be marked as "ignored" by setting the `shoot.gardener.cloud/ignore` annotation. In this case, the gardenlet does not perform any reconciliation for the shoot.
 - In case `GardenletConfiguration.controllers.shoot.reconcileInMaintenanceOnly` is enabled (disabled by default), the gardenlet performs regular shoot reconciliations only once in the respective maintenance time window (`GardenletConfiguration.controllers.shoot.syncPeriod` is ignored). The gardenlet randomly distributes shoot reconciliations over the maintenance time window to avoid high bursts of reconciliations (see [Shoot Maintenance](../usage/shoot/shoot_maintenance.md#cluster-reconciliation)).
 - In case `Shoot.spec.maintenance.confineSpecUpdateRollout` is enabled (disabled by default), changes to the shoot specification are not rolled out immediately but only during the respective maintenance time window (see [Shoot Maintenance](../usage/shoot/shoot_maintenance.md)).
+- Failed shoots are periodically reconciled (default: every `48h`, configurable via `controllers.shoot.failedShootSyncPeriod`) to ensure that certificate renewals are not blocked indefinitely.
 
 #### ["Care" Reconciler](../../pkg/gardenlet/controller/shoot/care)
 
@@ -562,6 +563,17 @@ The reconciler watches the `Node` objects of the shoot's worker pools and drives
 ### ["Status" Reconciler](../../pkg/gardenlet/controller/shoot/status)
 
 This reconciler watches for the `extensionsv1alpha1.Worker` resource in the control plane namespace of the `Shoot` and if its `status.inPlaceUpdates.workerPoolToHashMap` has changed, it requeues the corresponding `Shoot`. A worker pool is removed from the `status.inPlaceUpdates.pendingWorkerUpdates.manualInPlaceUpdate` or `status.inPlaceUpdates.pendingWorkerUpdates.autoInPlaceUpdate` field in the `Shoot` (depending on its update strategy) if the hash of the worker pool in the `Shoot` spec and the `Worker` status field matches. This indicates that all the nodes of that worker pool are successfully updated and are no longer pending an in-place update. Both update strategies are handled independently of each other, so a completed worker pool is cleared even if an unrelated worker pool is still failing.
+
+### [`EtcdMember` Controller](../../pkg/gardenlet/controller/shoot/etcdmember)
+
+This controller only runs if `gardenlet` is responsible for a self-hosted `Shoot` with managed infrastructure.
+It manages the lifecycle of control-plane `Machine`s as externally managed ETCD members.
+
+When a control-plane `Machine` reports an address in `.status.addresses[]`, the controller adds a finalizer (`gardenlet.gardener.cloud/etcd-member`) and appends the machine's preferred IP address to `.spec.externallyManagedMemberAddresses[]` (and increments `.spec.replicas`) on both `etcd-main` and `etcd-events` `Etcd` objects.
+This registers the machine with `etcd-druid` as an externally managed ETCD member.
+
+When the machine is being deleted, MCM first drains the node and then suspends instance deletion by setting the `InstanceDeletionSuspended` condition to `True` on the machine (via the `node.machine.sapcloud.io.suspend-instance-deletion/remove-etcd-member` annotation, which the worker extension sets on the control-plane pool's `MachineDeployment` template so that it is present on all control-plane machines at creation time).
+Once the controller observes this condition, it removes the machine's IP from both `Etcd` objects (and decrements `.spec.replicas`), removes the suspend annotation, and finally removes its finalizer — allowing MCM to proceed with the actual instance deletion.
 
 ### [`SelfHostedShootExposure` Reconciler](../../pkg/gardenlet/controller/shoot/selfhostedshootexposure)
 

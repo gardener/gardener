@@ -85,6 +85,8 @@ var (
 		v1beta1constants.OperationRotateCAComplete,
 		v1beta1constants.OperationRotateObservabilityCredentials,
 		v1beta1constants.ShootOperationRotateSSHKeypair,
+		v1beta1constants.OperationRotateSSHKeypairStart,
+		v1beta1constants.OperationRotateSSHKeypairComplete,
 		v1beta1constants.OperationRotateRolloutWorkers,
 		v1beta1constants.OperationRolloutWorkers,
 	).Union(forbiddenShootOperationsWhenHibernated)
@@ -131,6 +133,16 @@ var (
 		},
 		v1beta1constants.OperationRotateETCDEncryptionKey: {
 			v1beta1constants.OperationRotateETCDEncryptionKeyStart,
+		},
+		// TODO(david-hass): Remove this check after Gardener v1.159 has been released.
+		v1beta1constants.OperationRotateCredentialsComplete: {
+			v1beta1constants.OperationRotateSSHKeypairStart,
+		},
+		v1beta1constants.OperationRotateSSHKeypairStart: {
+			v1beta1constants.ShootOperationRotateSSHKeypair,
+		},
+		v1beta1constants.OperationRotateSSHKeypairComplete: {
+			v1beta1constants.ShootOperationRotateSSHKeypair,
 		},
 	}
 	availableShootPurposes = sets.New(
@@ -183,8 +195,8 @@ var (
 type shootValidationOptions struct {
 	// KubeAPIServerValidationOptions are validation options for the KubeAPIServer fields.
 	KubeAPIServerValidationOptions KubeAPIServerValidationOptions
-	// AddonsValidationOptions are validation options for the Addons fields.
-	AddonsValidationOptions addonsValidationOptions
+	// ProviderValidationOptions are validation options for the Provider fields.
+	ProviderValidationOptions ProviderValidationOptions
 }
 
 // KubeAPIServerValidationOptions are validation options for the KubeAPIServer fields.
@@ -203,9 +215,21 @@ type ETCDEncryptionConfigValidationOptions struct {
 	SkipAESGCMAutoRotationValidation bool
 }
 
-type addonsValidationOptions struct {
-	// AllowNginxIngress specifies whether nginx ingress addon is allowed.
-	AllowNginxIngress bool
+// ProviderValidationOptions are validation options for the Provider fields.
+type ProviderValidationOptions struct {
+	// AllowInvalidWorkerPoolsCount specifies whether a worker pools count exceeding MaxWorkerPoolsCount is allowed.
+	//
+	// TODO(ialidzhikov): Remove this field once support for Kubernetes < 1.38 is dropped.
+	AllowInvalidWorkerPoolsCount bool
+}
+
+// ShouldAllowInvalidWorkerPoolsCount returns true if a worker pools count exceeding MaxWorkerPoolsCount is allowed for an
+// update of the given old to the given new provider and Kubernetes version (ratcheting validation). This is the case when the
+// worker pools count is not changed and the Kubernetes version is < 1.38.
+//
+// TODO(ialidzhikov): Remove this function once support for Kubernetes < 1.38 is dropped.
+func ShouldAllowInvalidWorkerPoolsCount(newProvider, oldProvider core.Provider, newKubernetesVersion string) bool {
+	return len(newProvider.Workers) == len(oldProvider.Workers) && versionutils.ConstraintK8sLess138.CheckVersion(newKubernetesVersion)
 }
 
 // ValidateShoot validates a Shoot object.
@@ -217,8 +241,8 @@ func ValidateShoot(shoot *core.Shoot) field.ErrorList {
 				AutoRotationEnabled: helper.IsETCDEncryptionKeyAutoRotationEnabled(shoot.Spec.Maintenance),
 			},
 		},
-		AddonsValidationOptions: addonsValidationOptions{
-			AllowNginxIngress: helper.NginxIngressEnabled(nil),
+		ProviderValidationOptions: ProviderValidationOptions{
+			AllowInvalidWorkerPoolsCount: false,
 		},
 	}
 
@@ -231,8 +255,8 @@ func ValidateShootWithOpts(shoot *core.Shoot, opts shootValidationOptions) field
 
 	allErrs = append(allErrs, apivalidation.ValidateObjectMeta(&shoot.ObjectMeta, true, apivalidation.NameIsDNSLabel, field.NewPath("metadata"))...)
 	allErrs = append(allErrs, validateNameConsecutiveHyphens(shoot.Name, field.NewPath("metadata", "name"))...)
-	allErrs = append(allErrs, validateShootOperation(v1beta1helper.GetShootGardenerOperations(shoot.Annotations), v1beta1helper.GetShootMaintenanceOperations(shoot.Annotations), shoot, field.NewPath("metadata", "annotations"))...)
-	allErrs = append(allErrs, ValidateShootSpec(shoot.ObjectMeta, &shoot.Spec, opts, field.NewPath("spec"), false)...)
+	allErrs = append(allErrs, validateShootOperations(v1beta1helper.GetShootGardenerOperations(shoot.Annotations), v1beta1helper.GetShootMaintenanceOperations(shoot.Annotations), shoot, field.NewPath("metadata", "annotations"))...)
+	allErrs = append(allErrs, ValidateShootSpec(shoot, opts, field.NewPath("spec"), false)...)
 	allErrs = append(allErrs, ValidateShootHAConfig(shoot)...)
 
 	return allErrs
@@ -250,8 +274,8 @@ func ValidateShootUpdate(newShoot, oldShoot *core.Shoot) field.ErrorList {
 				AutoRotationEnabled: helper.IsETCDEncryptionKeyAutoRotationEnabled(newShoot.Spec.Maintenance),
 			},
 		},
-		AddonsValidationOptions: addonsValidationOptions{
-			AllowNginxIngress: helper.NginxIngressEnabled(oldShoot.Spec.Addons),
+		ProviderValidationOptions: ProviderValidationOptions{
+			AllowInvalidWorkerPoolsCount: ShouldAllowInvalidWorkerPoolsCount(newShoot.Spec.Provider, oldShoot.Spec.Provider, newShoot.Spec.Kubernetes.Version),
 		},
 	}
 
@@ -298,16 +322,17 @@ func ValidateShootUpdate(newShoot, oldShoot *core.Shoot) field.ErrorList {
 }
 
 // ValidateShootTemplate validates a ShootTemplate.
-func ValidateShootTemplate(shootTemplate *core.ShootTemplate, opts KubeAPIServerValidationOptions, fldPath *field.Path) field.ErrorList {
+func ValidateShootTemplate(shootTemplate *core.ShootTemplate, kubeAPIServerOpts KubeAPIServerValidationOptions, providerOpts ProviderValidationOptions, fldPath *field.Path) field.ErrorList {
 	allErrs := field.ErrorList{}
 
 	shootValidationOptions := shootValidationOptions{
-		KubeAPIServerValidationOptions: opts,
+		KubeAPIServerValidationOptions: kubeAPIServerOpts,
+		ProviderValidationOptions:      providerOpts,
 	}
 
 	allErrs = append(allErrs, metav1validation.ValidateLabels(shootTemplate.Labels, fldPath.Child("metadata", "labels"))...)
 	allErrs = append(allErrs, apivalidation.ValidateAnnotations(shootTemplate.Annotations, fldPath.Child("metadata", "annotations"))...)
-	allErrs = append(allErrs, ValidateShootSpec(shootTemplate.ObjectMeta, &shootTemplate.Spec, shootValidationOptions, fldPath.Child("spec"), true)...)
+	allErrs = append(allErrs, ValidateShootSpec(&core.Shoot{ObjectMeta: shootTemplate.ObjectMeta, Spec: shootTemplate.Spec}, shootValidationOptions, fldPath.Child("spec"), true)...)
 
 	return allErrs
 }
@@ -332,59 +357,59 @@ func ValidateShootObjectMetaUpdate(_, _ metav1.ObjectMeta, _ *field.Path) field.
 }
 
 // ValidateShootSpec validates the specification of a Shoot object.
-func ValidateShootSpec(meta metav1.ObjectMeta, spec *core.ShootSpec, opts shootValidationOptions, fldPath *field.Path, inTemplate bool) field.ErrorList {
+func ValidateShootSpec(shoot *core.Shoot, opts shootValidationOptions, fldPath *field.Path, inTemplate bool) field.ErrorList {
 	var (
 		allErrs    = field.ErrorList{}
-		workerless = len(spec.Provider.Workers) == 0
+		workerless = len(shoot.Spec.Provider.Workers) == 0
 	)
 
-	allErrs = append(allErrs, ValidateCloudProfileReference(spec.CloudProfile, spec.CloudProfileName, spec.Kubernetes.Version, fldPath)...)
-	allErrs = append(allErrs, validateProvider(meta.Namespace, spec.Provider, spec.Kubernetes, spec.Networking, workerless, spec.CredentialsBindingName != nil || spec.SecretBindingName != nil, fldPath.Child("provider"), inTemplate)...)
-	allErrs = append(allErrs, validateAddons(spec.Addons, spec.Purpose, workerless, spec.Kubernetes.Version, opts, fldPath.Child("addons"))...)
-	allErrs = append(allErrs, validateDNS(spec.DNS, spec.Kubernetes.Version, fldPath.Child("dns"))...)
-	allErrs = append(allErrs, validateExtensions(spec.Extensions, fldPath.Child("extensions"))...)
-	allErrs = append(allErrs, ValidateResources(spec.Resources, fldPath.Child("resources"), true)...)
-	allErrs = append(allErrs, validateKubernetes(spec.Kubernetes, spec.Networking, spec.Provider.Workers, opts, workerless, fldPath.Child("kubernetes"))...)
-	allErrs = append(allErrs, validateNetworking(spec.Networking, workerless, fldPath.Child("networking"))...)
-	allErrs = append(allErrs, validateMaintenance(spec.Maintenance, fldPath.Child("maintenance"), workerless)...)
-	allErrs = append(allErrs, validateMonitoring(spec.Monitoring, fldPath.Child("monitoring"))...)
-	allErrs = append(allErrs, ValidateHibernation(meta.Annotations, spec.Hibernation, helper.IsShootSelfHosted(spec.Provider.Workers), fldPath.Child("hibernation"))...)
+	allErrs = append(allErrs, ValidateCloudProfileReference(shoot.Spec.CloudProfile, shoot.Spec.CloudProfileName, shoot.Spec.Kubernetes.Version, fldPath)...)
+	allErrs = append(allErrs, validateProvider(shoot.Namespace, shoot.Spec.Provider, shoot.Spec.Kubernetes, shoot.Spec.Networking, workerless, shoot.Spec.CredentialsBindingName != nil || shoot.Spec.SecretBindingName != nil, opts.ProviderValidationOptions, fldPath.Child("provider"), inTemplate)...)
+	allErrs = append(allErrs, validateAddons(shoot.Spec.Addons, shoot.Spec.Purpose, workerless, shoot.Spec.Kubernetes.Version, fldPath.Child("addons"))...)
+	allErrs = append(allErrs, validateDNS(shoot.Spec.DNS, shoot.Spec.Kubernetes.Version, fldPath.Child("dns"))...)
+	allErrs = append(allErrs, validateExtensions(shoot.Spec.Extensions, fldPath.Child("extensions"))...)
+	allErrs = append(allErrs, ValidateResources(shoot.Spec.Resources, fldPath.Child("resources"), true)...)
+	allErrs = append(allErrs, validateKubernetes(shoot.Spec.Kubernetes, shoot.Spec.Networking, shoot.Spec.Provider.Workers, opts, workerless, fldPath.Child("kubernetes"))...)
+	allErrs = append(allErrs, validateNetworking(shoot.Spec.Networking, workerless, fldPath.Child("networking"))...)
+	allErrs = append(allErrs, validateMaintenance(shoot.Spec.Maintenance, fldPath.Child("maintenance"), workerless)...)
+	allErrs = append(allErrs, validateMonitoring(shoot.Spec.Monitoring, fldPath.Child("monitoring"))...)
+	allErrs = append(allErrs, ValidateHibernation(shoot.Annotations, shoot.Spec.Hibernation, helper.IsShootSelfHosted(shoot.Spec.Provider.Workers), fldPath.Child("hibernation"))...)
 
-	if len(spec.Region) == 0 {
+	if len(shoot.Spec.Region) == 0 {
 		allErrs = append(allErrs, field.Required(fldPath.Child("region"), "must specify a region"))
 	}
 
 	if workerless {
-		if spec.SecretBindingName != nil {
+		if shoot.Spec.SecretBindingName != nil {
 			allErrs = append(allErrs, field.Forbidden(fldPath.Child("secretBindingName"), workerlessErrorMsg))
 		}
-		if spec.CredentialsBindingName != nil {
+		if shoot.Spec.CredentialsBindingName != nil {
 			allErrs = append(allErrs, field.Forbidden(fldPath.Child("credentialsBindingName"), workerlessErrorMsg))
 		}
-	} else if !helper.IsShootSelfHosted(spec.Provider.Workers) {
-		if len(ptr.Deref(spec.SecretBindingName, "")) == 0 && len(ptr.Deref(spec.CredentialsBindingName, "")) == 0 {
+	} else if !helper.IsShootSelfHosted(shoot.Spec.Provider.Workers) {
+		if len(ptr.Deref(shoot.Spec.SecretBindingName, "")) == 0 && len(ptr.Deref(shoot.Spec.CredentialsBindingName, "")) == 0 {
 			allErrs = append(allErrs, field.Required(fldPath.Child("secretBindingName"), "must be set when credentialsBindingName is not"))
-		} else if len(ptr.Deref(spec.SecretBindingName, "")) != 0 && len(ptr.Deref(spec.CredentialsBindingName, "")) != 0 {
+		} else if len(ptr.Deref(shoot.Spec.SecretBindingName, "")) != 0 && len(ptr.Deref(shoot.Spec.CredentialsBindingName, "")) != 0 {
 			allErrs = append(allErrs, field.Forbidden(fldPath.Child("secretBindingName"), "is incompatible with credentialsBindingName"))
 		}
 
 		// TODO(dimityrmirchev) Remove once we drop support for Kubernetes <= 1.33
 		// Forbid secretBindingName for Kubernetes versions >= 1.34
-		if spec.SecretBindingName != nil && len(*spec.SecretBindingName) > 0 &&
-			spec.Kubernetes.Version != "" && versionutils.ConstraintK8sGreaterEqual134.CheckVersion(spec.Kubernetes.Version) {
+		if shoot.Spec.SecretBindingName != nil && len(*shoot.Spec.SecretBindingName) > 0 &&
+			shoot.Spec.Kubernetes.Version != "" && versionutils.ConstraintK8sGreaterEqual134.CheckVersion(shoot.Spec.Kubernetes.Version) {
 			allErrs = append(allErrs, field.Forbidden(fldPath.Child("secretBindingName"), "for Kubernetes versions >= 1.34, secretBindingName field is no longer supported, use spec.credentialsBindingName instead"))
 		}
 	}
 
-	if spec.SeedName != nil && len(*spec.SeedName) == 0 {
-		allErrs = append(allErrs, field.Invalid(fldPath.Child("seedName"), spec.SeedName, "seed name must not be empty when providing the key"))
+	if shoot.Spec.SeedName != nil && len(*shoot.Spec.SeedName) == 0 {
+		allErrs = append(allErrs, field.Invalid(fldPath.Child("seedName"), shoot.Spec.SeedName, "seed name must not be empty when providing the key"))
 	}
-	if spec.SeedSelector != nil {
-		allErrs = append(allErrs, metav1validation.ValidateLabelSelector(&spec.SeedSelector.LabelSelector, metav1validation.LabelSelectorValidationOptions{}, fldPath.Child("seedSelector"))...)
+	if shoot.Spec.SeedSelector != nil {
+		allErrs = append(allErrs, metav1validation.ValidateLabelSelector(&shoot.Spec.SeedSelector.LabelSelector, metav1validation.LabelSelectorValidationOptions{}, fldPath.Child("seedSelector"))...)
 	}
-	if purpose := spec.Purpose; purpose != nil {
+	if purpose := shoot.Spec.Purpose; purpose != nil {
 		allowedShootPurposes := availableShootPurposes
-		if meta.Namespace == v1beta1constants.GardenNamespace || inTemplate {
+		if shoot.Namespace == v1beta1constants.GardenNamespace || inTemplate {
 			allowedShootPurposes = sets.New(append(sets.List(availableShootPurposes), string(core.ShootPurposeInfrastructure))...)
 		}
 
@@ -392,34 +417,34 @@ func ValidateShootSpec(meta metav1.ObjectMeta, spec *core.ShootSpec, opts shootV
 			allErrs = append(allErrs, field.NotSupported(fldPath.Child("purpose"), *purpose, sets.List(allowedShootPurposes)))
 		}
 	}
-	allErrs = append(allErrs, ValidateTolerations(spec.Tolerations, fldPath.Child("tolerations"))...)
-	allErrs = append(allErrs, ValidateSystemComponents(spec.SystemComponents, fldPath.Child("systemComponents"), workerless)...)
+	allErrs = append(allErrs, ValidateTolerations(shoot.Spec.Tolerations, fldPath.Child("tolerations"))...)
+	allErrs = append(allErrs, ValidateSystemComponents(shoot.Spec.SystemComponents, fldPath.Child("systemComponents"), workerless)...)
 
-	if spec.ExposureClassName != nil {
-		for _, err := range validation.IsDNS1123Subdomain(*spec.ExposureClassName) {
-			allErrs = append(allErrs, field.Invalid(fldPath.Child("exposureClassName"), *spec.ExposureClassName, fmt.Sprintf("exposureClassName is not a valid DNS subdomain: %q", err)))
+	if shoot.Spec.ExposureClassName != nil {
+		for _, err := range validation.IsDNS1123Subdomain(*shoot.Spec.ExposureClassName) {
+			allErrs = append(allErrs, field.Invalid(fldPath.Child("exposureClassName"), *shoot.Spec.ExposureClassName, fmt.Sprintf("exposureClassName is not a valid DNS subdomain: %q", err)))
 		}
 	}
 
-	if helper.IsShootSelfHosted(spec.Provider.Workers) {
-		if spec.SeedName != nil {
-			allErrs = append(allErrs, field.Invalid(fldPath.Child("seedName"), *spec.SeedName, "cannot set seedName for self-hosted shoots"))
+	if helper.IsShootSelfHosted(shoot.Spec.Provider.Workers) {
+		if shoot.Spec.SeedName != nil {
+			allErrs = append(allErrs, field.Invalid(fldPath.Child("seedName"), *shoot.Spec.SeedName, "cannot set seedName for self-hosted shoots"))
 		}
 
 		// Self-hosted shoots must reside in the garden namespace so that the corresponding Seed object (if the cluster
 		// is also registered as a seed) can be unambiguously identified by name alone.
-		if meta.Namespace != v1beta1constants.GardenNamespace {
-			allErrs = append(allErrs, field.Invalid(field.NewPath("metadata", "namespace"), meta.Namespace, fmt.Sprintf("self-hosted shoots must be in the %q namespace", v1beta1constants.GardenNamespace)))
+		if shoot.Namespace != v1beta1constants.GardenNamespace {
+			allErrs = append(allErrs, field.Invalid(field.NewPath("metadata", "namespace"), shoot.Namespace, fmt.Sprintf("self-hosted shoots must be in the %q namespace", v1beta1constants.GardenNamespace)))
 		}
 
-		allErrs = append(allErrs, validateSelfHostedShootControlPlane(spec, fldPath)...)
+		allErrs = append(allErrs, validateSelfHostedShootControlPlane(shoot, fldPath)...)
 	}
 
-	if spec.SchedulerName != nil {
-		allErrs = append(allErrs, validateDNS1123Label(*spec.SchedulerName, fldPath.Child("schedulerName"))...)
+	if shoot.Spec.SchedulerName != nil {
+		allErrs = append(allErrs, validateDNS1123Label(*shoot.Spec.SchedulerName, fldPath.Child("schedulerName"))...)
 	}
 
-	allErrs = append(allErrs, validateControlPlaneZones(spec.ControlPlane, fldPath.Child("controlPlane"))...)
+	allErrs = append(allErrs, validateControlPlaneZones(shoot.Spec.ControlPlane, fldPath.Child("controlPlane"))...)
 
 	return allErrs
 }
@@ -471,7 +496,7 @@ func ValidateShootSpecUpdate(newSpec, oldSpec *core.ShootSpec, newObjectMeta met
 		allErrs = append(allErrs, apivalidation.ValidateImmutableField(newSpec.SecretBindingName, oldSpec.SecretBindingName, fldPath.Child("secretBindingName"))...)
 	}
 
-	allErrs = append(allErrs, validateDNSUpdate(newSpec.DNS, oldSpec.DNS, newSpec.SeedName != nil, fldPath.Child("dns"))...)
+	allErrs = append(allErrs, validateDNSUpdate(newSpec.DNS, oldSpec.DNS, newSpec.SeedName != nil, newObjectMeta.Annotations, helper.IsShootSelfHosted(newSpec.Provider.Workers), fldPath.Child("dns"))...)
 	allErrs = append(allErrs, ValidateKubernetesVersionUpdate(newSpec.Kubernetes.Version, oldSpec.Kubernetes.Version, false, fldPath.Child("kubernetes", "version"))...)
 
 	oldHasIPv6 := oldSpec.Networking != nil && (core.IsDualStack(oldSpec.Networking.IPFamilies) || core.IsIPv6SingleStack(oldSpec.Networking.IPFamilies))
@@ -482,7 +507,7 @@ func ValidateShootSpecUpdate(newSpec, oldSpec *core.ShootSpec, newObjectMeta met
 		return allErrs
 	}
 
-	allErrs = append(allErrs, ValidateProviderUpdate(&newSpec.Provider, &oldSpec.Provider, fldPath.Child("provider"))...)
+	allErrs = append(allErrs, ValidateProviderUpdate(&newSpec.Provider, &oldSpec.Provider, newObjectMeta.Annotations, fldPath.Child("provider"))...)
 
 	for i, newWorker := range newSpec.Provider.Workers {
 		oldWorker := newWorker
@@ -535,7 +560,7 @@ func validateWorkerUpdate(newHasWorkers, oldHasWorkers bool, fldPath *field.Path
 }
 
 // ValidateProviderUpdate validates the specification of a Provider object.
-func ValidateProviderUpdate(newProvider, oldProvider *core.Provider, fldPath *field.Path) field.ErrorList {
+func ValidateProviderUpdate(newProvider, oldProvider *core.Provider, newShootAnnotations map[string]string, fldPath *field.Path) field.ErrorList {
 	allErrs := field.ErrorList{}
 
 	allErrs = append(allErrs, apivalidation.ValidateImmutableField(newProvider.Type, oldProvider.Type, fldPath.Child("type"))...)
@@ -590,9 +615,8 @@ func ValidateProviderUpdate(newProvider, oldProvider *core.Provider, fldPath *fi
 		}
 
 		if oldWorker.ControlPlane != nil && oldWorker.ControlPlane.Backup != nil {
-			if newWorker.ControlPlane != nil && newWorker.ControlPlane.Backup != nil {
-				allErrs = append(allErrs, apivalidation.ValidateImmutableField(newWorker.ControlPlane.Backup.Provider, oldWorker.ControlPlane.Backup.Provider, idxPath.Child("controlPlane").Child("backup", "provider"))...)
-				allErrs = append(allErrs, apivalidation.ValidateImmutableField(newWorker.ControlPlane.Backup.Region, oldWorker.ControlPlane.Backup.Region, idxPath.Child("controlPlane").Child("backup", "region"))...)
+			if newWorker.ControlPlane != nil {
+				allErrs = append(allErrs, ValidateEmbeddedBackupBucketUpdate(newWorker.ControlPlane.Backup, oldWorker.ControlPlane.Backup, newShootAnnotations, idxPath.Child("controlPlane"))...)
 			} else {
 				allErrs = append(allErrs, apivalidation.ValidateImmutableField(newWorker.ControlPlane.Backup, oldWorker.ControlPlane.Backup, idxPath.Child("controlPlane", "backup"))...)
 			}
@@ -680,7 +704,7 @@ func validateAdvertisedURL(rawURL string, fldPath *field.Path) field.ErrorList {
 	return allErrors
 }
 
-func validateAddons(addons *core.Addons, purpose *core.ShootPurpose, workerless bool, kubernetesVersion string, opts shootValidationOptions, fldPath *field.Path) field.ErrorList {
+func validateAddons(addons *core.Addons, purpose *core.ShootPurpose, workerless bool, kubernetesVersion string, fldPath *field.Path) field.ErrorList {
 	allErrs := field.ErrorList{}
 
 	if addons == nil {
@@ -697,37 +721,8 @@ func validateAddons(addons *core.Addons, purpose *core.ShootPurpose, workerless 
 		return allErrs
 	}
 
-	if (helper.NginxIngressEnabled(addons) || helper.KubernetesDashboardEnabled(addons)) && (purpose != nil && *purpose != core.ShootPurposeEvaluation) {
+	if helper.KubernetesDashboardEnabled(addons) && purpose != nil && *purpose != core.ShootPurposeEvaluation {
 		allErrs = append(allErrs, field.Forbidden(fldPath, "addons can only be enabled on shoots with .spec.purpose=evaluation"))
-	}
-
-	if helper.NginxIngressEnabled(addons) {
-		if !opts.AddonsValidationOptions.AllowNginxIngress {
-			allErrs = append(allErrs, field.Forbidden(fldPath.Child("nginxIngress", "enabled"), "nginx ingress addon disallowed by landscape operator"))
-		}
-
-		for i, sourceRange := range addons.NginxIngress.LoadBalancerSourceRanges {
-			allErrs = append(allErrs, validation.IsValidCIDR(fldPath.Child("nginxIngress", "loadBalancerSourceRanges").Index(i), sourceRange)...)
-		}
-
-		totalSize := 0
-
-		for key, value := range addons.NginxIngress.Config {
-			for _, msg := range validation.IsConfigMapKey(key) {
-				allErrs = append(allErrs, field.Invalid(fldPath.Child("nginxIngress", "config").Key(key), key, msg))
-			}
-			totalSize += len(value)
-		}
-
-		if totalSize > corev1.MaxSecretSize {
-			allErrs = append(allErrs, field.TooLong(fldPath.Child("nginxIngress", "config"), "", corev1.MaxSecretSize))
-		}
-
-		if policy := addons.NginxIngress.ExternalTrafficPolicy; policy != nil {
-			if !availableShootExternalTrafficPolicies.Has(string(*policy)) {
-				allErrs = append(allErrs, field.NotSupported(fldPath.Child("nginxIngress", "externalTrafficPolicy"), *policy, sets.List(availableShootExternalTrafficPolicies)))
-			}
-		}
 	}
 
 	if helper.KubernetesDashboardEnabled(addons) {
@@ -873,7 +868,18 @@ func validateKubeControllerManagerUpdate(newConfig, oldConfig *core.KubeControll
 	return allErrs
 }
 
-func validateDNSUpdate(newDNS, oldDNS *core.DNS, seedGotAssigned bool, fldPath *field.Path) field.ErrorList {
+var domainChangeOperations = sets.New(
+	v1beta1constants.OperationRotateCAStart,
+	v1beta1constants.OperationRotateCAStartWithoutWorkersRollout,
+	v1beta1constants.OperationRotateCredentialsStart,
+	v1beta1constants.OperationRotateCredentialsStartWithoutWorkersRollout,
+)
+
+func domainChangeAllowed(annotations map[string]string) bool {
+	return slices.ContainsFunc(v1beta1helper.GetShootGardenerOperations(annotations), domainChangeOperations.Has)
+}
+
+func validateDNSUpdate(newDNS, oldDNS *core.DNS, seedGotAssigned bool, annotations map[string]string, isSelfHosted bool, fldPath *field.Path) field.ErrorList {
 	allErrs := field.ErrorList{}
 
 	if oldDNS != nil && newDNS == nil {
@@ -881,8 +887,8 @@ func validateDNSUpdate(newDNS, oldDNS *core.DNS, seedGotAssigned bool, fldPath *
 	}
 
 	if newDNS != nil && oldDNS != nil {
-		if oldDNS.Domain != nil && newDNS.Domain != oldDNS.Domain {
-			allErrs = append(allErrs, apivalidation.ValidateImmutableField(newDNS.Domain, oldDNS.Domain, fldPath.Child("domain"))...)
+		if oldDNS.Domain != nil && *oldDNS.Domain != ptr.Deref(newDNS.Domain, "") {
+			allErrs = append(allErrs, validateDomainChange(newDNS, oldDNS, annotations, isSelfHosted, fldPath)...)
 		}
 
 		if seedGotAssigned {
@@ -903,6 +909,32 @@ func validateDNSUpdate(newDNS, oldDNS *core.DNS, seedGotAssigned bool, fldPath *
 				allErrs = append(allErrs, field.Forbidden(fldPath.Child("providers"), "changing primary provider type is not allowed"))
 			}
 		}
+	}
+
+	return allErrs
+}
+
+func validateDomainChange(newDNS, oldDNS *core.DNS, annotations map[string]string, isSelfHosted bool, fldPath *field.Path) field.ErrorList {
+	domainPath := fldPath.Child("domain")
+
+	if !features.DefaultFeatureGate.Enabled(features.MutableShootDomains) {
+		return apivalidation.ValidateImmutableField(newDNS.Domain, oldDNS.Domain, domainPath)
+	}
+
+	allErrs := field.ErrorList{}
+
+	switch {
+	case newDNS.Domain == nil:
+		allErrs = append(allErrs, field.Forbidden(domainPath, "the domain cannot be unset"))
+	// TODO(ftl): Remove this check once the selfhostedshootexposure controller patches all external DNSRecords.
+	case isSelfHosted:
+		allErrs = append(allErrs, field.Forbidden(domainPath, "changing the domain is not supported for self-hosted shoots"))
+	case !domainChangeAllowed(annotations):
+		allErrs = append(allErrs, field.Forbidden(domainPath, fmt.Sprintf("changing the domain is only allowed if the %s annotation requests one of the operations %v in the same request", v1beta1constants.GardenerOperation, sets.List(domainChangeOperations))))
+	}
+
+	if !apiequality.Semantic.DeepEqual(newDNS.Providers, oldDNS.Providers) {
+		allErrs = append(allErrs, field.Forbidden(fldPath.Child("providers"), "the DNS providers cannot be changed while the domain is changed"))
 	}
 
 	return allErrs
@@ -991,13 +1023,13 @@ func validateNodeLocalDNSUpdate(newSpec, oldSpec *core.ShootSpec, fldPath *field
 		}
 
 		for i, worker := range oldSpec.Provider.Workers {
-			var idxPath = field.NewPath("spec", "provider", "workers").Index(i)
+			idxPath := field.NewPath("spec", "provider", "workers").Index(i)
 			workerK8sVersion, err := helper.CalculateEffectiveKubernetesVersion(defaultVersion, worker.Kubernetes)
 			if err != nil {
 				return field.ErrorList{field.Invalid(idxPath, "", fmt.Sprintf("failed to calculate effective Kubernetes version for worker %q: %v", worker.Name, err))}
 			}
 
-			if (helper.IsUpdateStrategyInPlace(worker.UpdateStrategy) && (versionutils.ConstraintK8sLess134.Check(workerK8sVersion))) ||
+			if (helper.IsUpdateStrategyInPlace(worker.UpdateStrategy) && versionutils.ConstraintK8sLess134.Check(workerK8sVersion)) ||
 				(helper.IsUpdateStrategyInPlace(worker.UpdateStrategy) && helper.IsKubeProxyIPVSMode(oldSpec.Kubernetes.KubeProxy)) {
 				allErrs = append(allErrs, field.Forbidden(fldPath.Child("systemComponents", "nodeLocalDNS"), "the node-local-dns setting cannot be changed if the shoot has at least one worker pool with an update strategy of either AutoInPlaceUpdate or ManualInPlaceUpdate, and is running a Kubernetes version below 1.34.0 or if kube-proxy runs in IPVS mode."))
 				break
@@ -1158,7 +1190,7 @@ func validateDNS(dns *core.DNS, kubernetesVersion string, fldPath *field.Path) f
 		idxPath := fldPath.Child("providers").Index(i)
 
 		if provider.SecretName != nil && versionutils.ConstraintK8sGreaterEqual135.CheckVersion(kubernetesVersion) {
-			allErrs = append(allErrs, field.Forbidden(idxPath.Child("secretName"), "for Kubernetes versions >= 1.35, secretName field is no longer supported"))
+			allErrs = append(allErrs, field.Forbidden(idxPath.Child("secretName"), "for Kubernetes versions >= 1.35, secretName field is no longer supported; the 'secretName' field must be removed with the same request upgrading the kubernetes version"))
 		}
 
 		allErrs = append(allErrs, validateDNSCredentialsRef(provider, kubernetesVersion, idxPath)...)
@@ -2195,7 +2227,7 @@ func validateMaintenance(maintenance *core.Maintenance, fldPath *field.Path, wor
 	return allErrs
 }
 
-func validateProvider(shootNamespace string, provider core.Provider, kubernetes core.Kubernetes, networking *core.Networking, workerless, hasManagedInfrastructure bool, fldPath *field.Path, inTemplate bool) field.ErrorList {
+func validateProvider(shootNamespace string, provider core.Provider, kubernetes core.Kubernetes, networking *core.Networking, workerless, hasManagedInfrastructure bool, opts ProviderValidationOptions, fldPath *field.Path, inTemplate bool) field.ErrorList {
 	var (
 		allErrs = field.ErrorList{}
 		maxPod  int32
@@ -2220,6 +2252,10 @@ func validateProvider(shootNamespace string, provider core.Provider, kubernetes 
 	} else {
 		if kubernetes.Kubelet != nil && kubernetes.Kubelet.MaxPods != nil {
 			maxPod = *kubernetes.Kubelet.MaxPods
+		}
+
+		if !opts.AllowInvalidWorkerPoolsCount && len(provider.Workers) > MaxWorkerPoolsCount {
+			allErrs = append(allErrs, field.TooMany(fldPath.Child("workers"), len(provider.Workers), MaxWorkerPoolsCount))
 		}
 
 		for i, worker := range provider.Workers {
@@ -2250,6 +2286,10 @@ func validateProvider(shootNamespace string, provider core.Provider, kubernetes 
 }
 
 const (
+	// MaxWorkerPoolsCount is a constant for the maximum number of worker pools of a Shoot.
+	// See https://github.com/gardener/gardener/issues/16107 for the rationale behind this limit.
+	MaxWorkerPoolsCount = 300
+
 	// maxWorkerNameLength is a constant for the maximum length for worker name.
 	maxWorkerNameLength = 15
 
@@ -2339,7 +2379,7 @@ func ValidateWorker(worker core.Worker, kubernetes core.Kubernetes, shootNamespa
 
 	if worker.CABundle != nil {
 		if _, err := utils.DecodeCertificate([]byte(*worker.CABundle)); err != nil {
-			allErrs = append(allErrs, field.Invalid(fldPath.Child("caBundle"), *(worker.CABundle), "caBundle is not a valid PEM-encoded certificate"))
+			allErrs = append(allErrs, field.Invalid(fldPath.Child("caBundle"), *worker.CABundle, "caBundle is not a valid PEM-encoded certificate"))
 		}
 	}
 
@@ -2464,7 +2504,7 @@ func ValidateMachineControllerManagerSettingsOptions(mcmOptions *core.MachineCon
 			allErrs = append(allErrs, field.Invalid(fldPath.Child("autoPreserveFailedMachineMax"), autoPreserveFailedMachineMax, "must not be negative"))
 		} else if systemComponentsAllowed && maximum > 0 && (autoPreserveFailedMachineMax > (maximum - 1)) {
 			allErrs = append(allErrs, field.Invalid(fldPath.Child("autoPreserveFailedMachineMax"), autoPreserveFailedMachineMax, "must not be greater than maximum-1 value when system components are allowed, need at least one machine to run system components"))
-		} else if autoPreserveFailedMachineMax > (maximum) {
+		} else if autoPreserveFailedMachineMax > maximum {
 			allErrs = append(allErrs, field.Invalid(fldPath.Child("autoPreserveFailedMachineMax"), autoPreserveFailedMachineMax, "must not be greater than maximum value"))
 		}
 	}
@@ -2954,6 +2994,10 @@ func ValidateWorkerControlPlane(controlPlane *core.WorkerControlPlane, shootName
 				allErrs = append(allErrs, field.Forbidden(fldPath.Child("backup", "credentialsRef"), "support for WorkloadIdentity as backup credentials is not yet implemented"))
 			}
 		}
+
+		if backup.BucketName != nil && *backup.BucketName == "" {
+			allErrs = append(allErrs, field.Invalid(fldPath.Child("bucketName"), backup.BucketName, "bucketName must not be an empty string"))
+		}
 	}
 
 	if controlPlane.Exposure != nil {
@@ -3366,7 +3410,7 @@ func ValidateCoreDNSRewritingCommonSuffixes(commonSuffixes []string, fldPath *fi
 	return allErrs
 }
 
-func validateShootOperation(operations, maintenanceOperations []string, shoot *core.Shoot, fldPath *field.Path) field.ErrorList {
+func validateShootOperations(operations, maintenanceOperations []string, shoot *core.Shoot, fldPath *field.Path) field.ErrorList {
 	var (
 		fldPathOp          = fldPath.Key(v1beta1constants.GardenerOperation)
 		fldPathMaintOp     = fldPath.Key(v1beta1constants.GardenerMaintenanceOperation)
@@ -3511,6 +3555,9 @@ func validateShootOperationContext(operation string, shoot *core.Shoot, fldPath 
 		if phase := helper.GetShootETCDEncryptionKeyRotationPhase(shoot.Status.Credentials); len(phase) > 0 && phase != core.RotationCompleted {
 			allErrs = append(allErrs, field.Forbidden(fldPath, "cannot start rotation of all credentials if .status.credentials.rotation.etcdEncryptionKey.phase is not 'Completed'"))
 		}
+		if phase := helper.GetShootSSHKeypairRotationPhase(shoot.Status.Credentials); helper.ShootEnablesSSHAccess(shoot) && len(phase) > 0 && phase != core.RotationCompleted {
+			allErrs = append(allErrs, field.Forbidden(fldPath, "cannot start rotation of all credentials if .status.credentials.rotation.sshKeypair.phase is not 'Completed'"))
+		}
 		allErrs = append(allErrs, validatePendingWorkerUpdates(shoot, fldPath, "rotation of all credentials")...)
 
 	case v1beta1constants.OperationRotateCredentialsComplete:
@@ -3522,6 +3569,27 @@ func validateShootOperationContext(operation string, shoot *core.Shoot, fldPath 
 		}
 		if k8sLess134 && helper.GetShootETCDEncryptionKeyRotationPhase(shoot.Status.Credentials) != core.RotationPrepared {
 			allErrs = append(allErrs, field.Forbidden(fldPath, "cannot complete rotation of all credentials if .status.credentials.rotation.etcdEncryptionKey.phase is not 'Prepared'"))
+		}
+		// TODO(david-hass): Drop allowing an empty phase after Gardener v1.159 has been released.
+		if phase := helper.GetShootSSHKeypairRotationPhase(shoot.Status.Credentials); helper.ShootEnablesSSHAccess(shoot) && len(phase) > 0 && phase != core.RotationPrepared {
+			allErrs = append(allErrs, field.Forbidden(fldPath, "cannot complete rotation of all credentials if .status.credentials.rotation.sshKeypair.phase is not 'Prepared'"))
+		}
+
+	case v1beta1constants.ShootOperationRotateSSHKeypair:
+		effectiveOperation := v1beta1constants.OperationRotateSSHKeypairStart
+		if helper.GetShootSSHKeypairRotationPhase(shoot.Status.Credentials) == core.RotationPrepared {
+			effectiveOperation = v1beta1constants.OperationRotateSSHKeypairComplete
+		}
+		allErrs = append(allErrs, validateShootOperationContext(effectiveOperation, shoot, fldPath)...)
+
+	case v1beta1constants.OperationRotateSSHKeypairStart:
+		if phase := helper.GetShootSSHKeypairRotationPhase(shoot.Status.Credentials); helper.ShootEnablesSSHAccess(shoot) && len(phase) > 0 && phase != core.RotationCompleted {
+			allErrs = append(allErrs, field.Forbidden(fldPath, "cannot start SSH keypair rotation if .status.credentials.rotation.sshKeypair.phase is not 'Completed'"))
+		}
+
+	case v1beta1constants.OperationRotateSSHKeypairComplete:
+		if helper.ShootEnablesSSHAccess(shoot) && helper.GetShootSSHKeypairRotationPhase(shoot.Status.Credentials) != core.RotationPrepared {
+			allErrs = append(allErrs, field.Forbidden(fldPath, "cannot complete SSH keypair rotation if .status.credentials.rotation.sshKeypair.phase is not 'Prepared'"))
 		}
 
 	case v1beta1constants.OperationRotateCAStart, v1beta1constants.OperationRotateCAStartWithoutWorkersRollout:
@@ -3640,7 +3708,7 @@ func validateOperationRolloutWorkers(operation string, shoot *core.Shoot, fldPat
 func validatePendingWorkerUpdates(shoot *core.Shoot, fldPath *field.Path, operation string) field.ErrorList {
 	allErrs := field.ErrorList{}
 
-	var forbiddenPendingWorkerUpdatesMessageTemplate = "cannot start %s if status.inPlaceUpdates.pendingWorkerUpdates.%s is not empty"
+	forbiddenPendingWorkerUpdatesMessageTemplate := "cannot start %s if status.inPlaceUpdates.pendingWorkerUpdates.%s is not empty"
 	if shoot.Status.InPlaceUpdates != nil && shoot.Status.InPlaceUpdates.PendingWorkerUpdates != nil {
 		if len(shoot.Status.InPlaceUpdates.PendingWorkerUpdates.AutoInPlaceUpdate) > 0 {
 			allErrs = append(allErrs, field.Forbidden(fldPath, fmt.Sprintf(forbiddenPendingWorkerUpdatesMessageTemplate, operation, "autoInPlaceUpdate")))
@@ -3850,23 +3918,36 @@ func controlPlaneZones(controlPlane *core.ControlPlane) []string {
 	return controlPlane.Zones
 }
 
-func validateSelfHostedShootControlPlane(spec *core.ShootSpec, fldPath *field.Path) field.ErrorList {
+func validateSelfHostedShootControlPlane(shoot *core.Shoot, fldPath *field.Path) field.ErrorList {
 	allErrs := field.ErrorList{}
 
-	controlPlaneWorker := helper.ControlPlaneWorkerPoolForShoot(spec.Provider.Workers)
+	controlPlaneWorker := helper.ControlPlaneWorkerPoolForShoot(shoot.Spec.Provider.Workers)
 	if controlPlaneWorker == nil {
 		return allErrs
 	}
 
-	controlPlaneWorkerIdx := slices.IndexFunc(spec.Provider.Workers, func(w core.Worker) bool { return w.ControlPlane != nil })
-	workerPath := fldPath.Child("provider", "workers").Index(controlPlaneWorkerIdx)
+	var (
+		controlPlaneWorkerIdx = slices.IndexFunc(shoot.Spec.Provider.Workers, func(w core.Worker) bool { return w.ControlPlane != nil })
+		workerPath            = fldPath.Child("provider", "workers").Index(controlPlaneWorkerIdx)
+	)
 
-	// TODO(scheererj): Remove restriction controlPlaneWorker.Minimum != 1 with support for high availability
-	if controlPlaneWorker.Minimum != controlPlaneWorker.Maximum || controlPlaneWorker.Minimum != 1 {
-		allErrs = append(allErrs, field.Invalid(workerPath.Child("minimum"), controlPlaneWorker.Minimum, "self-hosted shoots only support minimum=maximum=1 for the control plane worker pool (might change in the future)"))
+	if controlPlaneWorker.Minimum != controlPlaneWorker.Maximum {
+		allErrs = append(allErrs, field.Invalid(workerPath.Child("minimum"), controlPlaneWorker.Minimum, "control plane worker pool must have minimum=maximum"))
 	}
 
-	if spec.ControlPlane == nil || spec.ControlPlane.HighAvailability == nil {
+	// For AutoInPlaceUpdate, nodes are updated in place, so no surge is possible (maxSurge=0) and exactly one node
+	// may be unavailable at a time (maxUnavailable=1) to keep etcd quorum. This is independent of high availability.
+	// ManualInPlaceUpdate forbids both fields (enforced by the general worker validation).
+	if ptr.Deref(controlPlaneWorker.UpdateStrategy, "") == core.AutoInPlaceUpdate {
+		if controlPlaneWorker.MaxSurge == nil || controlPlaneWorker.MaxSurge.IntValue() != 0 {
+			allErrs = append(allErrs, field.Invalid(workerPath.Child("maxSurge"), controlPlaneWorker.MaxSurge, "control plane worker pool must have maxSurge=0 when update strategy is AutoInPlaceUpdate"))
+		}
+		if controlPlaneWorker.MaxUnavailable == nil || controlPlaneWorker.MaxUnavailable.IntValue() != 1 {
+			allErrs = append(allErrs, field.Invalid(workerPath.Child("maxUnavailable"), controlPlaneWorker.MaxUnavailable, "control plane worker pool must have maxUnavailable=1 when update strategy is AutoInPlaceUpdate"))
+		}
+	}
+
+	if shoot.Spec.ControlPlane == nil || shoot.Spec.ControlPlane.HighAvailability == nil {
 		if controlPlaneWorker.Maximum != 1 {
 			allErrs = append(allErrs, field.Invalid(workerPath.Child("maximum"), controlPlaneWorker.Maximum, "control plane worker pool must have maximum=1 when high availability is not configured"))
 		}
@@ -3877,15 +3958,20 @@ func validateSelfHostedShootControlPlane(spec *core.ShootSpec, fldPath *field.Pa
 		allErrs = append(allErrs, field.Invalid(workerPath.Child("maximum"), controlPlaneWorker.Maximum, "control plane worker pool must have maximum=3 when high availability is configured"))
 	}
 
-	if controlPlaneWorker.MaxSurge == nil || controlPlaneWorker.MaxSurge.IntValue() != 1 {
-		allErrs = append(allErrs, field.Invalid(workerPath.Child("maxSurge"), controlPlaneWorker.MaxSurge, "control plane worker pool must have maxSurge=1 when high availability is configured"))
+	// For rolling updates, MCM must bring up a healthy new node before terminating an old one to protect etcd
+	// quorum, hence maxUnavailable=0. maxSurge equals the number of zones (one MachineDeployment per zone, surge
+	// split equally) to allow one surging node per zone.
+	if !helper.IsUpdateStrategyInPlace(controlPlaneWorker.UpdateStrategy) {
+		neededMaxSurge := max(1, len(controlPlaneWorker.Zones))
+		if controlPlaneWorker.MaxSurge == nil || controlPlaneWorker.MaxSurge.IntValue() != neededMaxSurge {
+			allErrs = append(allErrs, field.Invalid(workerPath.Child("maxSurge"), controlPlaneWorker.MaxSurge, fmt.Sprintf("control plane worker pool must have maxSurge=%d when high availability is configured", neededMaxSurge)))
+		}
+		if controlPlaneWorker.MaxUnavailable == nil || controlPlaneWorker.MaxUnavailable.IntValue() != 0 {
+			allErrs = append(allErrs, field.Invalid(workerPath.Child("maxUnavailable"), controlPlaneWorker.MaxUnavailable, "control plane worker pool must have maxUnavailable=0 when high availability is configured"))
+		}
 	}
 
-	if controlPlaneWorker.MaxUnavailable == nil || controlPlaneWorker.MaxUnavailable.IntValue() != 1 {
-		allErrs = append(allErrs, field.Invalid(workerPath.Child("maxUnavailable"), controlPlaneWorker.MaxUnavailable, "control plane worker pool must have maxUnavailable=1 when high availability is configured"))
-	}
-
-	if spec.ControlPlane.HighAvailability.FailureTolerance.Type == core.FailureToleranceTypeZone && len(controlPlaneWorker.Zones) != 3 {
+	if shoot.Spec.ControlPlane.HighAvailability.FailureTolerance.Type == core.FailureToleranceTypeZone && len(controlPlaneWorker.Zones) != 3 {
 		allErrs = append(allErrs, field.Invalid(workerPath.Child("zones"), controlPlaneWorker.Zones, "control plane worker pool must have exactly 3 zones when failure tolerance type is zone"))
 	}
 

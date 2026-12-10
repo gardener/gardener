@@ -54,7 +54,7 @@ images:
   - name: gardener-dashboard
     sourceRepository: github.com/gardener/dashboard
     repository: europe-docker.pkg.dev/gardener-project/releases/gardener/dashboard
-    tag: "1.86.3"
+    tag: "1.86.4"
   - name: terminal-controller-manager
     sourceRepository: github.com/gardener/terminal-controller-manager
     repository: europe-docker.pkg.dev/gardener-project/releases/gardener/terminal-controller-manager
@@ -70,7 +70,6 @@ images:
           policy: skip
           comment: >
             pause-container is not accessible from outside k8s clusters and not interacted with from other containers or other systems
-
   - name: etcd-druid
     sourceRepository: github.com/gardener/etcd-druid
     repository: europe-docker.pkg.dev/gardener-project/releases/gardener/etcd-druid
@@ -88,34 +87,7 @@ images:
   - name: dependency-watchdog
     sourceRepository: github.com/gardener/dependency-watchdog
     repository: europe-docker.pkg.dev/gardener-project/releases/gardener/dependency-watchdog
-    tag: "v1.8.1"
-  - name: nginx-ingress-controller
-    sourceRepository: github.com/kubernetes/ingress-nginx
-    repository: registry.k8s.io/ingress-nginx/controller-chroot
-    tag: "v1.15.1"
-    labels:
-      - name: 'gardener.cloud/cve-categorisation'
-        value:
-          network_exposure: 'public'
-          authentication_enforced: true
-          user_interaction: 'end-user'
-          confidentiality_requirement: 'high'
-          integrity_requirement: 'high'
-          availability_requirement: 'low'
-  - name: ingress-default-backend
-    sourceRepository: github.com/gardener/ingress-default-backend
-    repository: europe-docker.pkg.dev/gardener-project/releases/gardener/ingress-default-backend
-    tag: "0.28.0"
-    labels:
-      - name: 'gardener.cloud/cve-categorisation'
-        value:
-          network_exposure: 'private'
-          authentication_enforced: false
-          user_interaction: 'end-user'
-          confidentiality_requirement: 'none'
-          integrity_requirement: 'none'
-          availability_requirement: 'none'
-          comment: Show static page when no path is found
+    tag: "v1.9.0"
   # Seed controlplane
   #   hyperkube is used for kubectl + kubelet binaries on the worker nodes
   - name: hyperkube
@@ -168,7 +140,7 @@ images:
   - name: cluster-autoscaler
     sourceRepository: github.com/gardener/autoscaler
     repository: europe-docker.pkg.dev/gardener-project/releases/gardener/autoscaler/cluster-autoscaler
-    tag: "v1.33.1"
+    tag: "v1.33.2"
     targetVersion: "1.33.x"
   - name: vpn-server
     sourceRepository: github.com/gardener/vpn2
@@ -199,7 +171,7 @@ images:
   - name: victoria-logs
     sourceRepository: github.com/VictoriaMetrics/VictoriaLogs
     repository: europe-docker.pkg.dev/gardener-project/releases/3rd/victoriametrics/victoria-logs
-    tag: "v1.53.0"
+    tag: "v1.54.0"
     labels:
       - name: 'gardener.cloud/cve-categorisation'
         value:
@@ -234,7 +206,7 @@ images:
   - name: alertmanager
     sourceRepository: github.com/prometheus/alertmanager
     repository: quay.io/prometheus/alertmanager
-    tag: v0.34.2
+    tag: v0.35.1
     labels:
       - name: gardener.cloud/cve-categorisation
         value:
@@ -251,7 +223,7 @@ images:
   - name: prometheus
     sourceRepository: github.com/prometheus/prometheus
     repository: quay.io/prometheus/prometheus
-    tag: v3.15.1
+    tag: v3.16.0
     labels:
       - name: gardener.cloud/cve-categorisation
         value:
@@ -324,7 +296,7 @@ images:
   - name: node-exporter
     sourceRepository: github.com/prometheus/node_exporter
     repository: quay.io/prometheus/node-exporter
-    tag: v1.12.1
+    tag: v1.13.1
     labels:
       - name: gardener.cloud/cve-categorisation
         value:
@@ -342,7 +314,7 @@ images:
   - name: plutono
     sourceRepository: github.com/credativ/plutono
     repository: europe-docker.pkg.dev/gardener-project/releases/3rd/credativ/plutono
-    tag: "v7.5.52"
+    tag: "v7.5.53"
     labels:
       - name: gardener.cloud/cve-categorisation
         value:
@@ -376,7 +348,7 @@ images:
   - name: blackbox-exporter
     sourceRepository: github.com/prometheus/blackbox_exporter
     repository: quay.io/prometheus/blackbox-exporter
-    tag: v0.29.1
+    tag: v0.30.0
     labels:
       - name: gardener.cloud/cve-categorisation
         value:
@@ -430,7 +402,7 @@ images:
   - name: perses
     sourceRepository: github.com/perses/perses
     repository: europe-docker.pkg.dev/gardener-project/releases/3rd/persesdev/perses
-    tag: "v0.54.0"
+    tag: "v0.55.1"
     labels:
       - name: gardener.cloud/cve-categorisation
         value:
@@ -447,7 +419,7 @@ images:
   - name: perses-operator
     sourceRepository: github.com/perses/perses-operator
     repository: europe-docker.pkg.dev/gardener-project/releases/3rd/persesdev/perses-operator
-    tag: v0.5.0
+    tag: v0.6.1
     labels:
       - name: 'gardener.cloud/cve-categorisation'
         value:
@@ -520,7 +492,7 @@ images:
   - name: coredns-config-adapter
     sourceRepository: github.com/gardener/coredns-config-adapter
     repository: europe-docker.pkg.dev/gardener-project/releases/gardener/coredns-config-adapter
-    tag: "v0.7.0"
+    tag: "v0.8.0"
     labels:
       - name: 'gardener.cloud/cve-categorisation'
         value:
@@ -617,7 +589,6 @@ images:
           policy: skip
           comment: >
             not deployed as part of gardener infrastructure. Offered to users for development purposes only, accompanied w/ warning that no support be provided.
-
   - name: kubernetes-dashboard-metrics-scraper
     sourceRepository: github.com/kubernetes/dashboard
     repository: europe-docker.pkg.dev/gardener-project/releases/3rd/kubernetesui/metrics-scraper
@@ -627,11 +598,11 @@ images:
   - name: alpine-conntrack
     sourceRepository: github.com/gardener/alpine-conntrack
     repository: europe-docker.pkg.dev/gardener-project/releases/gardener/alpine-conntrack
-    tag: "3.24.2"
+    tag: "3.24.4"
   - name: alpine-iptables
     sourceRepository: github.com/gardener/alpine-iptables
     repository: europe-docker.pkg.dev/gardener-project/releases/gardener/alpine-iptables
-    tag: "3.24.2"
+    tag: "3.24.4"
   # Logging
   - name: fluent-operator
     sourceRepository: github.com/fluent/fluent-operator
@@ -710,7 +681,7 @@ images:
   - name: vali
     sourceRepository: github.com/credativ/vali
     repository: europe-docker.pkg.dev/gardener-project/releases/3rd/credativ/vali
-    tag: "v2.2.38"
+    tag: "v2.2.39"
     labels:
       - name: 'gardener.cloud/cve-categorisation'
         value:
@@ -763,7 +734,7 @@ images:
     sourceRepository: github.com/credativ/vali
     repository: europe-docker.pkg.dev/gardener-project/releases/3rd/credativ/valitail
     # Do not update valitail version due to hard dependency on glibc version of the target nodes.
-    tag: "v2.2.15"
+    tag: "v2.2.39"
     labels:
       - name: 'gardener.cloud/cve-categorisation'
         value:
@@ -795,7 +766,6 @@ images:
           availability_requirement: 'none'
           comment: >
             telegraf is not accessible from outside the seed cluster and does not interact with confidential data
-
       - name: 'cloud.gardener.cnudie/responsibles'
         value:
           - type: 'githubTeam'
@@ -838,7 +808,7 @@ images:
   - name: vpa-admission-controller
     sourceRepository: github.com/kubernetes/autoscaler
     repository: registry.k8s.io/autoscaling/vpa-admission-controller
-    tag: "1.7.3"
+    tag: "1.8.1"
     labels:
       - name: 'gardener.cloud/cve-categorisation'
         value:
@@ -855,7 +825,7 @@ images:
   - name: vpa-recommender
     sourceRepository: github.com/kubernetes/autoscaler
     repository: registry.k8s.io/autoscaling/vpa-recommender
-    tag: "1.7.3"
+    tag: "1.8.1"
     labels:
       - name: 'gardener.cloud/cve-categorisation'
         value:
@@ -872,7 +842,7 @@ images:
   - name: vpa-updater
     sourceRepository: github.com/kubernetes/autoscaler
     repository: registry.k8s.io/autoscaling/vpa-updater
-    tag: "1.7.3"
+    tag: "1.8.1"
     labels:
       - name: 'gardener.cloud/cve-categorisation'
         value:
@@ -900,7 +870,7 @@ images:
   - name: pvc-autoscaler
     sourceRepository: github.com/gardener/pvc-autoscaler
     repository: europe-docker.pkg.dev/gardener-project/releases/gardener/pvc-autoscaler
-    tag: "v0.3.2"
+    tag: "v0.3.3"
     labels:
       - name: 'gardener.cloud/cve-categorisation'
         value:
@@ -917,8 +887,8 @@ images:
   # Istio
   - name: istio-proxy
     sourceRepository: github.com/istio/istio
-    repository: gcr.io/istio-release/proxyv2
-    tag: "1.29.10-distroless"
+    repository: europe-docker.pkg.dev/gardener-project/releases/3rd/istio/proxyv2
+    tag: "1.32.1-distroless"
     labels:
       - name: 'gardener.cloud/cve-categorisation'
         value:
@@ -934,8 +904,8 @@ images:
             teamname: 'gardener/gardener-core-networking-maintainers'
   - name: istio-istiod
     sourceRepository: github.com/istio/istio
-    repository: gcr.io/istio-release/pilot
-    tag: "1.29.10-distroless"
+    repository: europe-docker.pkg.dev/gardener-project/releases/3rd/istio/pilot
+    tag: "1.32.1-distroless"
     labels:
       - name: 'gardener.cloud/cve-categorisation'
         value:
@@ -952,7 +922,7 @@ images:
   - name: istio-basic-auth-server
     sourceRepository: github.com/gardener/ext-authz-server
     repository: europe-docker.pkg.dev/gardener-project/releases/gardener/ext-authz-server
-    tag: "v0.3.0"
+    tag: "v0.4.0"
     resourceId:
       name: ext-authz-server
   # API Server SNI, VPN-SeedServer and Kube-ApiServer Proxy
@@ -979,11 +949,11 @@ images:
             teamname: 'gardener/gardener-core-networking-maintainers'
       - name: 'cloud.gardener.cnudie/dso/scanning-hints/package-versions'
         value:
-          # https://www.envoyproxy.io/docs/envoy/v1.39.0/intro/arch_overview/security/external_deps
+          # https://www.envoyproxy.io/docs/envoy/v1.40.2/intro/arch_overview/security/external_deps
           - name: 'v8'
             version: '14.6.202.10'
           - name: 'grpc'
-            version: '1.81.1'
+            version: '1.83.0'
           - name: 'luajit'
             version: '871db2c'
           - name: 'nghttp2'
@@ -991,9 +961,9 @@ images:
           - name: 'protobuf'
             version: '35.1'
           - name: 'fmt'
-            version: '12.1.0'
+            version: '12.2.0'
           - name: 'boringssl'
-            version: '0.20260413.0'
+            version: '0.20260929.0'
           # lua version is unclear. lua runtime is luajit.
           # luajit is compatible with lua 5.1 but contains feature of lua 5.2 and 5.3
           # https://luajit.org/extensions.html

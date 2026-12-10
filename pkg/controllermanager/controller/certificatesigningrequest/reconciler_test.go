@@ -118,59 +118,265 @@ var _ = Describe("Reconciler", func() {
 	})
 
 	Context("seedclient csr", func() {
+		var (
+			seedName           = "my-seed"
+			seedUsername       = v1beta1constants.SeedUserNamePrefix + seedName
+			bootstrapTokenID   = "abcdef"
+			bootstrapTokenName = bootstraptokenutil.BootstrapTokenSecretName(bootstrapTokenID)
+			bootstrapUsername  = bootstraptokenapi.BootstrapUserPrefix + bootstrapTokenID
+		)
+
 		BeforeEach(func() {
 			certificateSubject = &pkix.Name{
 				Organization: []string{v1beta1constants.SeedsGroup},
-				CommonName:   v1beta1constants.SeedUserNamePrefix + "csr-test",
+				CommonName:   seedUsername,
 			}
 			csrData, err := certutil.MakeCSR(privateKey, certificateSubject, nil, nil)
 			Expect(err).NotTo(HaveOccurred())
 			csr.Spec.Request = csrData
+		})
 
-			// Build client with SAR interceptor that allows admin
-			c = fakeclient.NewClientBuilder().
+		buildClientWithSAR := func(allowedUser string) client.Client {
+			return fakeclient.NewClientBuilder().
 				WithScheme(kubernetes.GardenScheme).
 				WithInterceptorFuncs(interceptor.Funcs{
 					Create: func(ctx context.Context, cl client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
 						if sar, ok := obj.(*authorizationv1.SubjectAccessReview); ok {
-							if sar.Spec.User == "admin" {
-								sar.Status = authorizationv1.SubjectAccessReviewStatus{Allowed: true}
-							} else {
-								sar.Status = authorizationv1.SubjectAccessReviewStatus{Allowed: false}
-							}
+							sar.Status = authorizationv1.SubjectAccessReviewStatus{Allowed: sar.Spec.User == allowedUser}
 							return nil
 						}
 						return cl.Create(ctx, obj, opts...)
 					},
 				}).
 				Build()
+		}
 
-			reconciler = &Reconciler{Client: c, CertificatesClient: fakeCertificatesClient}
+		bootstrapTokenSecretWithDescription := func(description string) *corev1.Secret {
+			return &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      bootstrapTokenName,
+					Namespace: metav1.NamespaceSystem,
+				},
+				Data: map[string][]byte{
+					bootstraptokenapi.BootstrapTokenDescriptionKey: []byte(description),
+				},
+			}
+		}
+
+		When("CSR is requested by the seed itself (certificate renewal)", func() {
+			It("should approve the csr when the user has authorization for the seedclient subresource", func() {
+				_, err := fakeCertificatesClient.Create(ctx, csr, metav1.CreateOptions{})
+				Expect(err).NotTo(HaveOccurred())
+
+				csrObj := csr.DeepCopy()
+				csrObj.Spec.Username = seedUsername
+				csrObj.Spec.Groups = []string{v1beta1constants.SeedsGroup, "system:authenticated"}
+
+				c = buildClientWithSAR(seedUsername)
+				Expect(c.Create(ctx, csrObj)).To(Succeed())
+
+				reconciler = &Reconciler{Client: c, CertificatesClient: fakeCertificatesClient}
+
+				result, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: csr.Name}})
+				Expect(result).To(Equal(reconcile.Result{}))
+				Expect(err).NotTo(HaveOccurred())
+
+				updatedCSR, err := fakeCertificatesClient.Get(ctx, csr.Name, metav1.GetOptions{})
+				Expect(err).NotTo(HaveOccurred())
+				Expect(updatedCSR.Status.Conditions).To(HaveLen(1))
+				Expect(updatedCSR.Status.Conditions[0].Type).To(Equal(certificatesv1.CertificateApproved))
+			})
+
+			It("should result an error when the user does not have authorization for the seedclient subresource", func() {
+				_, err := fakeCertificatesClient.Create(ctx, csr, metav1.CreateOptions{})
+				Expect(err).NotTo(HaveOccurred())
+
+				csrObj := csr.DeepCopy()
+				csrObj.Spec.Username = seedUsername
+				csrObj.Spec.Groups = []string{v1beta1constants.SeedsGroup}
+
+				c = buildClientWithSAR("someone-else")
+				Expect(c.Create(ctx, csrObj)).To(Succeed())
+
+				reconciler = &Reconciler{Client: c, CertificatesClient: fakeCertificatesClient}
+
+				result, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: csr.Name}})
+				Expect(result).To(Equal(reconcile.Result{}))
+				Expect(err).To(MatchError(ContainSubstring("SubjectAccessReview was not allowed")))
+
+				updatedCSR, err := fakeCertificatesClient.Get(ctx, csr.Name, metav1.GetOptions{})
+				Expect(err).NotTo(HaveOccurred())
+				Expect(updatedCSR.Status.Conditions).To(BeEmpty())
+			})
+
+			It("should deny the csr when the requester is not in the seeds group", func() {
+				_, err := fakeCertificatesClient.Create(ctx, csr, metav1.CreateOptions{})
+				Expect(err).NotTo(HaveOccurred())
+
+				csrObj := csr.DeepCopy()
+				csrObj.Spec.Username = seedUsername
+				csrObj.Spec.Groups = []string{"system:authenticated"}
+
+				c = buildClientWithSAR(seedUsername)
+				Expect(c.Create(ctx, csrObj)).To(Succeed())
+
+				reconciler = &Reconciler{Client: c, CertificatesClient: fakeCertificatesClient}
+
+				result, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: csr.Name}})
+				Expect(result).To(Equal(reconcile.Result{}))
+				Expect(err).NotTo(HaveOccurred())
+
+				updatedCSR, err := fakeCertificatesClient.Get(ctx, csr.Name, metav1.GetOptions{})
+				Expect(err).NotTo(HaveOccurred())
+				Expect(updatedCSR.Status.Conditions).To(HaveLen(1))
+				Expect(updatedCSR.Status.Conditions[0].Type).To(Equal(certificatesv1.CertificateDenied))
+			})
 		})
 
-		It("should result an error when user does not have authorization for seedclient subresource (sar.Status.Allowed is false)", func() {
-			csrObj := csr.DeepCopy()
-			csrObj.Spec.Username = "foo"
+		When("CSR is requested via a bootstrap token", func() {
+			It("should approve the csr when the token description names the same seed (Gardenlet resource)", func() {
+				_, err := fakeCertificatesClient.Create(ctx, csr, metav1.CreateOptions{})
+				Expect(err).NotTo(HaveOccurred())
 
-			Expect(c.Create(ctx, csrObj)).To(Succeed())
+				csrObj := csr.DeepCopy()
+				csrObj.Spec.Username = bootstrapUsername
+				csrObj.Spec.Groups = []string{bootstraptokenapi.BootstrapDefaultGroup}
 
-			result, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: csr.Name}})
-			Expect(result).To(Equal(reconcile.Result{}))
-			Expect(err).To(MatchError(ContainSubstring("recognized CSR but SubjectAccessReview was not allowed")))
+				c = buildClientWithSAR(bootstrapUsername)
+				Expect(c.Create(ctx, csrObj)).To(Succeed())
+				Expect(c.Create(ctx, bootstrapTokenSecretWithDescription("A bootstrap token for the Gardenlet for seedmanagement.gardener.cloud/v1alpha1.Gardenlet resource garden/my-seed."))).To(Succeed())
+
+				reconciler = &Reconciler{Client: c, CertificatesClient: fakeCertificatesClient}
+
+				result, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: csr.Name}})
+				Expect(result).To(Equal(reconcile.Result{}))
+				Expect(err).NotTo(HaveOccurred())
+
+				updatedCSR, err := fakeCertificatesClient.Get(ctx, csr.Name, metav1.GetOptions{})
+				Expect(err).NotTo(HaveOccurred())
+				Expect(updatedCSR.Status.Conditions).To(HaveLen(1))
+				Expect(updatedCSR.Status.Conditions[0].Type).To(Equal(certificatesv1.CertificateApproved))
+			})
+
+			It("should approve the csr when the token description names the same seed (ManagedSeed resource)", func() {
+				_, err := fakeCertificatesClient.Create(ctx, csr, metav1.CreateOptions{})
+				Expect(err).NotTo(HaveOccurred())
+
+				csrObj := csr.DeepCopy()
+				csrObj.Spec.Username = bootstrapUsername
+				csrObj.Spec.Groups = []string{bootstraptokenapi.BootstrapDefaultGroup}
+
+				c = buildClientWithSAR(bootstrapUsername)
+				Expect(c.Create(ctx, csrObj)).To(Succeed())
+				Expect(c.Create(ctx, bootstrapTokenSecretWithDescription("A bootstrap token for the Gardenlet for seedmanagement.gardener.cloud/v1alpha1.ManagedSeed resource garden/my-seed."))).To(Succeed())
+
+				reconciler = &Reconciler{Client: c, CertificatesClient: fakeCertificatesClient}
+
+				result, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: csr.Name}})
+				Expect(result).To(Equal(reconcile.Result{}))
+				Expect(err).NotTo(HaveOccurred())
+
+				updatedCSR, err := fakeCertificatesClient.Get(ctx, csr.Name, metav1.GetOptions{})
+				Expect(err).NotTo(HaveOccurred())
+				Expect(updatedCSR.Status.Conditions).To(HaveLen(1))
+				Expect(updatedCSR.Status.Conditions[0].Type).To(Equal(certificatesv1.CertificateApproved))
+			})
+
+			It("should deny the csr when the token description names a different seed", func() {
+				_, err := fakeCertificatesClient.Create(ctx, csr, metav1.CreateOptions{})
+				Expect(err).NotTo(HaveOccurred())
+
+				csrObj := csr.DeepCopy()
+				csrObj.Spec.Username = bootstrapUsername
+				csrObj.Spec.Groups = []string{bootstraptokenapi.BootstrapDefaultGroup}
+
+				c = buildClientWithSAR(bootstrapUsername)
+				Expect(c.Create(ctx, csrObj)).To(Succeed())
+				Expect(c.Create(ctx, bootstrapTokenSecretWithDescription("A bootstrap token for the Gardenlet for seedmanagement.gardener.cloud/v1alpha1.Gardenlet resource garden/other-seed."))).To(Succeed())
+
+				reconciler = &Reconciler{Client: c, CertificatesClient: fakeCertificatesClient}
+
+				result, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: csr.Name}})
+				Expect(result).To(Equal(reconcile.Result{}))
+				Expect(err).NotTo(HaveOccurred())
+
+				updatedCSR, err := fakeCertificatesClient.Get(ctx, csr.Name, metav1.GetOptions{})
+				Expect(err).NotTo(HaveOccurred())
+				Expect(updatedCSR.Status.Conditions).To(HaveLen(1))
+				Expect(updatedCSR.Status.Conditions[0].Type).To(Equal(certificatesv1.CertificateDenied))
+			})
+
+			It("should deny the csr when the token description does not name a seed", func() {
+				_, err := fakeCertificatesClient.Create(ctx, csr, metav1.CreateOptions{})
+				Expect(err).NotTo(HaveOccurred())
+
+				csrObj := csr.DeepCopy()
+				csrObj.Spec.Username = bootstrapUsername
+				csrObj.Spec.Groups = []string{bootstraptokenapi.BootstrapDefaultGroup}
+
+				c = buildClientWithSAR(bootstrapUsername)
+				Expect(c.Create(ctx, csrObj)).To(Succeed())
+				Expect(c.Create(ctx, bootstrapTokenSecretWithDescription("Some freeform description."))).To(Succeed())
+
+				reconciler = &Reconciler{Client: c, CertificatesClient: fakeCertificatesClient}
+
+				result, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: csr.Name}})
+				Expect(result).To(Equal(reconcile.Result{}))
+				Expect(err).NotTo(HaveOccurred())
+
+				updatedCSR, err := fakeCertificatesClient.Get(ctx, csr.Name, metav1.GetOptions{})
+				Expect(err).NotTo(HaveOccurred())
+				Expect(updatedCSR.Status.Conditions).To(HaveLen(1))
+				Expect(updatedCSR.Status.Conditions[0].Type).To(Equal(certificatesv1.CertificateDenied))
+			})
+
+			It("should deny the csr when the bootstrap token secret does not exist", func() {
+				_, err := fakeCertificatesClient.Create(ctx, csr, metav1.CreateOptions{})
+				Expect(err).NotTo(HaveOccurred())
+
+				csrObj := csr.DeepCopy()
+				csrObj.Spec.Username = bootstrapUsername
+				csrObj.Spec.Groups = []string{bootstraptokenapi.BootstrapDefaultGroup}
+
+				c = buildClientWithSAR(bootstrapUsername)
+				Expect(c.Create(ctx, csrObj)).To(Succeed())
+
+				reconciler = &Reconciler{Client: c, CertificatesClient: fakeCertificatesClient}
+
+				result, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: csr.Name}})
+				Expect(result).To(Equal(reconcile.Result{}))
+				Expect(err).NotTo(HaveOccurred())
+
+				updatedCSR, err := fakeCertificatesClient.Get(ctx, csr.Name, metav1.GetOptions{})
+				Expect(err).NotTo(HaveOccurred())
+				Expect(updatedCSR.Status.Conditions).To(HaveLen(1))
+				Expect(updatedCSR.Status.Conditions[0].Type).To(Equal(certificatesv1.CertificateDenied))
+			})
 		})
 
-		It("should approve the csr when user has authorization for seedclient subresource (sar.Status.Allowed is true)", func() {
-			_, err := fakeCertificatesClient.Create(ctx, csr, metav1.CreateOptions{})
-			Expect(err).NotTo(HaveOccurred())
+		When("CSR is neither a renewal nor requested via a bootstrap token", func() {
+			It("should deny the csr", func() {
+				_, err := fakeCertificatesClient.Create(ctx, csr, metav1.CreateOptions{})
+				Expect(err).NotTo(HaveOccurred())
 
-			csrObj := csr.DeepCopy()
-			csrObj.Spec.Username = "admin"
+				csrObj := csr.DeepCopy()
+				csrObj.Spec.Username = "regular-user"
+				csrObj.Spec.Groups = []string{"system:authenticated"}
 
-			Expect(c.Create(ctx, csrObj)).To(Succeed())
+				c = buildClientWithSAR("regular-user")
+				Expect(c.Create(ctx, csrObj)).To(Succeed())
 
-			result, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: csr.Name}})
-			Expect(result).To(Equal(reconcile.Result{}))
-			Expect(err).NotTo(HaveOccurred())
+				reconciler = &Reconciler{Client: c, CertificatesClient: fakeCertificatesClient}
+
+				result, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: csr.Name}})
+				Expect(result).To(Equal(reconcile.Result{}))
+				Expect(err).NotTo(HaveOccurred())
+
+				updatedCSR, err := fakeCertificatesClient.Get(ctx, csr.Name, metav1.GetOptions{})
+				Expect(err).NotTo(HaveOccurred())
+				Expect(updatedCSR.Status.Conditions).To(HaveLen(1))
+				Expect(updatedCSR.Status.Conditions[0].Type).To(Equal(certificatesv1.CertificateDenied))
+			})
 		})
 	})
 

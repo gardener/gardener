@@ -280,8 +280,6 @@ func (r *Reconciler) reconcile(ctx context.Context, log logr.Logger, shoot *gard
 		operations = append(operations, fmt.Sprintf("Added %q operation annotation", operation))
 	}
 
-	operations = append(operations, maintainAddons(maintainedShoot)...)
-
 	requirePatch := len(operations) > 0 || kubernetesControlPlaneUpdate != nil || len(workerToKubernetesUpdate) > 0 || len(workerToMachineImageUpdate) > 0 || len(credentialsToRotationUpdate) > 0
 	if requirePatch {
 		patch := client.MergeFrom(shoot.DeepCopy())
@@ -527,22 +525,12 @@ func maintainOperation(shoot *gardencorev1beta1.Shoot, credentialsToRotationUpda
 	return operation
 }
 
-func maintainAddons(shoot *gardencorev1beta1.Shoot) []string {
-	if !v1beta1helper.NginxIngressEnabled(shoot.Spec.Addons) {
-		return nil
-	}
-
-	shoot.Spec.Addons.NginxIngress.Enabled = false
-	return []string{".spec.addons.nginxIngress was disabled. Reason: nginx ingress addon disallowed by landscape operator"}
-}
-
 func maintainTasks(shoot *gardencorev1beta1.Shoot, config controllermanagerconfigv1alpha1.ShootMaintenanceControllerConfiguration) {
 	if !v1beta1helper.IsShootSelfHosted(shoot.Spec.Provider.Workers) {
 		controllerutils.AddTasks(shoot.Annotations,
 			v1beta1constants.ShootTaskDeployInfrastructure,
 			v1beta1constants.ShootTaskDeployDNSRecordInternal,
 			v1beta1constants.ShootTaskDeployDNSRecordExternal,
-			v1beta1constants.ShootTaskDeployDNSRecordIngress,
 		)
 
 		if ptr.Deref(config.EnableShootControlPlaneRestarter, false) {
@@ -666,19 +654,31 @@ func maintainKubernetesVersion(log logr.Logger, kubernetesVersion string, autoUp
 // computeCredentialsToRotationResults starts the credentials rotation if necessary and returns the reason why an update was done
 func computeCredentialsToRotationResults(log logr.Logger, shoot *gardencorev1beta1.Shoot, now metav1.Time) map[string]updateResult {
 	var (
-		maintenanceResults                    = make(map[string]updateResult)
-		sshKeypairRotationEnabled             = v1beta1helper.IsSSHKeypairAutoRotationEnabled(shoot)
-		observabilityPasswordsRotationEnabled = v1beta1helper.IsObservabilityAutoRotationEnabled(shoot)
-		etcdEncryptionKeyRotationEnabled      = v1beta1helper.IsETCDEncryptionKeyAutoRotationEnabled(shoot)
-		etcdEncryptionKeyRotationPhase        = v1beta1helper.GetShootETCDEncryptionKeyRotationPhase(shoot.Status.Credentials)
+		maintenanceResults                                = make(map[string]updateResult)
+		sshKeypairRotationEnabled                         = v1beta1helper.IsSSHKeypairAutoRotationEnabled(shoot)
+		sshKeypairRotationPhase                           = v1beta1helper.GetShootSSHKeypairRotationPhase(shoot.Status.Credentials)
+		maintenanceCredentialsRotationCompletionRequested = slices.Contains(v1beta1helper.GetShootMaintenanceOperations(shoot.Annotations), v1beta1constants.OperationRotateCredentialsComplete)
+		observabilityPasswordsRotationEnabled             = v1beta1helper.IsObservabilityAutoRotationEnabled(shoot)
+		etcdEncryptionKeyRotationEnabled                  = v1beta1helper.IsETCDEncryptionKeyAutoRotationEnabled(shoot)
+		etcdEncryptionKeyRotationPhase                    = v1beta1helper.GetShootETCDEncryptionKeyRotationPhase(shoot.Status.Credentials)
 	)
 
+	// Credentials completion may accept an empty SSH phase, but must not start a new SSH rotation.
+	// TODO(david-hass): Remove the credentials-completion guard after Gardener v1.159 has been released.
 	if sshKeypairRotationEnabled && v1beta1helper.ShootEnablesSSHAccess(shoot) &&
+		(sshKeypairRotationPhase == "" || sshKeypairRotationPhase == gardencorev1beta1.RotationCompleted || sshKeypairRotationPhase == gardencorev1beta1.RotationPrepared) &&
+		(sshKeypairRotationPhase == gardencorev1beta1.RotationPrepared || !maintenanceCredentialsRotationCompletionRequested) &&
 		v1beta1helper.SSHKeypairRotationPassedRotationPeriod(shoot, now.Time, *shoot.Spec.Maintenance.AutoRotation.Credentials.SSHKeypair.RotationPeriod) {
 		reason := "Automatic rotation of SSH keypair configured"
+		description := "SSH keypair rotation started"
+		operation := v1beta1constants.OperationRotateSSHKeypairStart
+		if sshKeypairRotationPhase == gardencorev1beta1.RotationPrepared {
+			description = "SSH keypair rotation completion triggered"
+			operation = v1beta1constants.OperationRotateSSHKeypairComplete
+		}
 		log.Info("SSH keypair for workers will be rotated", "reason", reason)
-		maintenanceResults[v1beta1constants.ShootOperationRotateSSHKeypair] = updateResult{
-			description:  "SSH keypair rotation started",
+		maintenanceResults[operation] = updateResult{
+			description:  description,
 			reason:       reason,
 			isSuccessful: true,
 		}
@@ -696,7 +696,7 @@ func computeCredentialsToRotationResults(log logr.Logger, shoot *gardencorev1bet
 	}
 
 	if etcdEncryptionKeyRotationEnabled &&
-		!v1beta1helper.HibernationIsEnabled(shoot) && // etcd encryption key rotation is not possible for hibernated shoots
+		!v1beta1helper.IsShootInHibernation(shoot) && // etcd encryption key rotation is not possible for hibernated or waking up shoots
 		v1beta1helper.ETCDEncryptionKeyRotationPassedRotationPeriod(shoot, now.Time, *shoot.Spec.Maintenance.AutoRotation.Credentials.ETCDEncryptionKey.RotationPeriod) {
 		if len(etcdEncryptionKeyRotationPhase) == 0 || etcdEncryptionKeyRotationPhase == gardencorev1beta1.RotationCompleted {
 			reason := "Automatic rotation of etcd encryption key configured"
@@ -792,13 +792,23 @@ func getOperation(shoot *gardencorev1beta1.Shoot, credentialsToRotationUpdate ma
 
 	// Add pending automatic credentials rotations in the current maintenance cycle.
 	for credentials, updateResult := range credentialsToRotationUpdate {
-		switch {
-		case credentials == v1beta1constants.ShootOperationRotateSSHKeypair && updateResult.isSuccessful:
-			maintenanceOperations = append(maintenanceOperations, v1beta1constants.ShootOperationRotateSSHKeypair)
-		case credentials == v1beta1constants.OperationRotateObservabilityCredentials && updateResult.isSuccessful:
+		if !updateResult.isSuccessful {
+			continue
+		}
+
+		switch credentials {
+		case v1beta1constants.OperationRotateSSHKeypairStart, v1beta1constants.OperationRotateSSHKeypairComplete:
+			// A legacy maintenance operation already covers the automatic SSH operation.
+			if slices.Contains(maintenanceOperations, v1beta1constants.ShootOperationRotateSSHKeypair) {
+				continue
+			}
+			maintenanceOperations = append(maintenanceOperations, credentials)
+		case v1beta1constants.OperationRotateObservabilityCredentials:
 			maintenanceOperations = append(maintenanceOperations, v1beta1constants.OperationRotateObservabilityCredentials)
-		case credentials == v1beta1constants.OperationRotateETCDEncryptionKey && updateResult.isSuccessful &&
-			!slices.Contains(maintenanceOperations, v1beta1constants.OperationRotateETCDEncryptionKeyStart):
+		case v1beta1constants.OperationRotateETCDEncryptionKey:
+			if slices.Contains(maintenanceOperations, v1beta1constants.OperationRotateETCDEncryptionKeyStart) {
+				continue
+			}
 			maintenanceOperations = append(maintenanceOperations, v1beta1constants.OperationRotateETCDEncryptionKey)
 		}
 	}

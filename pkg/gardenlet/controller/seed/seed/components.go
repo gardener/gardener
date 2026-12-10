@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"slices"
 
 	fluentbitv1alpha2 "github.com/fluent/fluent-operator/v3/apis/fluentbit/v1alpha2"
 	proberapi "github.com/gardener/dependency-watchdog/api/prober"
@@ -104,10 +105,8 @@ type components struct {
 	istio                   component.DeployWaiter
 	istioDefaultLabels      map[string]string
 	istioDefaultNamespace   string
-	nginxIngressController  component.DeployWaiter
 	verticalPodAutoscaler   component.DeployWaiter
 	etcdDruid               component.DeployWaiter
-	clusterAutoscaler       component.DeployWaiter
 	dwdWeeder               component.DeployWaiter
 	dwdProber               component.DeployWaiter
 	istioBasicAuthServer    component.DeployWaiter
@@ -219,10 +218,6 @@ func (r *Reconciler) instantiateComponents(
 	if err != nil {
 		return
 	}
-	c.nginxIngressController, err = r.newNginxIngressController(seed, c.istioDefaultLabels, c.istioDefaultNamespace, seedIsGarden)
-	if err != nil {
-		return
-	}
 	c.verticalPodAutoscaler, err = r.newVerticalPodAutoscaler(seed.GetInfo().Spec.Settings, secretsManager, seedIsGarden)
 	if err != nil {
 		return
@@ -231,7 +226,6 @@ func (r *Reconciler) instantiateComponents(
 	if err != nil {
 		return
 	}
-	c.clusterAutoscaler = r.newClusterAutoscaler()
 	c.dwdWeeder, c.dwdProber, err = r.newDependencyWatchdogs(seed.GetInfo().Spec.Settings)
 	if err != nil {
 		return
@@ -628,8 +622,8 @@ func (r *Reconciler) newVali(seed *seedpkg.Seed, istioIngressGatewayLabels map[s
 		return nil, err
 	}
 
-	// Destroy Vali if logging is disabled in config
-	if !gardenlethelper.IsLoggingEnabled(&r.Config) {
+	// Destroy Vali if logging or Vali is disabled in config
+	if !gardenlethelper.IsLoggingEnabled(&r.Config) || !gardenlethelper.IsValiEnabled(&r.Config) {
 		return component.OpDestroy(deployer), err
 	}
 
@@ -694,7 +688,7 @@ func (r *Reconciler) newVictoriaLogs(
 		return nil, err
 	}
 
-	if !gardenlethelper.IsLoggingEnabled(&r.Config) || !features.DefaultFeatureGate.Enabled(features.VictoriaLogsBackend) {
+	if !gardenlethelper.IsLoggingEnabled(&r.Config) || !gardenlethelper.IsVictoriaLogsEnabled(&r.Config) {
 		return component.OpDestroyAndWait(deployer), err
 	}
 
@@ -907,16 +901,21 @@ func (r *Reconciler) newFluentCustomResources(seedIsGarden bool) (deployer compo
 		centralLoggingConfigurations = append(centralLoggingConfigurations, eventlogger.CentralLoggingConfiguration)
 	}
 
-	var outputs []*fluentbitv1alpha2.ClusterOutput
-	if gardenlethelper.IsValiEnabled(&r.Config) || features.DefaultFeatureGate.Enabled(features.OpenTelemetryCollector) {
-		outputs = append(outputs, fluentcustomresources.GetDynamicClusterOutput(map[string]string{v1beta1constants.LabelKeyCustomLoggingResource: v1beta1constants.LabelValueCustomLoggingResource}))
-		outputs = append(outputs, fluentcustomresources.GetDefaultClusterOutput(map[string]string{v1beta1constants.LabelKeyCustomLoggingResource: v1beta1constants.LabelValueCustomLoggingResource}))
+	customResourcesLabels := map[string]string{v1beta1constants.LabelKeyCustomLoggingResource: v1beta1constants.LabelValueCustomLoggingResource}
+
+	// Vali is removed if the RemoveVali feature gate is enabled (requires VictoriaLogsBackend as well).
+	valiIsRunning := gardenlethelper.IsValiEnabled(&r.Config) &&
+		!(features.DefaultFeatureGate.Enabled(features.RemoveVali) && features.DefaultFeatureGate.Enabled(features.VictoriaLogsBackend)) //nolint:staticcheck // this is easier to read
+
+	outputs := []*fluentbitv1alpha2.ClusterOutput{
+		fluentcustomresources.GetDynamicClusterOutput(customResourcesLabels, valiIsRunning),
+		fluentcustomresources.GetDefaultClusterOutput(customResourcesLabels, valiIsRunning),
 	}
+	outputs = slices.DeleteFunc(outputs, func(o *fluentbitv1alpha2.ClusterOutput) bool { return o == nil })
 
 	return sharedcomponent.NewFluentOperatorCustomResources(
 		r.SeedClientSet.Client(),
 		r.GardenNamespace,
-		gardenlethelper.IsLoggingEnabled(&r.Config),
 		"",
 		centralLoggingConfigurations,
 		outputs,
@@ -1051,7 +1050,6 @@ func (r *Reconciler) newFluentOperator() (component.DeployWaiter, error) {
 	return sharedcomponent.NewFluentOperator(
 		r.SeedClientSet.Client(),
 		r.GardenNamespace,
-		gardenlethelper.IsLoggingEnabled(&r.Config),
 		v1beta1constants.PriorityClassNameSeedSystem600,
 	)
 }
@@ -1060,7 +1058,6 @@ func (r *Reconciler) newFluentBit() (component.DeployWaiter, error) {
 	return sharedcomponent.NewFluentBit(
 		r.SeedClientSet.Client(),
 		r.GardenNamespace,
-		gardenlethelper.IsLoggingEnabled(&r.Config),
 		v1beta1constants.PriorityClassNameSeedSystem600,
 		false,
 	)
@@ -1098,20 +1095,21 @@ func (r *Reconciler) newOpenTelemetryCollector(secretsManager secretsmanager.Int
 	return deployer, err
 }
 
-func (r *Reconciler) newClusterAutoscaler() component.DeployWaiter {
-	return clusterautoscaler.NewBootstrapper(r.SeedClientSet.Client(), r.GardenNamespace)
-}
-
 func (r *Reconciler) newClusterIdentity(seed *gardencorev1beta1.Seed) component.DeployWaiter {
 	return clusteridentity.NewForSeed(r.SeedClientSet.Client(), r.GardenNamespace, *seed.Status.ClusterIdentity)
 }
 
 func (r *Reconciler) newBackupBucket(log logr.Logger, seed *gardencorev1beta1.Seed) component.DeployWaiter {
+	bucketName := string(seed.UID)
+	if seed.Spec.Backup != nil && seed.Spec.Backup.BucketName != nil {
+		bucketName = *seed.Spec.Backup.BucketName
+	}
+
 	return corebackupbucket.New(
 		log,
 		r.GardenClient,
 		&corebackupbucket.Values{
-			Name:          string(seed.UID),
+			Name:          bucketName,
 			Config:        seed.Spec.Backup,
 			DefaultRegion: seed.Spec.Provider.Region,
 			Seed:          seed,
@@ -1119,33 +1117,6 @@ func (r *Reconciler) newBackupBucket(log logr.Logger, seed *gardencorev1beta1.Se
 		},
 		corebackupbucket.DefaultInterval,
 		corebackupbucket.DefaultTimeout,
-	)
-}
-
-func (r *Reconciler) newNginxIngressController(seed *seedpkg.Seed, istioDefaultLabels map[string]string, istioDefaultNamespace string, seedIsGarden bool) (component.DeployWaiter, error) {
-	providerConfig, err := getConfig(seed.GetInfo())
-	if err != nil {
-		return nil, err
-	}
-
-	return sharedcomponent.NewNginxIngress(
-		r.SeedClientSet.Client(),
-		r.GardenNamespace,
-		r.GardenNamespace,
-		r.SeedVersion,
-		providerConfig,
-		seed.GetLoadBalancerServiceAnnotations(),
-		nil,
-		v1beta1constants.PriorityClassNameSeedSystem600,
-		true,
-		component.ClusterTypeSeed,
-		"",
-		v1beta1constants.SeedNginxIngressClass,
-		[]string{seed.GetIngressFQDN("*")},
-		istioDefaultLabels,
-		istioDefaultNamespace,
-		seedIsGarden,
-		true,
 	)
 }
 
