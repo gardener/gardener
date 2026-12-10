@@ -998,6 +998,20 @@ The `exportTo` field of each `DestinationRule` is respected to determine which i
 The `EnvoyFilter` is owned by the source namespace and labeled with `resources.gardener.cloud/managed-by: istio-cluster-configuration` for lifecycle management.
 When all `DestinationRule`s in a namespace are deleted, the corresponding `EnvoyFilter`s are cleaned up.
 
+### [`KubeAPIServerEndpoints` Controller](../../pkg/resourcemanager/controller/kubeapiserverendpoints)
+
+For hosted shoot clusters with DNS enabled, all `kube-apiserver` replicas in the seed `Deployment` share the same `--advertise-address`.
+If `kube-apiserver`'s built-in `lease` endpoint reconciler were used, any terminating `kube-apiserver` pod (for example, during a rollout restart, scale-down, or VPA eviction) would remove its shared IP from the shoot's `default/kubernetes` `Endpoints` and `EndpointSlice`, leaving them temporarily empty even when other replicas are ready.
+
+To prevent this, `gardenlet` disables `kube-apiserver`'s built-in endpoint reconciler (`--endpoint-reconciler-type=none`) and enables this external controller in the shoot's `gardener-resource-manager` (via `controllers.kubeAPIServerEndpoints.{enabled,namespace}`).
+
+The controller watches `kube-apiserver` `Pod`s (`app=kubernetes, role=apiserver`) in the configured source namespace as well as the `default/kubernetes` `Endpoints` and `EndpointSlice` in the target cluster:
+
+- Ready, non-terminating `kube-apiserver` pods with `--endpoint-reconciler-type=none` serve as the source of truth; their `--advertise-address` and `--secure-port` (defaulting to `443`) flags determine the desired endpoints.
+- Both `core/v1` `Endpoints` (labeled with `endpointslice.kubernetes.io/skip-mirror: "true"`) and `discovery.k8s.io/v1` `EndpointSlice` (labeled with `kubernetes.io/service-name: kubernetes` and `endpointslice.kubernetes.io/managed-by: gardener-resource-manager.gardener.cloud`) are reconciled directly, because `kube-controller-manager`'s `endpointslicemirroring-controller` skips `default/kubernetes` while legacy consumers (such as Gardener's `networkpolicy` controller on `ManagedSeed`s) still read `Endpoints`.
+- When zero `kube-apiserver` pods are ready, the endpoints are cleared while preserving the existing `EndpointSlice`'s immutable `addressType`. If the address family changes between IPv4 and IPv6, the `EndpointSlice` is recreated.
+- If ready `kube-apiserver` pods exist but none have `--endpoint-reconciler-type=none` configured, the controller skips reconciliation to avoid conflicting with `kube-apiserver`'s built-in endpoint reconciler.
+
 ### [`Node` Controller](../../pkg/resourcemanager/controller/node)
 
 #### [Critical Components Controller](../../pkg/resourcemanager/controller/node/criticalcomponents)
