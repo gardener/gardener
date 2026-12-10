@@ -106,3 +106,15 @@ spec:
 | `major` | Always track the newest supported version, crossing major boundaries (`3.2.0 → 4.0.1`). |
 
 Setting `autoUpdate.enabled: false` freezes the component on its pinned version until that version expires, at which point a force-upgrade fires regardless (see the [versioning policy, GEP-5](https://github.com/gardener/enhancements/tree/main/geps/0005-versioning-policy)). The effective policy for a component is resolved in order: its own `autoUpdate`, then the extension-level `autoUpdate`, then the component's `updateStrategy.default`, then the profile's `updateStrategy.default`, falling back to `patch`.
+
+## Classification and maintenance
+
+`gardener-controller-manager` computes the current classification of every offered version from its `lifecycle` and writes it to the profile's `.status.components[].versions[]`. It is the only writer of the status.
+
+Pinned component versions are maintained in the shoot's [maintenance time window](../shoot/shoot_maintenance.md), after the machine image and Kubernetes versions. All updates of one maintenance run are applied with a single update of the `Shoot`, and the results are recorded in `.status.lastMaintenance`.
+
+- **Effective policy.** `autoUpdate.enabled` is taken from the component, then the extension, and defaults to `true`. The strategy is taken from the component's `updateStrategy`, then its `autoUpdate.updateStrategy`, then the extension's `autoUpdate.updateStrategy`, then the profile's component and profile-level `updateStrategy.default`, falling back to `patch`. A strategy not listed in the applicable `updateStrategy.supported` is not applied and the maintenance is marked as failed.
+- **Candidates.** Only `supported` and `deprecated` versions are update targets, `supported` ones are preferred. A candidate is only considered if its `compatibility.validations[]` hold for the shoot as already maintained in the same run (e.g. after a Kubernetes update).
+- **Auto-update.** While enabled, a component is updated to the latest candidate within its strategy boundary. Like for machine images, a higher patch version of the current minor is preferred, so `minor` and `major` may cross the boundary only in a subsequent maintenance run.
+- **Force-update.** If the pinned version is `expired` (or no longer offered), it is updated even if auto-update is disabled: to the highest candidate of the current minor, otherwise to the highest candidate of the next higher minor ([GEP-5](https://github.com/gardener/enhancements/tree/main/geps/0005-versioning-policy)). If no compatible candidate exists, the version is kept and the maintenance is marked as failed.
+- **Events.** Every update or failure is reported as `ExtensionComponentVersionMaintenance` event on the `Shoot`, including the source and target version.

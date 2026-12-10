@@ -455,7 +455,7 @@ It ignores [failed `Shoot`s](../usage/shoot/shoot_status.md#last-operation) and 
 #### ["Maintenance" Reconciler](../../pkg/controllermanager/controller/shoot/maintenance)
 
 This reconciler is responsible for maintaining shoot clusters based on the time window defined in their `.spec.maintenance.timeWindow`.
-It might auto-update the Kubernetes version or the operating system versions specified in the worker pools (`.spec.provider.workers`).
+It might auto-update the Kubernetes version, the operating system versions specified in the worker pools (`.spec.provider.workers`), or the pinned extension component versions (`.spec.extensions[].components[].version`).
 It could also add some operation or task annotations. For more information, see [Shoot Maintenance](../usage/shoot/shoot_maintenance.md).
 
 #### ["Quota" Reconciler](../../pkg/controllermanager/controller/shoot/quota)
