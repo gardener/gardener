@@ -211,6 +211,12 @@ In order to activate it, provide the following configuration:
 
 Consequently, to ensure that `ExposureClass`es in-use are always present in the system until the last referring `Shoot` gets deleted, the controller adds a finalizer which is only released when there is no `Shoot` referencing the `ExposureClass` anymore.
 
+### [`ExtensionProfile` Controller](../../pkg/controllermanager/controller/extensionprofile)
+
+[`ExtensionProfile`s](../usage/shoot-operations/extension-profiles.md) offer versions of extension-managed components with a lifecycle (`preview`, `supported`, `deprecated`, `expired`).
+The controller computes the current classification of each version from its lifecycle and writes it to `.status.components[].versions[]`. It is the only writer of the status.
+It requeues the `ExtensionProfile` when the next lifecycle stage starts.
+
 ### [`Gardenlet` Controller](../../pkg/controllermanager/controller/gardenlet)
 
 The `Gardenlet` controller sets an owner reference on each `Gardenlet` resource (`seedmanagement.gardener.cloud`) pointing at the object it belongs to, so that the `Gardenlet` is garbage-collected together with its owner.
