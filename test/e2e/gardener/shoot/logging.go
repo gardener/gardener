@@ -40,8 +40,8 @@ var (
 func ShootLoggingVali(tc *ShootContext) {
 	itShouldSetUpShootAndSeedContext(tc)
 
-	gardenerLoggerName := "gardener-logger" + "-" + utilrand.String(randomLength)
-	nonGardenerLoggerName := "non-gardener-logger" + "-" + utilrand.String(randomLength)
+	gardenerLoggerName := "gardener-logger-" + utilrand.String(randomLength)
+	nonGardenerLoggerName := "non-gardener-logger-" + utilrand.String(randomLength)
 
 	ItShouldRenderAndDeployTemplateToShootDataPlane(tc, "kube-system", loggerAppName, gardenerLoggerParams(gardenerLoggerName))
 	ItShouldWaitForPodsInShootToBeReady(tc, "kube-system", labels.SelectorFromSet(map[string]string{"app": gardenerLoggerName}))
@@ -65,8 +65,8 @@ func ShootLoggingVl(tc *ShootContext) {
 
 	ItShouldHaveShootVictoriaLogsReady(tc)
 
-	gardenerLoggerName := "gardener-logger" + "-" + utilrand.String(randomLength)
-	nonGardenerLoggerName := "non-gardener-logger" + "-" + utilrand.String(randomLength)
+	gardenerLoggerName := "gardener-logger-" + utilrand.String(randomLength)
+	nonGardenerLoggerName := "non-gardener-logger-" + utilrand.String(randomLength)
 
 	ItShouldRenderAndDeployTemplateToShootDataPlane(tc, "kube-system", loggerAppName, gardenerLoggerParams(gardenerLoggerName))
 	ItShouldWaitForPodsInShootToBeReady(tc, "kube-system", labels.SelectorFromSet(map[string]string{"app": gardenerLoggerName}))
@@ -83,7 +83,7 @@ func ShootLoggingVl(tc *ShootContext) {
 
 	ItShouldWaitForLogsByKeyToBeInShootVictoriaLogs(tc, "unit", "containerd.service", time.Hour)
 	ItShouldWaitForLogsByKeyToBeInShootVictoriaLogs(tc, "unit", "kubelet.service", time.Hour)
-	ItShouldWaitForLogsByKeyToBeInShootVictoriaLogs(tc, "k8s.pod.name", "event-logger"+".*", time.Hour)
+	ItShouldWaitForLogsByKeyToBeInShootVictoriaLogs(tc, "k8s.pod.name", "event-logger.*", time.Hour)
 }
 
 // SeedLoggingVl checks the seed-side routing of the shoot logging stack of VictoriaLogs.
@@ -97,8 +97,8 @@ func SeedLoggingVl(tc *ShootContext) {
 	ItShouldHaveShootVictoriaLogsReady(tc)
 	ItShouldHaveGardenVictoriaLogsReady(tc.SeedContext)
 
-	controlPlaneLoggerName := "seed-cp-logger" + "-" + utilrand.String(randomLength)
-	gardenNamespaceLoggerName := "seed-garden-ns-logger" + "-" + utilrand.String(randomLength)
+	controlPlaneLoggerName := "seed-cp-logger-" + utilrand.String(randomLength)
+	gardenNamespaceLoggerName := "seed-garden-ns-logger-" + utilrand.String(randomLength)
 
 	AfterAll(func(ctx SpecContext) {
 		if tc.SeedClient == nil {
@@ -137,7 +137,7 @@ func ShootLogShipper(tc *ShootContext) {
 
 	ItShouldHaveShootVictoriaLogsReady(tc)
 
-	brokenLoggerName := "broken-logger" + "-" + utilrand.String(randomLength)
+	brokenLoggerName := "broken-logger-" + utilrand.String(randomLength)
 
 	// Corrupt the shoot-side target Secret to simulate invalid credentials.
 	// Restore it below by forcing renewal through the seed-side access Secret.
@@ -167,8 +167,8 @@ func PerShootLoggingIsolation(tc1 *ShootContext, tc2 *ShootContext) {
 	ItShouldHaveShootVictoriaLogsReady(tc1)
 	ItShouldHaveShootVictoriaLogsReady(tc2)
 
-	controlPlane1LoggerName := "seed-cp1-logger" + "-" + utilrand.String(randomLength)
-	controlPlane2LoggerName := "seed-cp2-logger" + "-" + utilrand.String(randomLength)
+	controlPlane1LoggerName := "seed-cp1-logger-" + utilrand.String(randomLength)
+	controlPlane2LoggerName := "seed-cp2-logger-" + utilrand.String(randomLength)
 
 	ItShouldRenderAndDeployTemplateToShootControlPlane(tc1, loggerAppName, nonGardenerLoggerParams(controlPlane1LoggerName))
 	ItShouldWaitForPodsInShootControlPlaneToBeReady(tc1, labels.SelectorFromSet(map[string]string{"app": controlPlane1LoggerName}))
