@@ -130,7 +130,7 @@ func ItShouldDeletePrometheusRuleForSeed(tc *SeedContext, rule *monitoringv1.Pro
 func ItShouldRenderAndDeployTemplateToSeed(tc *SeedContext, namespace, templateName string, values map[string]any) {
 	GinkgoHelper()
 
-	It("Render and deploy template to the seed", func(ctx SpecContext) {
+	It("should render and deploy template to the seed", func(ctx SpecContext) {
 		Eventually(ctx, func() error {
 			values["HelmDeployNamespace"] = namespace
 
@@ -143,7 +143,7 @@ func ItShouldRenderAndDeployTemplateToSeed(tc *SeedContext, namespace, templateN
 func ItShouldWaitForPodsInGardenNamespaceToBeReady(tc *SeedContext, podLabels labels.Selector) {
 	GinkgoHelper()
 
-	It("Wait for pods in the seed garden namespace to be ready", func(ctx SpecContext) {
+	It("should wait for pods in the seed garden namespace to be ready", func(ctx SpecContext) {
 		Eventually(ctx, func() error {
 			return verifyPodsAreReady(ctx, tc.SeedClientSet, podLabels, "garden")
 		}).Should(Succeed())

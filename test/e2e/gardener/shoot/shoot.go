@@ -339,7 +339,7 @@ func ItShouldDeletePrometheusRuleForShoot(tc *ShootContext, rule *monitoringv1.P
 func ItShouldWaitForPodsInShootControlPlaneToBeReady(tc *ShootContext, podLabels labels.Selector) {
 	GinkgoHelper()
 
-	It("Wait for pods in shoot control plane to be ready", func(ctx SpecContext) {
+	It("should wait for pods in shoot control plane to be ready", func(ctx SpecContext) {
 		Eventually(ctx, func() error {
 			return verifyPodsAreReady(ctx, tc.SeedClientSet, podLabels, tc.ControlPlaneNamespace)
 		}).Should(Succeed())
@@ -350,7 +350,7 @@ func ItShouldWaitForPodsInShootControlPlaneToBeReady(tc *ShootContext, podLabels
 func ItShouldWaitForPodsInShootToBeReady(tc *ShootContext, namespace string, podLabels labels.Selector) {
 	GinkgoHelper()
 
-	It("Wait for pods in Shoot to be ready", func(ctx SpecContext) {
+	It("should wait for pods in Shoot to be ready", func(ctx SpecContext) {
 		Eventually(ctx, func() error {
 			return verifyPodsAreReady(ctx, tc.ShootClientSet, podLabels, namespace)
 		}).Should(Succeed())
@@ -362,7 +362,7 @@ func ItShouldWaitForPodsInShootToBeReady(tc *ShootContext, namespace string, pod
 func ItShouldRenderAndDeployTemplateToShootDataPlane(tc *ShootContext, namespace, templateName string, values map[string]any) {
 	GinkgoHelper()
 
-	It("Render and deploy template to shoot", func(ctx SpecContext) {
+	It("should render and deploy template to shoot", func(ctx SpecContext) {
 		values["HelmDeployNamespace"] = namespace
 
 		Eventually(ctx, func() error {
@@ -376,7 +376,7 @@ func ItShouldRenderAndDeployTemplateToShootDataPlane(tc *ShootContext, namespace
 func ItShouldRenderAndDeployTemplateToShootControlPlane(tc *ShootContext, templateName string, values map[string]any) {
 	GinkgoHelper()
 
-	It("Render and deploy template to shoot control plane", func(ctx SpecContext) {
+	It("should render and deploy template to shoot control plane", func(ctx SpecContext) {
 		// Read the namespace during test execution, after the setup step has populated it.
 		values["HelmDeployNamespace"] = tc.ControlPlaneNamespace
 

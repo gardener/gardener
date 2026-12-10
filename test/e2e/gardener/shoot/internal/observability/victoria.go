@@ -34,7 +34,7 @@ import (
 func ItShouldHaveShootVictoriaLogsReady(tc *ShootContext) {
 	GinkgoHelper()
 
-	It("Wait for VictoriaLogs to be ready", func(ctx SpecContext) {
+	It("should wait for VictoriaLogs to be ready", func(ctx SpecContext) {
 		vl := &victoriametricsv1.VLSingle{}
 		Eventually(ctx, func(g Gomega) {
 			g.Expect(tc.SeedClient.Get(ctx, types.NamespacedName{Name: "victoria-logs", Namespace: tc.ControlPlaneNamespace}, vl)).To(Succeed())
@@ -47,7 +47,7 @@ func ItShouldHaveShootVictoriaLogsReady(tc *ShootContext) {
 func ItShouldHaveGardenVictoriaLogsReady(tc *SeedContext) {
 	GinkgoHelper()
 
-	It("Wait for garden VictoriaLogs to be ready", func(ctx SpecContext) {
+	It("should wait for garden VictoriaLogs to be ready", func(ctx SpecContext) {
 		vl := &victoriametricsv1.VLSingle{}
 		Eventually(ctx, func(g Gomega) {
 			g.Expect(tc.SeedClient.Get(ctx, types.NamespacedName{Name: "victoria-logs", Namespace: "garden"}, vl)).To(Succeed())
@@ -61,7 +61,7 @@ func ItShouldHaveGardenVictoriaLogsReady(tc *SeedContext) {
 func ItShouldWaitForLogsCountByKeyToBeInShootVictoriaLogs(tc *ShootContext, key, value string, lookback time.Duration, expectedLogCount int) {
 	GinkgoHelper()
 
-	It("Wait for exact number of logs by key to appear in shoot VictoriaLogs", func(ctx SpecContext) {
+	It("should wait for exact number of logs by key to appear in shoot VictoriaLogs", func(ctx SpecContext) {
 		since := time.Now().UTC().Add(-lookback)
 
 		Eventually(ctx, func() error {
@@ -75,7 +75,7 @@ func ItShouldWaitForLogsCountByKeyToBeInShootVictoriaLogs(tc *ShootContext, key,
 func ItShouldWaitForLogsCountByKeyToBeInGardenVictoriaLogs(tc *SeedContext, key, value string, lookback time.Duration, expectedLogCount int) {
 	GinkgoHelper()
 
-	It("Wait for exact number of logs by key to appear in garden VictoriaLogs", func(ctx SpecContext) {
+	It("should wait for exact number of logs by key to appear in garden VictoriaLogs", func(ctx SpecContext) {
 		since := time.Now().UTC().Add(-lookback)
 
 		Eventually(ctx, func() error {
@@ -89,7 +89,7 @@ func ItShouldWaitForLogsCountByKeyToBeInGardenVictoriaLogs(tc *SeedContext, key,
 func ItShouldWaitForLogsByKeyToBeInShootVictoriaLogs(tc *ShootContext, key, value string, lookback time.Duration) {
 	GinkgoHelper()
 
-	It("Wait for logs by key to appear in shoot VictoriaLogs", func(ctx SpecContext) {
+	It("should wait for logs by key to appear in shoot VictoriaLogs", func(ctx SpecContext) {
 		since := time.Now().UTC().Add(-lookback)
 
 		Eventually(ctx, func() error {
@@ -103,7 +103,7 @@ func ItShouldWaitForLogsByKeyToBeInShootVictoriaLogs(tc *ShootContext, key, valu
 func ItShouldWaitForLogsByKeyNotToBeInShootVictoriaLogs(tc *ShootContext, key, value string, lookback time.Duration) {
 	GinkgoHelper()
 
-	It("Ensure logs do not exist in shoot VictoriaLogs", func(ctx SpecContext) {
+	It("should ensure logs do not exist in shoot VictoriaLogs", func(ctx SpecContext) {
 		since := time.Now().UTC().Add(-lookback)
 
 		Consistently(ctx, func() error {
@@ -129,7 +129,7 @@ func ItShouldWaitForLogsByKeyNotToBeInShootVictoriaLogs(tc *ShootContext, key, v
 func ItShouldWaitForLogsByKeyNotToBeInGardenVictoriaLogs(tc *SeedContext, key, value string, lookback time.Duration) {
 	GinkgoHelper()
 
-	It("Ensure logs do not exist in garden VictoriaLogs", func(ctx SpecContext) {
+	It("should ensure logs do not exist in garden VictoriaLogs", func(ctx SpecContext) {
 		since := time.Now().UTC().Add(-lookback)
 
 		Consistently(ctx, func() error {
@@ -154,7 +154,7 @@ func ItShouldWaitForLogsByKeyNotToBeInGardenVictoriaLogs(tc *SeedContext, key, v
 func ItShouldRejectUnauthenticatedVictoriaLogsRequestInShoot(tc *ShootContext) {
 	GinkgoHelper()
 
-	It("shoot VictoriaLogs ingress should reject unauthenticated request with 401", func(ctx SpecContext) {
+	It("should reject unauthenticated request to shoot VictoriaLogs ingress with 401", func(ctx SpecContext) {
 		Eventually(ctx, func() error {
 			return checkVictoriaLogsRejectsRequest(ctx, tc.ControlPlaneNamespace, "", "", tc.SeedClientSet)
 		}).Should(Succeed())
@@ -165,7 +165,7 @@ func ItShouldRejectUnauthenticatedVictoriaLogsRequestInShoot(tc *ShootContext) {
 func ItShouldRejectUnauthenticatedVictoriaLogsRequestInGarden(tc *SeedContext) {
 	GinkgoHelper()
 
-	It("garden VictoriaLogs ingress should reject unauthenticated request with 401", func(ctx SpecContext) {
+	It("should reject unauthenticated request to garden VictoriaLogs ingress with 401", func(ctx SpecContext) {
 		Eventually(ctx, func() error {
 			return checkVictoriaLogsRejectsRequest(ctx, "garden", "", "", tc.SeedClientSet)
 		}).Should(Succeed())
@@ -176,7 +176,7 @@ func ItShouldRejectUnauthenticatedVictoriaLogsRequestInGarden(tc *SeedContext) {
 func ItShouldRejectWrongCredentialsVictoriaLogsRequestInShoot(tc *ShootContext) {
 	GinkgoHelper()
 
-	It("shoot VictoriaLogs ingress should reject wrong credentials with 401", func(ctx SpecContext) {
+	It("should reject wrong credentials to shoot VictoriaLogs ingress with 401", func(ctx SpecContext) {
 		Eventually(ctx, func() error {
 			return checkVictoriaLogsRejectsRequest(ctx, tc.ControlPlaneNamespace, "wrong-user", "wrong-password", tc.SeedClientSet)
 		}).Should(Succeed())
@@ -187,7 +187,7 @@ func ItShouldRejectWrongCredentialsVictoriaLogsRequestInShoot(tc *ShootContext) 
 func ItShouldRejectWrongCredentialsVictoriaLogsRequestInGarden(tc *SeedContext) {
 	GinkgoHelper()
 
-	It("garden VictoriaLogs ingress should reject wrong credentials with 401", func(ctx SpecContext) {
+	It("should reject wrong credentials to garden VictoriaLogs ingress with 401", func(ctx SpecContext) {
 		Eventually(ctx, func() error {
 			return checkVictoriaLogsRejectsRequest(ctx, "garden", "wrong-user", "wrong-password", tc.SeedClientSet)
 		}).Should(Succeed())
@@ -205,7 +205,7 @@ const (
 func ItShouldBreakOpenTelemetryCollectorToken(tc *ShootContext) {
 	GinkgoHelper()
 
-	It("Break the opentelemetry-collector auth token", func(ctx SpecContext) {
+	It("should break the opentelemetry-collector auth token", func(ctx SpecContext) {
 		// Postpone scheduled renewal until the restore step makes it due again.
 		accessSecret := &corev1.Secret{}
 		Eventually(ctx, func(g Gomega) {
@@ -247,7 +247,7 @@ func ItShouldBreakOpenTelemetryCollectorToken(tc *ShootContext) {
 func ItShouldWaitForInvalidTokenOnNodes(tc *ShootContext) {
 	GinkgoHelper()
 
-	It("Wait for invalid token to be written to nodes", func(ctx SpecContext) {
+	It("should wait for invalid token to be written to nodes", func(ctx SpecContext) {
 		Eventually(ctx, func() error {
 			return checkTokenOnNodes(ctx, tc, func(got string) error {
 				if got != invalidToken {
@@ -265,7 +265,7 @@ func ItShouldWaitForInvalidTokenOnNodes(tc *ShootContext) {
 func ItShouldWaitForValidTokenOnNodes(tc *ShootContext) {
 	GinkgoHelper()
 
-	It("Wait for valid token to be written to nodes", func(ctx SpecContext) {
+	It("should wait for valid token to be written to nodes", func(ctx SpecContext) {
 		Eventually(ctx, func() error {
 			return checkTokenOnNodes(ctx, tc, func(got string) error {
 				if got == "" || got == invalidToken {
@@ -282,7 +282,7 @@ func ItShouldWaitForValidTokenOnNodes(tc *ShootContext) {
 func ItShouldRestoreOpenTelemetryCollectorToken(tc *ShootContext) {
 	GinkgoHelper()
 
-	It("Restore the opentelemetry-collector auth token", func(ctx SpecContext) {
+	It("should restore the opentelemetry-collector auth token", func(ctx SpecContext) {
 		accessSecret := &corev1.Secret{}
 		Eventually(ctx, func(g Gomega) {
 			g.Expect(tc.SeedClient.Get(ctx, types.NamespacedName{
@@ -319,7 +319,7 @@ func ItShouldRestoreOpenTelemetryCollectorToken(tc *ShootContext) {
 func ItShouldRestartGNA(tc *ShootContext) {
 	GinkgoHelper()
 
-	It("Restart gardener-node-agent on shoot nodes", func(ctx SpecContext) {
+	It("should restart gardener-node-agent on shoot nodes", func(ctx SpecContext) {
 		restartServiceOnNodes(ctx, tc, "gardener-node-agent")
 	}, SpecTimeout(3*time.Minute))
 }
