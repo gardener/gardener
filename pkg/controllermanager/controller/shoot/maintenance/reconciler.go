@@ -31,6 +31,7 @@ import (
 	securityv1alpha1 "github.com/gardener/gardener/pkg/apis/security/v1alpha1"
 	"github.com/gardener/gardener/pkg/controllermanager/controller/shoot/maintenance/helper"
 	"github.com/gardener/gardener/pkg/controllerutils"
+	celutils "github.com/gardener/gardener/pkg/utils/cel"
 	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
 	admissionpluginsvalidation "github.com/gardener/gardener/pkg/utils/validation/admissionplugins"
 	featuresvalidation "github.com/gardener/gardener/pkg/utils/validation/features"
@@ -43,6 +44,8 @@ type Reconciler struct {
 	Config   controllermanagerconfigv1alpha1.ShootMaintenanceControllerConfiguration
 	Clock    clock.Clock
 	Recorder events.EventRecorder
+	// CELCompiler compiles the compatibility rules of ExtensionProfile versions.
+	CELCompiler *celutils.Compiler
 }
 
 // Reconcile reconciles Shoots and maintains them by updating versions or triggering operations.

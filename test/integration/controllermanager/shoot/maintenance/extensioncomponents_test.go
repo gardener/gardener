@@ -37,7 +37,7 @@ var _ = Describe("Shoot Maintenance controller extension component tests", func(
 			ObjectMeta: metav1.ObjectMeta{GenerateName: testID + "-"},
 			Spec: gardencorev1beta1.CloudProfileSpec{
 				Kubernetes: gardencorev1beta1.KubernetesSettings{
-					Versions: []gardencorev1beta1.ExpirableVersion{{Version: "1.34.0"}, {Version: "1.35.0"}},
+					Versions: []gardencorev1beta1.ExpirableVersion{{Version: "1.34.0"}, {Version: "1.34.1"}},
 				},
 				MachineImages: []gardencorev1beta1.MachineImage{{
 					Name: "foo-image",
@@ -79,13 +79,6 @@ var _ = Describe("Shoot Maintenance controller extension component tests", func(
 			},
 		}
 
-		By("Create ExtensionProfile")
-		Expect(testClient.Create(ctx, extensionProfile)).To(Succeed())
-		DeferCleanup(func() {
-			By("Delete ExtensionProfile")
-			Expect(client.IgnoreNotFound(testClient.Delete(ctx, extensionProfile))).To(Succeed())
-		})
-
 		shoot = &gardencorev1beta1.Shoot{
 			ObjectMeta: metav1.ObjectMeta{GenerateName: "test-", Namespace: testNamespace.Name},
 			Spec: gardencorev1beta1.ShootSpec{
@@ -122,6 +115,13 @@ var _ = Describe("Shoot Maintenance controller extension component tests", func(
 	})
 
 	JustBeforeEach(func() {
+		By("Create ExtensionProfile")
+		Expect(testClient.Create(ctx, extensionProfile)).To(Succeed())
+		DeferCleanup(func() {
+			By("Delete ExtensionProfile")
+			Expect(client.IgnoreNotFound(testClient.Delete(ctx, extensionProfile))).To(Succeed())
+		})
+
 		By("Create Shoot")
 		Expect(testClient.Create(ctx, shoot)).To(Succeed())
 		log.Info("Created shoot for test", "shoot", client.ObjectKeyFromObject(shoot))
@@ -155,6 +155,34 @@ var _ = Describe("Shoot Maintenance controller extension component tests", func(
 			triggerMaintenance()
 
 			Expect(componentVersion()).To(Equal("3.2.0"))
+		})
+	})
+
+	Context("compatibility", func() {
+		BeforeEach(func() {
+			extensionProfile.Spec.Components[0].Versions[1].Compatibility = &gardencorev1beta1.ExtensionCompatibility{
+				Validations: []gardencorev1beta1.ExtensionCompatibilityValidation{{Rule: "shoot.spec.kubernetes.version == '1.34.1'"}},
+			}
+		})
+
+		It("should not update to a version incompatible with the shoot", func() {
+			triggerMaintenance()
+
+			Expect(componentVersion()).To(Equal("3.1.0"))
+			expectLastMaintenance(shoot, gardencorev1beta1.LastOperationStateSucceeded, "")
+		})
+
+		Context("Kubernetes auto-update", func() {
+			BeforeEach(func() {
+				shoot.Spec.Maintenance.AutoUpdate.KubernetesVersion = true
+			})
+
+			It("should update to a version compatible with the maintained Kubernetes version", func() {
+				triggerMaintenance()
+
+				Expect(shoot.Spec.Kubernetes.Version).To(Equal("1.34.1"))
+				Expect(componentVersion()).To(Equal("3.1.1"))
+			})
 		})
 	})
 

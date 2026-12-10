@@ -56,7 +56,7 @@ func (r *Reconciler) maintainExtensionComponentVersions(ctx context.Context, log
 			}
 
 			componentLog := log.WithValues("extension", extension.Type, "component", component.Name, "version", *component.Version)
-			result, newVersion := r.maintainExtensionComponentVersion(extensionProfile, extension, component)
+			result, newVersion := r.maintainExtensionComponentVersion(ctx, componentLog, shoot, extensionProfile, extension, component)
 			if result == nil {
 				continue
 			}
@@ -78,7 +78,7 @@ func (r *Reconciler) maintainExtensionComponentVersions(ctx context.Context, log
 
 // maintainExtensionComponentVersion determines the maintenance result and target version of a single component. It
 // returns a nil result if no update is required.
-func (r *Reconciler) maintainExtensionComponentVersion(extensionProfile *gardencorev1beta1.ExtensionProfile, extension *gardencorev1beta1.Extension, component *gardencorev1beta1.ShootExtensionComponent) (*updateResult, string) {
+func (r *Reconciler) maintainExtensionComponentVersion(ctx context.Context, log logr.Logger, shoot *gardencorev1beta1.Shoot, extensionProfile *gardencorev1beta1.ExtensionProfile, extension *gardencorev1beta1.Extension, component *gardencorev1beta1.ShootExtensionComponent) (*updateResult, string) {
 	currentVersion := *component.Version
 
 	profileComponent := v1beta1helper.FindExtensionProfileComponent(&extensionProfile.Spec, component.Name)
@@ -102,7 +102,7 @@ func (r *Reconciler) maintainExtensionComponentVersion(extensionProfile *gardenc
 		}, ""
 	}
 
-	targetVersion, err := determineExtensionComponentVersion(currentVersion, extensionComponentCandidates(profileComponent), strategy)
+	targetVersion, err := determineExtensionComponentVersion(currentVersion, r.extensionComponentCandidates(ctx, log, shoot, profileComponent), strategy)
 	if err != nil {
 		return &updateResult{
 			description: fmt.Sprintf("failed to determine the target version: %v", err),
@@ -122,8 +122,8 @@ func (r *Reconciler) maintainExtensionComponentVersion(extensionProfile *gardenc
 }
 
 // extensionComponentCandidates returns the versions of the component which qualify as update target, i.e. which are
-// classified as supported or deprecated.
-func extensionComponentCandidates(profileComponent *gardencorev1beta1.ExtensionProfileComponent) []gardencorev1beta1.ExpirableVersion {
+// classified as supported or deprecated and whose compatibility rules hold for the given shoot.
+func (r *Reconciler) extensionComponentCandidates(ctx context.Context, log logr.Logger, shoot *gardencorev1beta1.Shoot, profileComponent *gardencorev1beta1.ExtensionProfileComponent) []gardencorev1beta1.ExpirableVersion {
 	var candidates []gardencorev1beta1.ExpirableVersion
 
 	for _, version := range profileComponent.Versions {
@@ -131,11 +131,44 @@ func extensionComponentCandidates(profileComponent *gardencorev1beta1.ExtensionP
 
 		switch v1beta1helper.CurrentLifecycleClassification(expirableVersion) {
 		case gardencorev1beta1.ClassificationSupported, gardencorev1beta1.ClassificationDeprecated:
-			candidates = append(candidates, expirableVersion)
+		default:
+			continue
 		}
+
+		if err := r.checkExtensionVersionCompatibility(ctx, shoot, version); err != nil {
+			log.V(1).Info("Skipping incompatible extension component version", "candidate", version.Version, "reason", err.Error())
+			continue
+		}
+
+		candidates = append(candidates, expirableVersion)
 	}
 
 	return candidates
+}
+
+// checkExtensionVersionCompatibility returns an error if any compatibility rule of the version does not hold for the
+// given shoot. A rule that cannot be compiled or evaluated is treated as not satisfied.
+func (r *Reconciler) checkExtensionVersionCompatibility(ctx context.Context, shoot *gardencorev1beta1.Shoot, version gardencorev1beta1.ExtensionVersion) error {
+	if version.Compatibility == nil {
+		return nil
+	}
+
+	for _, validation := range version.Compatibility.Validations {
+		compiled, err := r.CELCompiler.Compile(validation.Rule)
+		if err != nil {
+			return err
+		}
+
+		ok, err := compiled.EvalBool(ctx, shoot)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return fmt.Errorf("compatibility rule %q is not satisfied", validation.Rule)
+		}
+	}
+
+	return nil
 }
 
 // determineExtensionComponentVersion returns the highest candidate version within the boundary of the given update
