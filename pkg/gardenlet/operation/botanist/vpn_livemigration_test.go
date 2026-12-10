@@ -35,9 +35,9 @@ import (
 
 var _ = Describe("VPN LiveMigration", func() {
 	Describe("#LiveMigrationTemporaryVPNDNSName", func() {
-		It("should prepend vpn-temp. to the internal cluster domain", func() {
+		It("should prepend vpn-migration. to the internal cluster domain", func() {
 			Expect(LiveMigrationTemporaryVPNDNSName("foo.bar.internal.example.com")).
-				To(Equal("vpn-temp.foo.bar.internal.example.com"))
+				To(Equal("vpn-migration.foo.bar.internal.example.com"))
 		})
 	})
 
@@ -120,17 +120,17 @@ var _ = Describe("VPN LiveMigration", func() {
 				r := b.DefaultLiveMigrationVPNDNSRecord()
 
 				vals := r.GetValues()
-				Expect(vals.Name).To(Equal(shootNameS + "-live-migration-vpn"))
-				Expect(vals.SecretName).To(Equal(DNSRecordSecretPrefix + "-" + shootNameS + "-live-migration-vpn"))
+				Expect(vals.Name).To(Equal(shootNameS + "-vpn-shoot-temp"))
+				Expect(vals.SecretName).To(Equal(DNSRecordSecretPrefix + "-" + shootNameS + "-vpn-shoot-temp"))
 				Expect(vals.Namespace).To(Equal(controlPlaneNS))
 				Expect(vals.TTL).To(Equal(new(ttlS)))
 				Expect(vals.Type).To(Equal("internal-provider"))
 				Expect(vals.Zone).To(Equal(new("internal-zone")))
-				Expect(vals.DNSName).To(Equal("vpn-temp." + internalDomainS))
+				Expect(vals.DNSName).To(Equal("vpn-migration." + internalDomainS))
 				Expect(vals.AnnotateOperation).To(BeTrue())
 				Expect(vals.IPStack).To(Equal("ipv4"))
 				Expect(vals.Labels).To(Equal(map[string]string{
-					v1beta1constants.LabelRole:  "live-migration-vpn",
+					v1beta1constants.LabelRole:  "vpn-shoot-temp",
 					v1beta1constants.GardenRole: v1beta1constants.GardenRoleControlPlane,
 				}))
 			})
@@ -152,7 +152,7 @@ var _ = Describe("VPN LiveMigration", func() {
 				vals := b.DefaultLiveMigrationVPNDNSRecord().GetValues()
 				Expect(vals.Type).To(Equal("external-provider"))
 				Expect(vals.Zone).To(Equal(new("external-zone")))
-				Expect(vals.DNSName).To(Equal("vpn-temp." + externalDomainS))
+				Expect(vals.DNSName).To(Equal("vpn-migration." + externalDomainS))
 			})
 
 			It("should return nil when shoot is workerless", func() {
