@@ -49,8 +49,8 @@ var _ = Describe("Migration", func() {
 			}
 		}
 
-		staleSecret := func(serviceAccount string) *corev1.Secret {
-			return accessSecret(gardenerutils.SecretNamePrefixShootAccess+serviceAccount, serviceAccount, metav1.NamespaceSystem, resourcesv1alpha1.ResourceManagerClassShoot)
+		staleSecret := func() *corev1.Secret {
+			return accessSecret(gardenerutils.SecretNamePrefixShootAccess+"foo", "foo", metav1.NamespaceSystem, resourcesv1alpha1.ResourceManagerClassShoot)
 		}
 
 		replacementSecret := func(serviceAccount string) *corev1.Secret {
@@ -78,7 +78,7 @@ var _ = Describe("Migration", func() {
 		})
 
 		It("should delete the stale secret when a valid replacement exists", func() {
-			stale := staleSecret("foo")
+			stale := staleSecret()
 			replacement := replacementSecret("foo")
 			prepare(stale, replacement)
 
@@ -88,7 +88,7 @@ var _ = Describe("Migration", func() {
 		})
 
 		It("should not delete the stale secret when no replacement exists", func() {
-			stale := staleSecret("foo")
+			stale := staleSecret()
 			prepare(stale)
 
 			Expect(DeleteStaleShootAccessSecrets(ctx, fakeClient, log)).To(Succeed())
@@ -96,7 +96,7 @@ var _ = Describe("Migration", func() {
 		})
 
 		It("should not delete the stale secret when the replacement is not garden-class", func() {
-			stale := staleSecret("foo")
+			stale := staleSecret()
 			replacement := replacementSecret("foo")
 			replacement.Labels[resourcesv1alpha1.ResourceManagerClass] = resourcesv1alpha1.ResourceManagerClassShoot
 			prepare(stale, replacement)
@@ -106,7 +106,7 @@ var _ = Describe("Migration", func() {
 		})
 
 		It("should not delete the stale secret when the replacement is not a token-requestor secret", func() {
-			stale := staleSecret("foo")
+			stale := staleSecret()
 			replacement := replacementSecret("foo")
 			delete(replacement.Labels, resourcesv1alpha1.ResourceManagerPurpose)
 			prepare(stale, replacement)
@@ -116,7 +116,7 @@ var _ = Describe("Migration", func() {
 		})
 
 		It("should not delete the stale secret when the replacement targets a different service account name", func() {
-			stale := staleSecret("foo")
+			stale := staleSecret()
 			replacement := replacementSecret("foo")
 			replacement.Annotations[resourcesv1alpha1.ServiceAccountName] = "other"
 			prepare(stale, replacement)
@@ -126,7 +126,7 @@ var _ = Describe("Migration", func() {
 		})
 
 		It("should not delete the stale secret when the replacement targets a different service account namespace", func() {
-			stale := staleSecret("foo")
+			stale := staleSecret()
 			replacement := replacementSecret("foo")
 			replacement.Annotations[resourcesv1alpha1.ServiceAccountNamespace] = "other"
 			prepare(stale, replacement)
@@ -136,7 +136,7 @@ var _ = Describe("Migration", func() {
 		})
 
 		It("should not delete the stale secret when the replacement has not been reconciled yet (no renew timestamp)", func() {
-			stale := staleSecret("foo")
+			stale := staleSecret()
 			replacement := replacementSecret("foo")
 			delete(replacement.Annotations, resourcesv1alpha1.ServiceAccountTokenRenewTimestamp)
 			prepare(stale, replacement)
@@ -146,7 +146,7 @@ var _ = Describe("Migration", func() {
 		})
 
 		It("should leave genuine shoot-class secrets without a garden replacement untouched", func() {
-			stale := staleSecret("foo")
+			stale := staleSecret()
 			prepare(stale, replacementSecret("bar"))
 
 			Expect(DeleteStaleShootAccessSecrets(ctx, fakeClient, log)).To(Succeed())
@@ -154,7 +154,7 @@ var _ = Describe("Migration", func() {
 		})
 
 		It("should be idempotent", func() {
-			stale := staleSecret("foo")
+			stale := staleSecret()
 			replacement := replacementSecret("foo")
 			prepare(stale, replacement)
 

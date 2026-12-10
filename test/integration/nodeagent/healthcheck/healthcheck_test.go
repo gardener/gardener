@@ -224,9 +224,9 @@ var _ = Describe("Healthcheck controller tests", func() {
 			return nil
 		}
 
-		setPodReadiness := func(status corev1.ConditionStatus, phase corev1.PodPhase) {
+		setPodReadiness := func(status corev1.ConditionStatus) {
 			pod.Status = corev1.PodStatus{
-				Phase:      phase,
+				Phase:      corev1.PodRunning,
 				Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: status}},
 			}
 			Expect(testClient.Status().Update(ctx, pod)).To(Succeed())
@@ -267,7 +267,7 @@ var _ = Describe("Healthcheck controller tests", func() {
 			By("Create critical static pod")
 			Expect(testClient.Create(ctx, pod)).To(Succeed())
 			DeferCleanup(func() { Expect(testClient.Delete(ctx, pod)).To(Succeed()) })
-			setPodReadiness(corev1.ConditionTrue, corev1.PodRunning)
+			setPodReadiness(corev1.ConditionTrue)
 
 			Eventually(criticalStaticPodCondition).Should(PointTo(MatchFields(IgnoreExtras, Fields{
 				"Status": Equal(corev1.ConditionFalse),
@@ -279,7 +279,7 @@ var _ = Describe("Healthcheck controller tests", func() {
 			By("Create critical static pod")
 			Expect(testClient.Create(ctx, pod)).To(Succeed())
 			DeferCleanup(func() { Expect(testClient.Delete(ctx, pod)).To(Succeed()) })
-			setPodReadiness(corev1.ConditionFalse, corev1.PodRunning)
+			setPodReadiness(corev1.ConditionFalse)
 
 			Eventually(criticalStaticPodCondition).Should(PointTo(MatchFields(IgnoreExtras, Fields{
 				"Status": Equal(corev1.ConditionTrue),
@@ -291,7 +291,7 @@ var _ = Describe("Healthcheck controller tests", func() {
 			By("Create unhealthy critical static pod")
 			Expect(testClient.Create(ctx, pod)).To(Succeed())
 			DeferCleanup(func() { Expect(testClient.Delete(ctx, pod)).To(Succeed()) })
-			setPodReadiness(corev1.ConditionFalse, corev1.PodRunning)
+			setPodReadiness(corev1.ConditionFalse)
 
 			By("Wait for unhealthy condition")
 			Eventually(func(g Gomega) corev1.ConditionStatus {
@@ -302,7 +302,7 @@ var _ = Describe("Healthcheck controller tests", func() {
 			}).Should(Equal(corev1.ConditionTrue))
 
 			By("Make critical static pod ready")
-			setPodReadiness(corev1.ConditionTrue, corev1.PodRunning)
+			setPodReadiness(corev1.ConditionTrue)
 
 			By("Wait for healthy condition")
 			Eventually(func(g Gomega) corev1.ConditionStatus {
@@ -318,7 +318,7 @@ var _ = Describe("Healthcheck controller tests", func() {
 			pod.Spec.NodeName = "other-node"
 			Expect(testClient.Create(ctx, pod)).To(Succeed())
 			DeferCleanup(func() { Expect(testClient.Delete(ctx, pod)).To(Succeed()) })
-			setPodReadiness(corev1.ConditionFalse, corev1.PodRunning)
+			setPodReadiness(corev1.ConditionFalse)
 
 			Consistently(func(g Gomega) corev1.ConditionStatus {
 				if condition := criticalStaticPodCondition(g); condition != nil {
