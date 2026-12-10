@@ -550,7 +550,7 @@ func (b *Botanist) ReconcileExtensionsBeforeKubeAPIServerTaskGroup(skipReadiness
 const TaskGroupReconcileKubeAPIServer flow.TaskID = "TaskGroupReconcileKubeAPIServer"
 
 // ReconcileKubeAPIServerTaskGroup returns the flow.TaskGroup for deploying the kube-apiserver,
-// SNI resources, and cleaning up stale load-balancing services.
+// SNI resources, default/kubernetes endpoints, and cleaning up stale load-balancing services.
 func (b *Botanist) ReconcileKubeAPIServerTaskGroup(skipReadiness bool, deployTimeout time.Duration) flow.TaskGroup {
 	var (
 		g = flow.NewTaskGroup(TaskGroupReconcileKubeAPIServer)
@@ -568,6 +568,13 @@ func (b *Botanist) ReconcileKubeAPIServerTaskGroup(skipReadiness bool, deployTim
 		deployKubeAPIServerServiceSNISettings = g.Add(flow.Task{
 			Name:         "Deploying and waiting for Kubernetes API server service SNI settings in the Seed cluster",
 			Fn:           flow.TaskFn(b.DeployKubeAPIServerSNI).RetryUntilTimeout(defaultInterval, defaultTimeout),
+			Dependencies: flow.NewTaskIDs(waitUntilKubeAPIServerIsReady),
+		})
+		// Depend on waitUntilKubeAPIServerIsReady so all old kube-apiserver Pods (including ones using the built-in
+		// lease endpoint reconciler) are gone before gardener-resource-manager takes over default/kubernetes.
+		_ = g.Add(flow.Task{
+			Name:         "Deploying Kubernetes API server endpoints in the Shoot cluster",
+			Fn:           flow.TaskFn(b.DeployKubeAPIServerEndpoints).RetryUntilTimeout(defaultInterval, defaultTimeout),
 			Dependencies: flow.NewTaskIDs(waitUntilKubeAPIServerIsReady),
 		})
 		_ = g.Add(flow.Task{

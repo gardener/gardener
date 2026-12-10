@@ -9,9 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -23,12 +25,16 @@ import (
 	v1beta1helper "github.com/gardener/gardener/pkg/api/core/v1beta1/helper"
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
+	resourcesv1alpha1 "github.com/gardener/gardener/pkg/apis/resources/v1alpha1"
+	"github.com/gardener/gardener/pkg/client/kubernetes"
 	"github.com/gardener/gardener/pkg/client/kubernetes/clientmap/keys"
 	resourcemanagerconstants "github.com/gardener/gardener/pkg/component/gardener/resourcemanager/constants"
 	kubeapiserver "github.com/gardener/gardener/pkg/component/kubernetes/apiserver"
+	kubeapiserverconstants "github.com/gardener/gardener/pkg/component/kubernetes/apiserver/constants"
 	"github.com/gardener/gardener/pkg/component/shared"
 	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
 	kubernetesutils "github.com/gardener/gardener/pkg/utils/kubernetes"
+	"github.com/gardener/gardener/pkg/utils/managedresources"
 	secretsutils "github.com/gardener/gardener/pkg/utils/secrets"
 )
 
@@ -71,6 +77,7 @@ func (b *Botanist) DefaultKubeAPIServer(ctx context.Context) (kubeapiserver.Inte
 		nil,
 		nil,
 		nil,
+		b.ShootUsesDNS() && !b.Shoot.IsSelfHosted(),
 	)
 }
 
@@ -320,4 +327,94 @@ func (b *Botanist) WakeUpKubeAPIServer(ctx context.Context) error {
 func (b *Botanist) ScaleKubeAPIServerToOne(ctx context.Context) error {
 	b.Shoot.Components.ControlPlane.KubeAPIServer.SetAutoscalingReplicas(new(int32(1)))
 	return kubernetesutils.ScaleDeployment(ctx, b.SeedClientSet.Client(), client.ObjectKey{Namespace: b.Shoot.ControlPlaneNamespace, Name: v1beta1constants.DeploymentNameKubeAPIServer}, 1)
+}
+
+// KubeAPIServerEndpointsManagedResourceName is the name of the ManagedResource containing the default/kubernetes
+// Endpoints and EndpointSlice resources for the shoot cluster.
+const kubeAPIServerEndpointsManagedResourceName = "shoot-core-kube-apiserver-endpoints"
+
+// DeployKubeAPIServerEndpoints deploys the default/kubernetes Endpoints and EndpointSlice resources in the Shoot
+// cluster via a dedicated ManagedResource when the kube-apiserver's built-in endpoint reconciler is disabled.
+// If the shoot does not use DNS, the ManagedResource is deleted (with keepObjects=true, existing Endpoints and
+// EndpointSlice in the Shoot are preserved so kube-apiserver's endpoint reconciler can take over).
+func (b *Botanist) DeployKubeAPIServerEndpoints(ctx context.Context) error {
+	if !b.ShootUsesDNS() {
+		return managedresources.DeleteForShoot(ctx, b.SeedClientSet.Client(), b.Shoot.ControlPlaneNamespace, kubeAPIServerEndpointsManagedResourceName)
+	}
+
+	ip, err := netip.ParseAddr(b.APIServerClusterIP)
+	if err != nil {
+		return fmt.Errorf("failed parsing kube-apiserver cluster IP %q: %w", b.APIServerClusterIP, err)
+	}
+	ip = ip.Unmap()
+
+	addressType := discoveryv1.AddressTypeIPv6
+	if ip.Is4() {
+		addressType = discoveryv1.AddressTypeIPv4
+	}
+
+	const (
+		kubernetesServiceName = "kubernetes"
+		httpsPortName         = "https"
+	)
+
+	var (
+		ipStr    = ip.String()
+		registry = managedresources.NewRegistry(kubernetes.ShootScheme, kubernetes.ShootCodec, kubernetes.ShootSerializer)
+
+		endpoints = &corev1.Endpoints{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      kubernetesServiceName,
+				Namespace: metav1.NamespaceDefault,
+				Labels: map[string]string{
+					// Prevent kube-controller-manager's endpointslicemirroring-controller from mirroring this Endpoints
+					// object into a duplicate EndpointSlice.
+					discoveryv1.LabelSkipMirror: "true",
+				},
+			},
+			Subsets: []corev1.EndpointSubset{{
+				Addresses: []corev1.EndpointAddress{{
+					IP: ipStr,
+				}},
+				Ports: []corev1.EndpointPort{{
+					Name:     httpsPortName,
+					Port:     kubeapiserverconstants.Port,
+					Protocol: corev1.ProtocolTCP,
+				}},
+			}},
+		}
+
+		endpointSlice = &discoveryv1.EndpointSlice{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      kubernetesServiceName,
+				Namespace: metav1.NamespaceDefault,
+				Labels: map[string]string{
+					discoveryv1.LabelServiceName: kubernetesServiceName,
+				},
+				Annotations: map[string]string{
+					// EndpointSlice.AddressType is immutable; DeleteOnInvalidUpdate allows recreation on IP family changes or shoot control-plane migration.
+					resourcesv1alpha1.DeleteOnInvalidUpdate: "true",
+				},
+			},
+			AddressType: addressType,
+			Endpoints: []discoveryv1.Endpoint{{
+				Addresses: []string{ipStr},
+				Conditions: discoveryv1.EndpointConditions{
+					Ready: new(true),
+				},
+			}},
+			Ports: []discoveryv1.EndpointPort{{
+				Name:     new(httpsPortName),
+				Port:     new(int32(kubeapiserverconstants.Port)),
+				Protocol: new(corev1.ProtocolTCP),
+			}},
+		}
+	)
+
+	data, err := registry.AddAllAndSerialize(endpoints, endpointSlice)
+	if err != nil {
+		return err
+	}
+
+	return managedresources.CreateForShoot(ctx, b.SeedClientSet.Client(), b.Shoot.ControlPlaneNamespace, kubeAPIServerEndpointsManagedResourceName, managedresources.LabelValueGardener, true, data)
 }

@@ -87,10 +87,8 @@ func NewKubeAPIServer(
 	authenticationWebhookConfig *kubeapiserver.AuthenticationWebhook,
 	authorizationWebhookConfigs []kubeapiserver.AuthorizationWebhook,
 	resourcesToStoreInETCDEvents []schema.GroupResource,
-) (
-	kubeapiserver.Interface,
-	error,
-) {
+	endpointReconcilerDisabled bool,
+) (kubeapiserver.Interface, error) {
 	images, err := computeKubeAPIServerImages(runtimeVersion, targetVersion, vpnConfig)
 	if err != nil {
 		return nil, err
@@ -204,6 +202,7 @@ func NewKubeAPIServer(
 			DefaultNotReadyTolerationSeconds:    defaultNotReadyTolerationSeconds,
 			DefaultUnreachableTolerationSeconds: defaultUnreachableTolerationSeconds,
 			EventTTL:                            eventTTL,
+			EndpointReconcilerDisabled:          endpointReconcilerDisabled,
 			TLSMinVersion:                       tlsMinVersion,
 			Images:                              images,
 			IsWorkerless:                        isWorkerless,

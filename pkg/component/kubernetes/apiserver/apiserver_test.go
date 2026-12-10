@@ -3651,12 +3651,10 @@ anonymous:
 					})
 					deployAndRead()
 
-					Expect(deployment.Spec.Template.Spec.Containers[0].Args).To(ContainElement(
-						"--advertise-address=" + advertiseAddress,
-					))
+					Expect(deployment.Spec.Template.Spec.Containers[0].Args).To(ContainElement("--advertise-address=" + advertiseAddress))
 				})
 
-				It("should not configure the advertise address if SNI is enabled", func() {
+				It("should not configure the advertise address if SNI is disabled", func() {
 					kapi = New(kubernetesInterface, namespace, sm, Values{
 						Values: apiserver.Values{
 							RuntimeVersion: runtimeVersion,
@@ -3668,6 +3666,34 @@ anonymous:
 					deployAndRead()
 
 					Expect(deployment.Spec.Template.Spec.Containers[0].Args).NotTo(ContainElement(ContainSubstring("--advertise-address=")))
+				})
+
+				It("should disable the endpoint reconciler if EndpointReconcilerDisabled is true", func() {
+					kapi = New(kubernetesInterface, namespace, sm, Values{
+						Values: apiserver.Values{
+							RuntimeVersion: runtimeVersion,
+						},
+						EndpointReconcilerDisabled: true,
+						Images:                     images,
+						Version:                    version,
+					})
+					deployAndRead()
+
+					Expect(deployment.Spec.Template.Spec.Containers[0].Args).To(ContainElement("--endpoint-reconciler-type=none"))
+				})
+
+				It("should not disable the endpoint reconciler if EndpointReconcilerDisabled is false", func() {
+					kapi = New(kubernetesInterface, namespace, sm, Values{
+						Values: apiserver.Values{
+							RuntimeVersion: runtimeVersion,
+						},
+						EndpointReconcilerDisabled: false,
+						Images:                     images,
+						Version:                    version,
+					})
+					deployAndRead()
+
+					Expect(deployment.Spec.Template.Spec.Containers[0].Args).NotTo(ContainElement(ContainSubstring("--endpoint-reconciler-type=")))
 				})
 
 				It("should configure the correct etcd overrides for etcd-events", func() {

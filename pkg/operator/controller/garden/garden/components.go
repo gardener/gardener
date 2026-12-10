@@ -790,6 +790,7 @@ func (r *Reconciler) newKubeAPIServer(
 		authenticationWebhookConfig,
 		authorizationWebhookConfigs,
 		resourcesToStoreInETCDEvents,
+		false,
 	)
 }
 
