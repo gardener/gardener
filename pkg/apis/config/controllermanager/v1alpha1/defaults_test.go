@@ -344,6 +344,31 @@ var _ = Describe("Defaults", func() {
 		})
 	})
 
+	Describe("ExtensionProfileControllerConfiguration defaulting", func() {
+		It("should default ExtensionProfileControllerConfiguration correctly", func() {
+			expected := &ExtensionProfileControllerConfiguration{
+				ConcurrentSyncs: new(DefaultControllerConcurrentSyncs),
+			}
+			SetObjectDefaults_ControllerManagerConfiguration(obj)
+
+			Expect(obj.Controllers.ExtensionProfile).To(Equal(expected))
+		})
+
+		It("should not default fields that are set", func() {
+			obj = &ControllerManagerConfiguration{
+				Controllers: ControllerManagerControllerConfiguration{
+					ExtensionProfile: &ExtensionProfileControllerConfiguration{
+						ConcurrentSyncs: new(int32(10)),
+					},
+				},
+			}
+			expected := obj.Controllers.ExtensionProfile.DeepCopy()
+			SetObjectDefaults_ControllerManagerConfiguration(obj)
+
+			Expect(obj.Controllers.ExtensionProfile).To(Equal(expected))
+		})
+	})
+
 	Describe("ControllerDeploymentControllerConfiguration defaulting", func() {
 		It("should default ControllerDeploymentControllerConfiguration correctly", func() {
 			expected := &ControllerDeploymentControllerConfiguration{

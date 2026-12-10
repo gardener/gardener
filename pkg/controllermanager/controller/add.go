@@ -22,6 +22,7 @@ import (
 	"github.com/gardener/gardener/pkg/controllermanager/controller/credentialsbinding"
 	"github.com/gardener/gardener/pkg/controllermanager/controller/event"
 	"github.com/gardener/gardener/pkg/controllermanager/controller/exposureclass"
+	"github.com/gardener/gardener/pkg/controllermanager/controller/extensionprofile"
 	"github.com/gardener/gardener/pkg/controllermanager/controller/gardenletlifecycle"
 	"github.com/gardener/gardener/pkg/controllermanager/controller/managedseedset"
 	"github.com/gardener/gardener/pkg/controllermanager/controller/namespacedcloudprofile"
@@ -63,6 +64,12 @@ func AddToManager(ctx context.Context, mgr manager.Manager, cfg *controllermanag
 		Config: *cfg.Controllers.NamespacedCloudProfile,
 	}).AddToManager(mgr); err != nil {
 		return fmt.Errorf("failed adding NamespacedCloudProfile controller: %w", err)
+	}
+
+	if err := (&extensionprofile.Reconciler{
+		Config: *cfg.Controllers.ExtensionProfile,
+	}).AddToManager(mgr); err != nil {
+		return fmt.Errorf("failed adding ExtensionProfile controller: %w", err)
 	}
 
 	if err := (&controllerdeployment.Reconciler{
