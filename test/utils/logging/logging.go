@@ -340,11 +340,7 @@ func victoriaLogsIngressCAPool(ctx context.Context, namespace, caSecretName stri
 		return nil, fmt.Errorf("%s secret not found", caSecretName)
 	}
 
-	pool, err := x509.SystemCertPool()
-	if err != nil {
-		pool = x509.NewCertPool()
-	}
-
+	pool := x509.NewCertPool()
 	for _, secret := range secretList.Items {
 		if !pool.AppendCertsFromPEM(secret.Data["ca.crt"]) {
 			return nil, fmt.Errorf("failed to parse CA certificate in %s/%s", namespace, secret.Name)
