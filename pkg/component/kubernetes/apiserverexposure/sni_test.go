@@ -529,7 +529,7 @@ var _ = Describe("#SNI", func() {
 			})
 		})
 
-		Context("when IstioTLSTermination feature gate is true", func() {
+		Context("when IstioTLSTermination is true", func() {
 			BeforeEach(func() {
 				istioTLSTermination = true
 
@@ -594,7 +594,7 @@ var _ = Describe("#SNI", func() {
 			})
 		})
 
-		Context("when IstioTLSTermination feature gate is true and TLSMinVersion is VersionTLS12", func() {
+		Context("when IstioTLSTermination is true and TLSMinVersion is VersionTLS12", func() {
 			BeforeEach(func() {
 				istioTLSTermination = true
 				tlsMinVersion = new("VersionTLS12")
@@ -660,7 +660,7 @@ var _ = Describe("#SNI", func() {
 			})
 		})
 
-		Context("when IstioTLSTermination feature gate is true and TLSMinVersion is VersionTLS13", func() {
+		Context("when IstioTLSTermination is true and TLSMinVersion is VersionTLS13", func() {
 			BeforeEach(func() {
 				istioTLSTermination = true
 				tlsMinVersion = new("VersionTLS13")
@@ -726,7 +726,7 @@ var _ = Describe("#SNI", func() {
 			})
 		})
 
-		Context("when IstioTLSTermination feature gate is true and wildcard certificate is configured", func() {
+		Context("when IstioTLSTermination is true and wildcard certificate is configured", func() {
 			BeforeEach(func() {
 				istioTLSTermination = true
 				wildcardConfiguration = &WildcardConfiguration{
@@ -809,7 +809,7 @@ var _ = Describe("#SNI", func() {
 			})
 		})
 
-		Context("when IstioTLSTermination feature gate is true and wildcard certificate with a dedicated gateway is configured", func() {
+		Context("when IstioTLSTermination is true and wildcard certificate with a dedicated gateway is configured", func() {
 			BeforeEach(func() {
 				istioTLSTermination = true
 				wildcardConfiguration = &WildcardConfiguration{

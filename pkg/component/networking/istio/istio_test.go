@@ -30,8 +30,6 @@ import (
 	"github.com/gardener/gardener/pkg/client/kubernetes"
 	etcdconstants "github.com/gardener/gardener/pkg/component/etcd/etcd/constants"
 	. "github.com/gardener/gardener/pkg/component/networking/istio"
-	"github.com/gardener/gardener/pkg/features"
-	gardenletfeatures "github.com/gardener/gardener/pkg/gardenlet/features"
 	"github.com/gardener/gardener/pkg/resourcemanager/controller/garbagecollector/references"
 	"github.com/gardener/gardener/pkg/utils/retry"
 	retryfake "github.com/gardener/gardener/pkg/utils/retry/fake"
@@ -46,14 +44,13 @@ var _ = Describe("istiod", func() {
 	)
 
 	var (
-		ctx                           context.Context
-		c                             client.Client
-		istiod                        Interface
-		igw                           []IngressGatewayValues
-		igwAnnotations                map[string]string
-		labels                        map[string]string
-		networkLabels                 map[string]string
-		expectAPIServerTLSTermination bool
+		ctx            context.Context
+		c              client.Client
+		istiod         Interface
+		igw            []IngressGatewayValues
+		igwAnnotations map[string]string
+		labels         map[string]string
+		networkLabels  map[string]string
 		// TODO(oliver-goetz): Remove this when gardener v1.159 has been released.
 		expectAPIServerTLSTerminationLuaFilter bool
 
@@ -133,15 +130,8 @@ var _ = Describe("istiod", func() {
 			return string(data)
 		}
 
-		istioIngressAutoscaler = func(minCount *int, maxCount *int) string {
-			data, _ := os.ReadFile("./test_charts/ingress_autoscaler.yaml")
-			str := strings.ReplaceAll(string(data), "<MIN_REPLICAS>", strconv.Itoa(ptr.Deref(minCount, 2)))
-			str = strings.ReplaceAll(str, "<MAX_REPLICAS>", strconv.Itoa(ptr.Deref(maxCount, 9)))
-			return str
-		}
-
-		istioIngressAutoscalerTLSTerminationHPA = func(minCount *int, maxCount *int) string {
-			data, _ := os.ReadFile("./test_charts/ingress_autoscaler_tls_termination_hpa.yaml")
+		istioIngressAutoscalerHPA = func(minCount *int, maxCount *int) string {
+			data, _ := os.ReadFile("./test_charts/ingress_autoscaler_hpa.yaml")
 			str := strings.ReplaceAll(string(data), "<MIN_REPLICAS>", strconv.Itoa(ptr.Deref(minCount, 2)))
 			str = strings.ReplaceAll(str, "<MAX_REPLICAS>", strconv.Itoa(ptr.Deref(maxCount, 9)))
 			return str
@@ -304,7 +294,6 @@ var _ = Describe("istiod", func() {
 		igwAnnotations = map[string]string{"foo": "bar"}
 		labels = map[string]string{"foo": "bar"}
 		networkLabels = map[string]string{"to-target": "allowed"}
-		expectAPIServerTLSTermination = true
 		expectAPIServerTLSTerminationLuaFilter = false
 		expectedCPURequests = "1"
 		expectedMinReplicas = 2
@@ -312,8 +301,6 @@ var _ = Describe("istiod", func() {
 
 		c = fake.NewClientBuilder().WithScheme(kubernetes.SeedScheme).Build()
 		renderer = chartrenderer.NewWithServerVersion(&version.Info{GitVersion: "v1.31.1"})
-
-		gardenletfeatures.RegisterFeatureGates()
 
 		igw = makeIngressGateway(deployNSIngress, igwAnnotations, labels, networkLabels)
 
@@ -461,18 +448,14 @@ var _ = Describe("istiod", func() {
 			expectedIstioSystemManifests = append(expectedIstioSystemManifests, istiodPodDisruptionBudget())
 			expectedIstioManifests = append(expectedIstioManifests, istioIngressAutoscalerVPA())
 
-			if expectAPIServerTLSTermination {
-				expectedIstioManifests = append(expectedIstioManifests,
-					istioIngressAutoscalerTLSTerminationHPA(minReplicas, maxReplicas),
-					istioStripTrailingDotEnvoyFilter(),
-				)
+			expectedIstioManifests = append(expectedIstioManifests,
+				istioIngressAutoscalerHPA(minReplicas, maxReplicas),
+				istioStripTrailingDotEnvoyFilter(),
+			)
 
-				// TODO(oliver-goetz): Remove this when gardener v1.159 has been released.
-				if expectAPIServerTLSTerminationLuaFilter {
-					expectedIstioManifests = append(expectedIstioManifests, istioAPIServerTLSTerminationEnvoyFilter())
-				}
-			} else {
-				expectedIstioManifests = append(expectedIstioManifests, istioIngressAutoscaler(minReplicas, maxReplicas))
+			// TODO(oliver-goetz): Remove this when gardener v1.159 has been released.
+			if expectAPIServerTLSTerminationLuaFilter {
+				expectedIstioManifests = append(expectedIstioManifests, istioAPIServerTLSTerminationEnvoyFilter())
 			}
 
 			if igw[0].TerminateLoadBalancerProxyProtocol {
@@ -848,22 +831,8 @@ var _ = Describe("istiod", func() {
 			})
 		})
 
-		Context("With IstioTLSTermination feature gate disabled", func() {
+		Context("With shoots not yet migrated", func() {
 			BeforeEach(func() {
-				expectAPIServerTLSTermination = false
-				expectedCPURequests = "300m"
-				DeferCleanup(test.WithFeatureGate(features.DefaultFeatureGate, features.IstioTLSTermination, false))
-			})
-
-			It("should successfully deploy all resources", func() {
-				checkSuccessfulDeployment(nil, nil)
-			})
-		})
-
-		Context("With IstioTLSTermination feature gate disabled but with shoots still using the feature", func() {
-			BeforeEach(func() {
-				DeferCleanup(test.WithFeatureGate(features.DefaultFeatureGate, features.IstioTLSTermination, false))
-
 				envoyFilter := istionetworkingv1alpha3.EnvoyFilter{
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "shoot--foo--bar-istio-tls-termination",

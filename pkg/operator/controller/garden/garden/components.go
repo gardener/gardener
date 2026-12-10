@@ -265,7 +265,7 @@ func (r *Reconciler) instantiateComponents(
 	if err != nil {
 		return
 	}
-	c.kubeAPIServerService, err = r.newKubeAPIServerService(log, garden, c.istio.GetValues().IngressGateway)
+	c.kubeAPIServerService, err = r.newKubeAPIServerService(log, c.istio.GetValues().IngressGateway)
 	if err != nil {
 		return
 	}
@@ -620,24 +620,21 @@ func (r *Reconciler) newEtcd(
 	), nil
 }
 
-func (r *Reconciler) newKubeAPIServerService(log logr.Logger, garden *operatorv1alpha1.Garden, ingressGatewayValues []istio.IngressGatewayValues) (component.DeployWaiter, error) {
+func (r *Reconciler) newKubeAPIServerService(log logr.Logger, ingressGatewayValues []istio.IngressGatewayValues) (component.DeployWaiter, error) {
 	if len(ingressGatewayValues) != 1 {
 		return nil, fmt.Errorf("exactly one Istio Ingress Gateway is required for the SNI config")
 	}
 
-	deployer := []component.Deployer{r.newKubeAPIServerServiceWithSuffix(log, garden, ingressGatewayValues, "")}
-
-	mutualTLSService := r.newKubeAPIServerServiceWithSuffix(log, garden, ingressGatewayValues, kubeapiserverexposure.MutualTLSServiceNameSuffix)
-	upgradeService := r.newKubeAPIServerServiceWithSuffix(log, garden, ingressGatewayValues, kubeapiserverexposure.ConnectionUpgradeServiceNameSuffix)
-	if features.DefaultFeatureGate.Enabled(features.IstioTLSTermination) {
-		deployer = append(deployer, mutualTLSService)
-		deployer = append(deployer, upgradeService)
+	deployer := []component.Deployer{
+		r.newKubeAPIServerServiceWithSuffix(log, ingressGatewayValues, ""),
+		r.newKubeAPIServerServiceWithSuffix(log, ingressGatewayValues, kubeapiserverexposure.MutualTLSServiceNameSuffix),
+		r.newKubeAPIServerServiceWithSuffix(log, ingressGatewayValues, kubeapiserverexposure.ConnectionUpgradeServiceNameSuffix),
 	}
 
 	return component.OpWait(deployer...), nil
 }
 
-func (r *Reconciler) newKubeAPIServerServiceWithSuffix(log logr.Logger, garden *operatorv1alpha1.Garden, ingressGatewayValues []istio.IngressGatewayValues, suffix string) component.DeployWaiter {
+func (r *Reconciler) newKubeAPIServerServiceWithSuffix(log logr.Logger, ingressGatewayValues []istio.IngressGatewayValues, suffix string) component.DeployWaiter {
 	return kubeapiserverexposure.NewService(
 		log,
 		r.RuntimeClientSet.Client(),
@@ -645,7 +642,7 @@ func (r *Reconciler) newKubeAPIServerServiceWithSuffix(log logr.Logger, garden *
 		&kubeapiserverexposure.ServiceValues{
 			NamePrefix:                  operatorv1alpha1.VirtualGardenNamePrefix,
 			NameSuffix:                  suffix,
-			TopologyAwareRoutingEnabled: helper.TopologyAwareRoutingEnabled(garden.Spec.RuntimeCluster.Settings) && !features.DefaultFeatureGate.Enabled(features.IstioTLSTermination),
+			TopologyAwareRoutingEnabled: false,
 			RuntimeKubernetesVersion:    r.RuntimeVersion,
 		},
 		func() client.ObjectKey {
@@ -779,7 +776,7 @@ func (r *Reconciler) newKubeAPIServer(
 		v1beta1constants.PriorityClassNameGardenSystem500,
 		true,
 		false,
-		features.DefaultFeatureGate.Enabled(features.IstioTLSTermination),
+		true,
 		auditWebhookConfig,
 		authenticationWebhookConfig,
 		authorizationWebhookConfigs,
@@ -1012,7 +1009,7 @@ func (r *Reconciler) newSNI(ctx context.Context, garden *operatorv1alpha1.Garden
 					Namespace: ingressGatewayValues[0].Namespace,
 					Labels:    ingressGatewayValues[0].Labels,
 				},
-				IstioTLSTermination:   features.DefaultFeatureGate.Enabled(features.IstioTLSTermination),
+				IstioTLSTermination:   true,
 				WildcardConfiguration: wildcardConfiguration,
 			}
 		},

@@ -1,4 +1,4 @@
-{{- if and .Values.terminateAPIServerTLS .Values.luaFilterNotMigrated }}
+{{- if eq .Values.luaFilterNotMigrated true }}
 # TODO(oliver-goetz): Remove this envoyfilter when gardener v1.159 has been released.
 apiVersion: networking.istio.io/v1alpha3
 kind: EnvoyFilter
