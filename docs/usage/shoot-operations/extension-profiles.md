@@ -105,7 +105,7 @@ spec:
 | `minor` | Upgrade to newer supported minor releases within the pinned major (`3.1.4 → 3.2.0`). |
 | `major` | Always track the newest supported version, crossing major boundaries (`3.2.0 → 4.0.1`). |
 
-Setting `autoUpdate.enabled: false` freezes the component on its pinned version until that version expires, at which point a force-upgrade fires regardless (see the [versioning policy, GEP-5](https://github.com/gardener/enhancements/tree/main/geps/0005-versioning-policy)). The effective policy for a component is resolved in order: its own `autoUpdate`, then the extension-level `autoUpdate`, then the component's `updateStrategy.default`, then the profile's `updateStrategy.default`, falling back to `patch`.
+Setting `autoUpdate.enabled: false` freezes the component on its pinned version until that version expires, at which point a force-upgrade fires regardless (see the [versioning policy, GEP-5](https://github.com/gardener/enhancements/tree/main/geps/0005-versioning-policy)). See [Classification and maintenance](#classification-and-maintenance) for how the effective policy of a component is resolved.
 
 ## Classification and maintenance
 
