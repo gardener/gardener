@@ -13,12 +13,14 @@ import (
 	. "github.com/onsi/gomega"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/tools/events"
 	testclock "k8s.io/utils/clock/testing"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
+	celutils "github.com/gardener/gardener/pkg/utils/cel"
 )
 
 var _ = Describe("Extension component maintenance", func() {
@@ -53,7 +55,7 @@ var _ = Describe("Extension component maintenance", func() {
 
 	run := func() map[string]updateResult {
 		fakeClient = fakeclient.NewClientBuilder().WithScheme(newTestScheme()).WithObjects(extensionProfile).Build()
-		r = &Reconciler{Client: fakeClient}
+		r = &Reconciler{Client: fakeClient, CELCompiler: celutils.MustNewCompiler()}
 		return r.maintainExtensionComponentVersions(ctx, log, shoot)
 	}
 
@@ -194,31 +196,64 @@ var _ = Describe("Extension component maintenance", func() {
 		})
 	})
 
+	Describe("compatibility", func() {
+		compatibility := func(rule string) *gardencorev1beta1.ExtensionCompatibility {
+			return &gardencorev1beta1.ExtensionCompatibility{Validations: []gardencorev1beta1.ExtensionCompatibilityValidation{{Rule: rule}}}
+		}
+
+		It("should skip candidates whose compatibility rules do not hold", func() {
+			extensionProfile.Spec.Components[0].Versions[2].Compatibility = compatibility("shoot.spec.kubernetes.version == '1.35.0'")
+
+			Expect(run()[key].isSuccessful).To(BeTrue())
+			Expect(componentVersion()).To(Equal("3.1.1"))
+		})
+
+		It("should update to candidates whose compatibility rules hold", func() {
+			extensionProfile.Spec.Components[0].Versions[2].Compatibility = compatibility("shoot.spec.kubernetes.version == '1.34.0'")
+
+			Expect(run()[key].isSuccessful).To(BeTrue())
+			Expect(componentVersion()).To(Equal("3.1.2"))
+		})
+
+		It("should skip candidates whose compatibility rules cannot be evaluated", func() {
+			extensionProfile.Spec.Components[0].Versions[1].Compatibility = compatibility("shoot.spec.doesNotExist == 'foo'")
+			extensionProfile.Spec.Components[0].Versions[2].Compatibility = compatibility("shoot.spec.doesNotExist == 'foo'")
+
+			Expect(run()).To(BeEmpty())
+			Expect(componentVersion()).To(Equal("3.1.0"))
+		})
+	})
+
 	Describe("#reconcile", func() {
-		It("should update the component version and record it in the last maintenance", func() {
+		It("should update the component version against the maintained shoot and record it in the last maintenance", func() {
 			cloudProfile := &gardencorev1beta1.CloudProfile{
 				ObjectMeta: metav1.ObjectMeta{Name: "profile"},
 				Spec: gardencorev1beta1.CloudProfileSpec{
-					Kubernetes: gardencorev1beta1.KubernetesSettings{Versions: []gardencorev1beta1.ExpirableVersion{{Version: "1.34.0"}}},
+					Kubernetes: gardencorev1beta1.KubernetesSettings{Versions: []gardencorev1beta1.ExpirableVersion{{Version: "1.34.0"}, {Version: "1.34.1"}}},
 				},
 			}
 			shoot.Annotations = map[string]string{v1beta1constants.GardenerOperation: v1beta1constants.ShootOperationMaintain}
 			shoot.Spec.CloudProfileName = new("profile")
-			shoot.Spec.Maintenance = &gardencorev1beta1.Maintenance{AutoUpdate: &gardencorev1beta1.MaintenanceAutoUpdate{MachineImageVersion: new(false)}}
+			shoot.Spec.Maintenance = &gardencorev1beta1.Maintenance{AutoUpdate: &gardencorev1beta1.MaintenanceAutoUpdate{KubernetesVersion: true, MachineImageVersion: new(false)}}
+			// The rule only holds for the Kubernetes version set by the same maintenance run.
+			extensionProfile.Spec.Components[0].Versions[2].Compatibility = &gardencorev1beta1.ExtensionCompatibility{
+				Validations: []gardencorev1beta1.ExtensionCompatibilityValidation{{Rule: "shoot.spec.kubernetes.version == '1.34.1'"}},
+			}
 
 			fakeClient = fakeclient.NewClientBuilder().
 				WithScheme(newTestScheme()).
 				WithObjects(cloudProfile, extensionProfile, shoot).
 				WithStatusSubresource(&gardencorev1beta1.Shoot{}).
 				Build()
-			r = &Reconciler{Client: fakeClient, Clock: testclock.NewFakeClock(time.Now())}
+			r = &Reconciler{Client: fakeClient, Clock: testclock.NewFakeClock(time.Now()), Recorder: &events.FakeRecorder{}, CELCompiler: celutils.MustNewCompiler()}
 
 			Expect(r.reconcile(ctx, log, shoot)).To(Succeed())
 
 			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(shoot), shoot)).To(Succeed())
+			Expect(shoot.Spec.Kubernetes.Version).To(Equal("1.34.1"))
 			Expect(componentVersion()).To(Equal("3.1.2"))
 			Expect(shoot.Status.LastMaintenance.State).To(Equal(gardencorev1beta1.LastOperationStateSucceeded))
-			Expect(shoot.Status.LastMaintenance.Description).To(Equal(`All maintenance operations successful. Extension component "shoot-traefik/traefik": Updated version from "3.1.0" to "3.1.2". Reason: Automatic update of the extension component version is configured (update strategy: patch)`))
+			Expect(shoot.Status.LastMaintenance.Description).To(ContainSubstring(`Extension component "shoot-traefik/traefik": Updated version from "3.1.0" to "3.1.2". Reason: Automatic update of the extension component version is configured (update strategy: patch)`))
 		})
 	})
 
