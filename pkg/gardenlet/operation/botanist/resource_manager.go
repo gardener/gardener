@@ -45,6 +45,7 @@ func (b *Botanist) DefaultResourceManager() (resourcemanager.Interface, error) {
 			DefaultNotReadyToleration:                 defaultNotReadyTolerationSeconds,
 			DefaultUnreachableToleration:              defaultUnreachableTolerationSeconds,
 			IsWorkerless:                              b.Shoot.IsWorkerless,
+			KubeAPIServerEndpointsEnabled:             b.ShootUsesExternalKubeAPIServerEndpointReconciler(),
 			KubernetesServiceHost:                     new(b.Shoot.ComputeOutOfClusterAPIServerAddress(true)),
 			LogLevel:                                  logger.InfoLevel,
 			LogFormat:                                 logger.FormatJSON,

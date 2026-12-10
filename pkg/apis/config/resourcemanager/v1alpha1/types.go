@@ -127,6 +127,9 @@ type ResourceManagerControllerConfiguration struct {
 	// IstioClusterConfiguration is the configuration for the istio-cluster-configuration controller.
 	// +required
 	IstioClusterConfiguration IstioClusterConfigurationControllerConfig `json:"istioClusterConfiguration"`
+	// KubeAPIServerEndpoints is the configuration for the kube-apiserver-endpoints controller.
+	// +required
+	KubeAPIServerEndpoints KubeAPIServerEndpointsControllerConfig `json:"kubeAPIServerEndpoints"`
 	// NetworkPolicy is the configuration for the networkpolicy controller.
 	// +required
 	NetworkPolicy NetworkPolicyControllerConfig `json:"networkPolicy"`
@@ -172,6 +175,16 @@ type IstioClusterConfigurationControllerConfig struct {
 	// ConcurrentSyncs is the number of concurrent worker routines for this controller.
 	// +optional
 	ConcurrentSyncs *int32 `json:"concurrentSyncs,omitempty"`
+}
+
+// KubeAPIServerEndpointsControllerConfig is the configuration for the kube-apiserver-endpoints controller.
+type KubeAPIServerEndpointsControllerConfig struct {
+	// Enabled defines whether this controller is enabled.
+	// +required
+	Enabled bool `json:"enabled"`
+	// Namespace is the namespace in the source cluster in which the kube-apiserver pods run.
+	// +optional
+	Namespace string `json:"namespace,omitempty"`
 }
 
 // HealthControllerConfig is the configuration for the health controller.

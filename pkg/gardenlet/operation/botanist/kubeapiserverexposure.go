@@ -92,6 +92,14 @@ func (b *Botanist) ShootUsesDNS() bool {
 	return b.NeedsInternalDNS() && b.NeedsExternalDNS()
 }
 
+// ShootUsesExternalKubeAPIServerEndpointReconciler returns true if the shoot's default/kubernetes Endpoints and
+// EndpointSlice should be managed by gardener-resource-manager's kube-apiserver-endpoints controller instead of
+// kube-apiserver's built-in endpoint reconciler. This is the case for hosted shoots with DNS enabled, where all
+// kube-apiserver replicas share the same --advertise-address.
+func (b *Botanist) ShootUsesExternalKubeAPIServerEndpointReconciler() bool {
+	return b.ShootUsesDNS() && !b.Shoot.IsSelfHosted()
+}
+
 // ShootUsesIstioTLSTermination returns true if the shoot uses Istio TLS termination aka L7 load-balancing.
 func (b *Botanist) ShootUsesIstioTLSTermination() bool {
 	return features.DefaultFeatureGate.Enabled(features.IstioTLSTermination) && v1beta1helper.IsShootIstioTLSTerminationEnabled(b.Shoot.GetInfo())

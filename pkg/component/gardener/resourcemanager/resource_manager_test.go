@@ -2337,6 +2337,35 @@ subjects:
 					Expect(actualManagedResource).To(DeepEqual(managedResource))
 				})
 			})
+
+			Context("when kube-apiserver endpoints controller is enabled", func() {
+				BeforeEach(func() {
+					cfg.KubeAPIServerEndpointsEnabled = true
+				})
+
+				It("should enable the controller in the config and grant pod read access in the Role", func() {
+					Expect(resourceManager.Deploy(ctx)).To(Succeed())
+
+					configMapList := &corev1.ConfigMapList{}
+					Expect(fakeClient.List(ctx, configMapList, client.InNamespace(deployNamespace))).To(Succeed())
+					Expect(configMapList.Items).To(HaveLen(1))
+
+					actualConfig := &resourcemanagerconfigv1alpha1.ResourceManagerConfiguration{}
+					Expect(runtime.DecodeInto(codec, []byte(configMapList.Items[0].Data["config.yaml"]), actualConfig)).To(Succeed())
+					Expect(actualConfig.Controllers.KubeAPIServerEndpoints).To(Equal(resourcemanagerconfigv1alpha1.KubeAPIServerEndpointsControllerConfig{
+						Enabled:   true,
+						Namespace: deployNamespace,
+					}))
+
+					actualRole := &rbacv1.Role{}
+					Expect(fakeClient.Get(ctx, client.ObjectKey{Namespace: watchedNamespace, Name: "gardener-resource-manager"}, actualRole)).To(Succeed())
+					Expect(actualRole.Rules).To(ContainElement(rbacv1.PolicyRule{
+						APIGroups: []string{""},
+						Resources: []string{"pods"},
+						Verbs:     []string{"get", "list", "watch"},
+					}))
+				})
+			})
 		})
 
 		Context("target cluster != source cluster, watched namespace is nil", func() {

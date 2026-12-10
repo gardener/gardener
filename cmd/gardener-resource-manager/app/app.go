@@ -11,15 +11,19 @@ import (
 	"net/http"
 	"os"
 	goruntime "runtime"
+	"slices"
 	"strconv"
 	"time"
 
 	"github.com/go-logr/logr"
 	"github.com/spf13/cobra"
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	eventsv1 "k8s.io/api/events/v1"
 	eventsv1beta1 "k8s.io/api/events/v1beta1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/fields"
+	"k8s.io/apimachinery/pkg/labels"
 	kubernetesclientset "k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/component-base/version/verflag"
@@ -47,6 +51,7 @@ import (
 	"github.com/gardener/gardener/pkg/resourcemanager/bootstrappers"
 	resourcemanagerclient "github.com/gardener/gardener/pkg/resourcemanager/client"
 	"github.com/gardener/gardener/pkg/resourcemanager/controller"
+	"github.com/gardener/gardener/pkg/resourcemanager/controller/kubeapiserverendpoints"
 	"github.com/gardener/gardener/pkg/resourcemanager/webhook"
 	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
 )
@@ -118,6 +123,19 @@ func run(ctx context.Context, log logr.Logger, cfg *resourcemanagerconfigv1alpha
 		}
 	}
 
+	var sourceCacheByObject map[client.Object]cache.ByObject
+	if targetRESTConfig != nil && cfg.Controllers.KubeAPIServerEndpoints.Enabled {
+		sourceCacheByObject = map[client.Object]cache.ByObject{
+			&corev1.Pod{}: {
+				Namespaces: map[string]cache.Config{
+					cfg.Controllers.KubeAPIServerEndpoints.Namespace: {
+						LabelSelector: labels.SelectorFromSet(kubeapiserverendpoints.KubeAPIServerPodLabels),
+					},
+				},
+			},
+		}
+	}
+
 	log.Info("Setting up manager")
 	mgr, err := manager.New(sourceRESTConfig, manager.Options{
 		Logger:                  log,
@@ -126,6 +144,7 @@ func run(ctx context.Context, log logr.Logger, cfg *resourcemanagerconfigv1alpha
 		Cache: cache.Options{
 			DefaultNamespaces: getCacheConfig(cfg.SourceClientConnection.Namespaces),
 			SyncPeriod:        &cfg.SourceClientConnection.CacheResyncPeriod.Duration,
+			ByObject:          sourceCacheByObject,
 		},
 		Controller: controllerconfig.Controller{
 			CacheSyncTimeout: cfg.Controllers.CacheSyncTimeout.Duration,
@@ -188,6 +207,8 @@ func run(ctx context.Context, log logr.Logger, cfg *resourcemanagerconfigv1alpha
 			// but is rate-limited to not issue to many discovery calls (rate-limit shared across all reconciliations)
 			opts.MapperProvider = apiutil.NewDynamicRESTMapper
 
+			opts.Cache.ByObject = map[client.Object]cache.ByObject{}
+
 			if cfg.Webhooks.NodeAgentAuthorizer.Enabled {
 				// If you add a new resource to opts.Cache.ByObject and explicitly set the Namespaces field, make sure
 				// to check the usages of LIST calls for these objects in the pkg/resourcemanager directories. You might
@@ -195,8 +216,30 @@ func run(ctx context.Context, log logr.Logger, cfg *resourcemanagerconfigv1alpha
 				// considered by the cache.
 				// The same goes for WATCHes in controllers (you might need to add new predicates that filter by the
 				// namespaces).
-				opts.Cache.ByObject = map[client.Object]cache.ByObject{
-					&corev1.Pod{}: {Namespaces: map[string]cache.Config{cache.AllNamespaces: {}}}, // Needed for node-agent-authorizer webhook
+				opts.Cache.ByObject[&corev1.Pod{}] = cache.ByObject{
+					Namespaces: map[string]cache.Config{cache.AllNamespaces: {}}, // Needed for node-agent-authorizer webhook
+				}
+			}
+
+			if cfg.Controllers.KubeAPIServerEndpoints.Enabled &&
+				len(cfg.TargetClientConnection.Namespaces) > 0 &&
+				!slices.Contains(cfg.TargetClientConnection.Namespaces, corev1.NamespaceDefault) {
+				endpointsNamespaces := getCacheConfig(cfg.TargetClientConnection.Namespaces)
+				endpointsNamespaces[corev1.NamespaceDefault] = cache.Config{
+					FieldSelector: fields.OneTermEqualSelector("metadata.name", "kubernetes"),
+				}
+				opts.Cache.ByObject[&corev1.Endpoints{}] = cache.ByObject{
+					Namespaces: endpointsNamespaces,
+				}
+
+				endpointSliceNamespaces := getCacheConfig(cfg.TargetClientConnection.Namespaces)
+				endpointSliceNamespaces[corev1.NamespaceDefault] = cache.Config{
+					LabelSelector: labels.SelectorFromSet(map[string]string{
+						discoveryv1.LabelServiceName: "kubernetes",
+					}),
+				}
+				opts.Cache.ByObject[&discoveryv1.EndpointSlice{}] = cache.ByObject{
+					Namespaces: endpointSliceNamespaces,
 				}
 			}
 

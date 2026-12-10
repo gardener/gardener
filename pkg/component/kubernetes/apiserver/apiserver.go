@@ -243,6 +243,10 @@ type SNIConfig struct {
 	Enabled bool
 	// AdvertiseAddress is the address which should be advertised by the kube-apiserver.
 	AdvertiseAddress string
+	// DisableEndpointReconciler disables kube-apiserver's built-in endpoint reconciler (--endpoint-reconciler-type=none)
+	// when an external controller (such as gardener-resource-manager's kube-apiserver-endpoints controller) manages the
+	// default/kubernetes Endpoints and EndpointSlice resources.
+	DisableEndpointReconciler bool
 	// TLS contains information for configuring the TLS SNI settings for the kube-apiserver.
 	TLS []TLSSNIConfig
 }

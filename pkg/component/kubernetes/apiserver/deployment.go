@@ -391,7 +391,9 @@ func (k *kubeAPIServer) reconcileDeployment(
 		apiserver.InjectAuditSettings(deployment, configMapAuditPolicy, secretAuditWebhookKubeconfig, k.values.Audit)
 		apiserver.InjectAdmissionSettings(deployment, configMapAdmissionConfigs, secretAdmissionKubeconfigs, k.values.Values)
 		apiserver.InjectEncryptionSettings(deployment, secretETCDEncryptionConfiguration)
-		k.handleSNISettings(deployment)
+		if err := k.handleSNISettings(deployment); err != nil {
+			return err
+		}
 		k.handleTLSSNISettings(deployment, tlsSNISecrets)
 		k.handleServiceAccountSigningKeySettings(deployment)
 		if err := k.handleAuthenticationSettings(deployment, configMapAuthenticationConfig); err != nil {
@@ -511,12 +513,31 @@ func (k *kubeAPIServer) etcdServersOverrides() string {
 	return strings.Join(overrides, ",")
 }
 
-func (k *kubeAPIServer) handleSNISettings(deployment *appsv1.Deployment) {
+func (k *kubeAPIServer) handleSNISettings(deployment *appsv1.Deployment) error {
 	if !k.values.SNI.Enabled {
-		return
+		if k.values.SNI.DisableEndpointReconciler {
+			return fmt.Errorf("cannot disable endpoint reconciler when SNI is disabled")
+		}
+		return nil
 	}
 
 	deployment.Spec.Template.Spec.Containers[0].Args = append(deployment.Spec.Template.Spec.Containers[0].Args, fmt.Sprintf("--advertise-address=%s", k.values.SNI.AdvertiseAddress))
+
+	// When the kube-apiserver replicas share the same advertised address and one replica terminates,
+	// its built-in endpoint reconciler would empty the 'EndpointSlice' for a brief period of time. Therefore,
+	// when DisableEndpointReconciler is set, endpoints are managed by Gardener's `kubeapiserverendpoints.Reconciler`
+	// based on the running kube-apiserver instances.
+	if k.values.SNI.DisableEndpointReconciler {
+		if k.values.SNI.AdvertiseAddress == "" {
+			return fmt.Errorf("cannot disable endpoint reconciler when advertise address is empty")
+		}
+		if k.values.RunsAsStaticPod {
+			return fmt.Errorf("cannot disable endpoint reconciler when kube-apiserver runs as static pod")
+		}
+		deployment.Spec.Template.Spec.Containers[0].Args = append(deployment.Spec.Template.Spec.Containers[0].Args, "--endpoint-reconciler-type=none")
+	}
+
+	return nil
 }
 
 func (k *kubeAPIServer) handleTLSSNISettings(deployment *appsv1.Deployment, tlsSNISecrets []tlsSNISecret) {
