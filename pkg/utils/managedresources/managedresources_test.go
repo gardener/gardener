@@ -95,14 +95,14 @@ var _ = Describe("managedresources", func() {
 		keepObjects = true
 		data        = map[string][]byte{"some": []byte("data")}
 
-		managedResource = func(keepObjects bool) *resourcesv1alpha1.ManagedResource {
+		managedResource = func() *resourcesv1alpha1.ManagedResource {
 			return &resourcesv1alpha1.ManagedResource{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      name,
 					Namespace: namespace,
 				},
 				Spec: resourcesv1alpha1.ManagedResourceSpec{
-					KeepObjects: &keepObjects,
+					KeepObjects: new(false),
 				},
 			}
 		}
@@ -450,7 +450,7 @@ var _ = Describe("managedresources", func() {
 
 	Describe("#SetKeepObjects", func() {
 		It("should patch the managed resource", func() {
-			mr := managedResource(false)
+			mr := managedResource()
 			Expect(fakeClient.Create(ctx, mr)).To(Succeed())
 
 			Expect(SetKeepObjects(ctx, fakeClient, namespace, name, true)).To(Succeed())
@@ -470,7 +470,7 @@ var _ = Describe("managedresources", func() {
 
 	Describe("#SetForceDeletion", func() {
 		It("should annotate the managed resource", func() {
-			mr := managedResource(false)
+			mr := managedResource()
 			Expect(fakeClient.Create(ctx, mr)).To(Succeed())
 
 			Expect(SetForceDeletion(ctx, fakeClient, namespace, name)).To(Succeed())
@@ -497,7 +497,7 @@ var _ = Describe("managedresources", func() {
 
 		Describe("#HasFinalizers", func() {
 			It("should return true if the object has finalizers", func() {
-				mr := managedResource(false)
+				mr := managedResource()
 				mr.Finalizers = []string{"resources.gardener.cloud/gardener-resource-manager"}
 
 				hasFinalizers, err := finalizer.HasFinalizers(mr)
@@ -506,7 +506,7 @@ var _ = Describe("managedresources", func() {
 			})
 
 			It("should return false if the object has no finalizers", func() {
-				mr := managedResource(false)
+				mr := managedResource()
 
 				hasFinalizers, err := finalizer.HasFinalizers(mr)
 				Expect(err).NotTo(HaveOccurred())
@@ -516,7 +516,7 @@ var _ = Describe("managedresources", func() {
 
 		Describe("#Finalize", func() {
 			It("should set the force-deletion annotation on the managed resource", func() {
-				mr := managedResource(false)
+				mr := managedResource()
 				Expect(fakeClient.Create(ctx, mr)).To(Succeed())
 
 				Expect(finalizer.Finalize(ctx, fakeClient, mr)).To(Succeed())
@@ -525,7 +525,7 @@ var _ = Describe("managedresources", func() {
 			})
 
 			It("should not fail if the managed resource is not found", func() {
-				mr := managedResource(false)
+				mr := managedResource()
 				mr.Name = "non-existent"
 				mr.Namespace = namespace
 				Expect(finalizer.Finalize(ctx, fakeClient, mr)).To(Succeed())
@@ -819,7 +819,7 @@ var _ = Describe("managedresources", func() {
 			})
 
 			It("should return false because existing resources have a class", func() {
-				obj := managedResource(false)
+				obj := managedResource()
 				obj.Spec.Class = &class
 				Expect(fakeClient.Create(ctx, obj)).To(Succeed())
 
@@ -829,7 +829,7 @@ var _ = Describe("managedresources", func() {
 			})
 
 			It("should return true because resources exist", func() {
-				Expect(fakeClient.Create(ctx, managedResource(false))).To(Succeed())
+				Expect(fakeClient.Create(ctx, managedResource())).To(Succeed())
 
 				resourcesExist, err := CheckIfManagedResourcesExist(ctx, fakeClient, nil, nil, nil)
 				Expect(err).NotTo(HaveOccurred())
@@ -845,7 +845,7 @@ var _ = Describe("managedresources", func() {
 			})
 
 			It("should return false because existing resources have another class", func() {
-				obj := managedResource(false)
+				obj := managedResource()
 				obj.Spec.Class = new("bar")
 				Expect(fakeClient.Create(ctx, obj)).To(Succeed())
 
@@ -855,7 +855,7 @@ var _ = Describe("managedresources", func() {
 			})
 
 			It("should return true because resources exist", func() {
-				obj := managedResource(false)
+				obj := managedResource()
 				obj.Spec.Class = &class
 				Expect(fakeClient.Create(ctx, obj)).To(Succeed())
 
@@ -867,7 +867,7 @@ var _ = Describe("managedresources", func() {
 
 		Context("w/ excluded namespaces", func() {
 			It("should return false because the matching resource is in an excluded namespace", func() {
-				Expect(fakeClient.Create(ctx, managedResource(false))).To(Succeed())
+				Expect(fakeClient.Create(ctx, managedResource())).To(Succeed())
 
 				resourcesExist, err := CheckIfManagedResourcesExist(ctx, fakeClient, nil, nil, []string{namespace})
 				Expect(err).NotTo(HaveOccurred())
@@ -875,7 +875,7 @@ var _ = Describe("managedresources", func() {
 			})
 
 			It("should return true because the matching resource is not in an excluded namespace", func() {
-				Expect(fakeClient.Create(ctx, managedResource(false))).To(Succeed())
+				Expect(fakeClient.Create(ctx, managedResource())).To(Succeed())
 
 				resourcesExist, err := CheckIfManagedResourcesExist(ctx, fakeClient, nil, nil, []string{"other-namespace"})
 				Expect(err).NotTo(HaveOccurred())

@@ -77,8 +77,9 @@ var _ = Describe("#MapToCAInjectionSecrets", func() {
 
 var _ = Describe("#TargetNamespaceForTokenRequestorController", func() {
 	var (
-		ctx        context.Context
-		fakeClient *fakeclient.ClientBuilder
+		ctx           context.Context
+		fakeClient    *fakeclient.ClientBuilder
+		configMapName = "gardenlet-configmap-abcd1234"
 	)
 
 	BeforeEach(func() {
@@ -92,7 +93,7 @@ var _ = Describe("#TargetNamespaceForTokenRequestorController", func() {
 		},
 	}
 
-	buildGardenletDeployment := func(configMapName string) *appsv1.Deployment {
+	buildGardenletDeployment := func() *appsv1.Deployment {
 		return &appsv1.Deployment{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      v1beta1constants.DeploymentNameGardenlet,
@@ -151,14 +152,13 @@ var _ = Describe("#TargetNamespaceForTokenRequestorController", func() {
 
 	When("the cluster is a seed cluster", func() {
 		const (
-			seedName      = "my-seed"
-			configMapName = "gardenlet-configmap-abcd1234"
+			seedName = "my-seed"
 		)
 
 		It("should return the seed namespace derived from the gardenlet config", func() {
 			c := fakeClient.WithObjects(
 				clustersCRD,
-				buildGardenletDeployment(configMapName),
+				buildGardenletDeployment(),
 				buildGardenletConfigMap(configMapName, seedName),
 			).Build()
 
@@ -172,7 +172,7 @@ var _ = Describe("#TargetNamespaceForTokenRequestorController", func() {
 		It("should cache the seed name and not re-read the deployment on subsequent calls", func() {
 			c := fakeClient.WithObjects(
 				clustersCRD,
-				buildGardenletDeployment(configMapName),
+				buildGardenletDeployment(),
 				buildGardenletConfigMap(configMapName, seedName),
 			).Build()
 
@@ -183,7 +183,7 @@ var _ = Describe("#TargetNamespaceForTokenRequestorController", func() {
 			Expect(namespace).To(Equal(gardenerutils.ComputeGardenNamespace(seedName)))
 
 			// Delete the deployment and configmap to prove the result is served from cache.
-			Expect(c.Delete(ctx, buildGardenletDeployment(configMapName))).To(Succeed())
+			Expect(c.Delete(ctx, buildGardenletDeployment())).To(Succeed())
 
 			namespace, err = fn(ctx, c)
 			Expect(err).NotTo(HaveOccurred())
@@ -222,7 +222,7 @@ var _ = Describe("#TargetNamespaceForTokenRequestorController", func() {
 		})
 
 		It("should return an error when the gardenlet configmap is not found", func() {
-			c := fakeClient.WithObjects(clustersCRD, buildGardenletDeployment(configMapName)).Build()
+			c := fakeClient.WithObjects(clustersCRD, buildGardenletDeployment()).Build()
 
 			fn := TargetNamespaceForTokenRequestorController()
 			_, err := fn(ctx, c)
@@ -244,7 +244,7 @@ var _ = Describe("#TargetNamespaceForTokenRequestorController", func() {
 					"config.yaml": string(configBytes),
 				},
 			}
-			c := fakeClient.WithObjects(clustersCRD, buildGardenletDeployment(configMapName), configMapWithoutSeed).Build()
+			c := fakeClient.WithObjects(clustersCRD, buildGardenletDeployment(), configMapWithoutSeed).Build()
 
 			fn := TargetNamespaceForTokenRequestorController()
 			_, err = fn(ctx, c)

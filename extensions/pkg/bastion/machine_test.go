@@ -81,14 +81,14 @@ var _ = Describe("Bastion VM Details", func() {
 		}
 	})
 
-	addImageToCloudProfile := func(imageName, version string, classification gardencorev1beta1.VersionClassification, archs []string, capabilities gardencorev1beta1.Capabilities) {
+	addImageToCloudProfile := func(imageName string, classification gardencorev1beta1.VersionClassification, archs []string, capabilities gardencorev1beta1.Capabilities) {
 		machineIndex := slices.IndexFunc(cloudProfile.Spec.MachineImages, func(image gardencorev1beta1.MachineImage) bool {
 			return image.Name == imageName
 		})
 
 		newVersion := gardencorev1beta1.MachineImageVersion{
 			ExpirableVersion: gardencorev1beta1.ExpirableVersion{
-				Version:        version,
+				Version:        "1.2.4",
 				Classification: new(classification),
 			},
 			Architectures:     archs,
@@ -161,7 +161,7 @@ var _ = Describe("Bastion VM Details", func() {
 		})
 
 		It("should find greatest supported version", func() {
-			addImageToCloudProfile(desired.ImageBaseName, "1.2.4", gardencorev1beta1.ClassificationSupported, []string{"amd64"}, gardencorev1beta1.Capabilities{"architecture": []string{v1beta1constants.ArchitectureAMD64}})
+			addImageToCloudProfile(desired.ImageBaseName, gardencorev1beta1.ClassificationSupported, []string{"amd64"}, gardencorev1beta1.Capabilities{"architecture": []string{v1beta1constants.ArchitectureAMD64}})
 			desired.ImageVersion = "1.2.4"
 			details, err := GetMachineSpecFromCloudProfile(cloudProfile, nil)
 			Expect(err).NotTo(HaveOccurred())
@@ -227,14 +227,14 @@ var _ = Describe("Bastion VM Details", func() {
 		})
 
 		It("should only use supported version", func() {
-			addImageToCloudProfile(desired.ImageBaseName, "1.2.4", gardencorev1beta1.ClassificationPreview, []string{"amd64"}, gardencorev1beta1.Capabilities{"architecture": []string{v1beta1constants.ArchitectureAMD64}})
+			addImageToCloudProfile(desired.ImageBaseName, gardencorev1beta1.ClassificationPreview, []string{"amd64"}, gardencorev1beta1.Capabilities{"architecture": []string{v1beta1constants.ArchitectureAMD64}})
 			details, err := GetMachineSpecFromCloudProfile(cloudProfile, nil)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(details).To(DeepEqual(desired))
 		})
 
 		It("should use version which has been specified", func() {
-			addImageToCloudProfile(desired.ImageBaseName, "1.2.4", gardencorev1beta1.ClassificationSupported, []string{"amd64"}, gardencorev1beta1.Capabilities{"architecture": []string{v1beta1constants.ArchitectureAMD64}})
+			addImageToCloudProfile(desired.ImageBaseName, gardencorev1beta1.ClassificationSupported, []string{"amd64"}, gardencorev1beta1.Capabilities{"architecture": []string{v1beta1constants.ArchitectureAMD64}})
 			cloudProfile.Spec.Bastion.MachineImage.Version = new("1.2.3")
 			details, err := GetMachineSpecFromCloudProfile(cloudProfile, nil)
 			Expect(err).NotTo(HaveOccurred())
@@ -242,14 +242,14 @@ var _ = Describe("Bastion VM Details", func() {
 		})
 
 		It("should not allow preview image even if version is specified", func() {
-			addImageToCloudProfile(desired.ImageBaseName, "1.2.4", gardencorev1beta1.ClassificationPreview, []string{"amd64"}, gardencorev1beta1.Capabilities{"architecture": []string{v1beta1constants.ArchitectureAMD64}})
+			addImageToCloudProfile(desired.ImageBaseName, gardencorev1beta1.ClassificationPreview, []string{"amd64"}, gardencorev1beta1.Capabilities{"architecture": []string{v1beta1constants.ArchitectureAMD64}})
 			cloudProfile.Spec.Bastion.MachineImage.Version = new("1.2.4")
 			_, err := GetMachineSpecFromCloudProfile(cloudProfile, nil)
 			Expect(err).To(HaveOccurred())
 		})
 
 		It("only use images for matching machineType architecture", func() {
-			addImageToCloudProfile(desired.ImageBaseName, "1.2.4", gardencorev1beta1.ClassificationSupported, []string{"x86"}, gardencorev1beta1.Capabilities{"architecture": []string{"x86"}})
+			addImageToCloudProfile(desired.ImageBaseName, gardencorev1beta1.ClassificationSupported, []string{"x86"}, gardencorev1beta1.Capabilities{"architecture": []string{"x86"}})
 			details, err := GetMachineSpecFromCloudProfile(cloudProfile, nil)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(details).To(DeepEqual(desired))
@@ -262,7 +262,7 @@ var _ = Describe("Bastion VM Details", func() {
 			Expect(err).To(HaveOccurred())
 		})
 		It("only use images with compatible machineType capabilities", func() {
-			addImageToCloudProfile(desired.ImageBaseName, "1.2.4", gardencorev1beta1.ClassificationSupported, []string{desired.Architecture},
+			addImageToCloudProfile(desired.ImageBaseName, gardencorev1beta1.ClassificationSupported, []string{desired.Architecture},
 				gardencorev1beta1.Capabilities{
 					"architecture": []string{desired.Architecture},
 					"cap1":         []string{"val3"},

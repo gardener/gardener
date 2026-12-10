@@ -192,7 +192,7 @@ var _ = Describe("StaticPods", func() {
 		var (
 			fileWithContent func(path, content string) extensionsv1alpha1.File
 
-			staticPodFile func(name, hash string) extensionsv1alpha1.File
+			staticPodFile func(hash string) extensionsv1alpha1.File
 			podFromFile   func(file extensionsv1alpha1.File) *corev1.Pod
 		)
 
@@ -204,20 +204,20 @@ var _ = Describe("StaticPods", func() {
 				}
 			}
 
-			staticPodFile = func(name, hash string) extensionsv1alpha1.File {
+			staticPodFile = func(hash string) extensionsv1alpha1.File {
 				pod := &corev1.Pod{
 					ObjectMeta: metav1.ObjectMeta{
-						Name:        name,
+						Name:        "etcd-main",
 						Namespace:   "kube-system",
 						Annotations: map[string]string{"gardener.cloud/config.mirror": hash},
 					},
-					Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "main", Image: "foo:" + name}}},
+					Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "main", Image: "foo:" + "etcd-main"}}},
 				}
 				manifest, err := kubernetesutils.Serialize(pod, kubernetes.ShootScheme)
 				Expect(err).NotTo(HaveOccurred())
 
 				return extensionsv1alpha1.File{
-					Path:    "/etc/kubernetes/manifests/" + name + ".yaml",
+					Path:    "/etc/kubernetes/manifests/" + "etcd-main" + ".yaml",
 					Content: extensionsv1alpha1.FileContent{Inline: &extensionsv1alpha1.FileContentInline{Encoding: "b64", Data: utils.EncodeBase64([]byte(manifest))}},
 				}
 			}
@@ -250,7 +250,7 @@ var _ = Describe("StaticPods", func() {
 			It("should not add static pod manifests that are not already present", func() {
 				osc := &extensionsv1alpha1.OperatingSystemConfig{}
 
-				Expect(MergeFilesIntoOSC(osc, []extensionsv1alpha1.File{staticPodFile("etcd-main", "new-hash")})).To(Succeed())
+				Expect(MergeFilesIntoOSC(osc, []extensionsv1alpha1.File{staticPodFile("new-hash")})).To(Succeed())
 
 				Expect(osc.Spec.Files).To(BeEmpty())
 			})
@@ -268,10 +268,10 @@ var _ = Describe("StaticPods", func() {
 			})
 
 			It("should only carry over the hash annotation for static pod manifests, keeping the old pod spec", func() {
-				oldFile := staticPodFile("etcd-main", "old-hash")
+				oldFile := staticPodFile("old-hash")
 				osc := &extensionsv1alpha1.OperatingSystemConfig{Spec: extensionsv1alpha1.OperatingSystemConfigSpec{Files: []extensionsv1alpha1.File{oldFile}}}
 
-				newFile := staticPodFile("etcd-main", "new-hash")
+				newFile := staticPodFile("new-hash")
 				// Simulate a differing current-generation pod spec that must NOT leak into the old OperatingSystemConfig.
 				newPod := podFromFile(newFile)
 				newPod.Spec.Containers[0].Image = "foo:current-generation"
@@ -294,7 +294,7 @@ var _ = Describe("StaticPods", func() {
 					fileWithContent("/etc/kubernetes/manifests/etcd-main.yaml", "not-a-pod"),
 				}}}
 
-				Expect(MergeFilesIntoOSC(osc, []extensionsv1alpha1.File{staticPodFile("etcd-main", "new-hash")})).To(MatchError(ContainSubstring("failed merging hash annotation")))
+				Expect(MergeFilesIntoOSC(osc, []extensionsv1alpha1.File{staticPodFile("new-hash")})).To(MatchError(ContainSubstring("failed merging hash annotation")))
 			})
 		})
 	})
