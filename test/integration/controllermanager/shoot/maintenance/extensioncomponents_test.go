@@ -10,6 +10,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/onsi/gomega/gstruct"
+	eventsv1 "k8s.io/api/events/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/rand"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -217,6 +218,20 @@ var _ = Describe("Shoot Maintenance controller extension component tests", func(
 
 			Expect(componentVersion()).To(Equal("3.1.1"))
 			expectLastMaintenance(shoot, gardencorev1beta1.LastOperationStateSucceeded, "Extension component version expired - force update required")
+
+			By("Ensure event was recorded")
+			Eventually(func(g Gomega) []string {
+				eventList := &eventsv1.EventList{}
+				g.Expect(testClient.List(ctx, eventList, client.InNamespace(shoot.Namespace))).To(Succeed())
+
+				var notes []string
+				for _, event := range eventList.Items {
+					if event.Regarding.Name == shoot.Name && event.Reason == gardencorev1beta1.ShootEventExtensionComponentVersionMaintenance {
+						notes = append(notes, event.Note)
+					}
+				}
+				return notes
+			}).Should(ContainElement(ContainSubstring(`Updated version from "3.1.0" to "3.1.1"`)))
 		})
 
 		Context("without a compatible target version", func() {

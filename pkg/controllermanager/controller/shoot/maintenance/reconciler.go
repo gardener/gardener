@@ -416,6 +416,7 @@ func (r *Reconciler) reconcile(ctx context.Context, log logr.Logger, shoot *gard
 
 	r.recordMaintenanceEventsForPool(workerToKubernetesUpdate, shoot, gardencorev1beta1.ShootEventK8sVersionMaintenance, "Kubernetes")
 	r.recordMaintenanceEventsForPool(workerToMachineImageUpdate, shoot, gardencorev1beta1.ShootEventImageVersionMaintenance, "Machine image")
+	r.recordMaintenanceEventsForExtensionComponents(extensionComponentToUpdate, shoot)
 
 	log.Info("Shoot maintenance completed")
 	return nil
@@ -513,6 +514,21 @@ func (r *Reconciler) recordMaintenanceEventsForPool(workerToUpdateResult map[str
 
 		r.Recorder.Eventf(shoot, nil, corev1.EventTypeWarning, eventType, gardencorev1beta1.EventActionReconcile, "Worker pool %q: %s version maintenance failed. Reason for update: %s. Error: %v",
 			worker, maintenanceType, reason.reason, reason.description)
+	}
+}
+
+// recordMaintenanceEventsForExtensionComponents records dedicated events for each failed/succeeded extension component
+// version maintenance operation.
+func (r *Reconciler) recordMaintenanceEventsForExtensionComponents(extensionComponentToUpdate map[string]updateResult, shoot *gardencorev1beta1.Shoot) {
+	for extensionComponent, result := range extensionComponentToUpdate {
+		if result.isSuccessful {
+			r.Recorder.Eventf(shoot, nil, corev1.EventTypeNormal, gardencorev1beta1.ShootEventExtensionComponentVersionMaintenance, gardencorev1beta1.EventActionReconcile, "Extension component %q: %s. Reason: %s.",
+				extensionComponent, result.description, result.reason)
+			continue
+		}
+
+		r.Recorder.Eventf(shoot, nil, corev1.EventTypeWarning, gardencorev1beta1.ShootEventExtensionComponentVersionMaintenance, gardencorev1beta1.EventActionReconcile, "Extension component %q: version maintenance failed. Reason for update: %s. Error: %v",
+			extensionComponent, result.reason, result.description)
 	}
 }
 

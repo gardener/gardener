@@ -305,7 +305,8 @@ var _ = Describe("Extension component maintenance", func() {
 				WithObjects(cloudProfile, extensionProfile, shoot).
 				WithStatusSubresource(&gardencorev1beta1.Shoot{}).
 				Build()
-			r = &Reconciler{Client: fakeClient, Clock: testclock.NewFakeClock(time.Now()), Recorder: &events.FakeRecorder{}, CELCompiler: celutils.MustNewCompiler()}
+			recorder := &events.FakeRecorder{Events: make(chan string, 10)}
+			r = &Reconciler{Client: fakeClient, Clock: testclock.NewFakeClock(time.Now()), Recorder: recorder, CELCompiler: celutils.MustNewCompiler()}
 
 			Expect(r.reconcile(ctx, log, shoot)).To(Succeed())
 
@@ -314,6 +315,26 @@ var _ = Describe("Extension component maintenance", func() {
 			Expect(componentVersion()).To(Equal("3.1.2"))
 			Expect(shoot.Status.LastMaintenance.State).To(Equal(gardencorev1beta1.LastOperationStateSucceeded))
 			Expect(shoot.Status.LastMaintenance.Description).To(ContainSubstring(`Extension component "shoot-traefik/traefik": Updated version from "3.1.0" to "3.1.2". Reason: Automatic update of the extension component version is configured (update strategy: patch)`))
+
+			close(recorder.Events)
+			var recordedEvents []string
+			for event := range recorder.Events {
+				recordedEvents = append(recordedEvents, event)
+			}
+			Expect(recordedEvents).To(ContainElement(`Normal ExtensionComponentVersionMaintenance Extension component "shoot-traefik/traefik": Updated version from "3.1.0" to "3.1.2". Reason: Automatic update of the extension component version is configured (update strategy: patch).`))
+		})
+	})
+
+	Describe("#recordMaintenanceEventsForExtensionComponents", func() {
+		It("should record events for successful and failed updates", func() {
+			recorder := &events.FakeRecorder{Events: make(chan string, 2)}
+			r = &Reconciler{Recorder: recorder}
+
+			r.recordMaintenanceEventsForExtensionComponents(map[string]updateResult{key: {description: "no suitable version found", reason: "Extension component version expired - force update required"}}, shoot)
+			Expect(recorder.Events).To(Receive(Equal(`Warning ExtensionComponentVersionMaintenance Extension component "shoot-traefik/traefik": version maintenance failed. Reason for update: Extension component version expired - force update required. Error: no suitable version found`)))
+
+			r.recordMaintenanceEventsForExtensionComponents(map[string]updateResult{key: {description: `Updated version from "3.1.0" to "3.1.1"`, reason: "Extension component version expired - force update required", isSuccessful: true}}, shoot)
+			Expect(recorder.Events).To(Receive(Equal(`Normal ExtensionComponentVersionMaintenance Extension component "shoot-traefik/traefik": Updated version from "3.1.0" to "3.1.1". Reason: Extension component version expired - force update required.`)))
 		})
 	})
 
