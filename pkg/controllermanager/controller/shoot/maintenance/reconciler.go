@@ -267,6 +267,10 @@ func (r *Reconciler) reconcile(ctx context.Context, log logr.Logger, shoot *gard
 		}
 	}
 
+	// Extension component versions are maintained last since their compatibility rules may read the already maintained
+	// machine image and Kubernetes versions.
+	extensionComponentToUpdate := r.maintainExtensionComponentVersions(ctx, log, maintainedShoot)
+
 	if reasons := maintainFeatureGatesForShoot(maintainedShoot); len(reasons) > 0 {
 		operations = append(operations, reasons...)
 	}
@@ -280,7 +284,7 @@ func (r *Reconciler) reconcile(ctx context.Context, log logr.Logger, shoot *gard
 		operations = append(operations, fmt.Sprintf("Added %q operation annotation", operation))
 	}
 
-	requirePatch := len(operations) > 0 || kubernetesControlPlaneUpdate != nil || len(workerToKubernetesUpdate) > 0 || len(workerToMachineImageUpdate) > 0 || len(credentialsToRotationUpdate) > 0
+	requirePatch := len(operations) > 0 || kubernetesControlPlaneUpdate != nil || len(workerToKubernetesUpdate) > 0 || len(workerToMachineImageUpdate) > 0 || len(credentialsToRotationUpdate) > 0 || len(extensionComponentToUpdate) > 0
 	if requirePatch {
 		patch := client.MergeFrom(shoot.DeepCopy())
 
@@ -290,6 +294,7 @@ func (r *Reconciler) reconcile(ctx context.Context, log logr.Logger, shoot *gard
 			workerToKubernetesUpdate,
 			workerToMachineImageUpdate,
 			credentialsToRotationUpdate,
+			extensionComponentToUpdate,
 			operations,
 		)
 
@@ -415,7 +420,7 @@ func (r *Reconciler) reconcile(ctx context.Context, log logr.Logger, shoot *gard
 
 // buildMaintenanceMessages builds a combined message containing the performed maintenance operations over all worker pools. If the maintenance operation failed, the description
 // contains an indication for the failure and the reason the update was triggered. Details for failed maintenance operations are returned in the second return string.
-func buildMaintenanceMessages(kubernetesControlPlaneUpdate *updateResult, workerToKubernetesUpdate, workerToMachineImageUpdate, credentialsToRotationUpdate map[string]updateResult, operations []string) (string, string) {
+func buildMaintenanceMessages(kubernetesControlPlaneUpdate *updateResult, workerToKubernetesUpdate, workerToMachineImageUpdate, credentialsToRotationUpdate, extensionComponentToUpdate map[string]updateResult, operations []string) (string, string) {
 	countSuccessfulOperations := 0
 	countFailedOperations := 0
 	description := ""
@@ -466,6 +471,18 @@ func buildMaintenanceMessages(kubernetesControlPlaneUpdate *updateResult, worker
 		countFailedOperations++
 		description = fmt.Sprintf("%s, %s", description, fmt.Sprintf("Credentials %q: Automatic rotation failed. Reason for rotation: %s", credentials, result.reason))
 		failureReason = fmt.Sprintf("%s, Credentials %q: Automatic rotation failure due to: %s", failureReason, credentials, result.description)
+	}
+
+	for extensionComponent, result := range extensionComponentToUpdate {
+		if result.isSuccessful {
+			countSuccessfulOperations++
+			description = fmt.Sprintf("%s, %s", description, fmt.Sprintf("Extension component %q: %s. Reason: %s", extensionComponent, result.description, result.reason))
+			continue
+		}
+
+		countFailedOperations++
+		description = fmt.Sprintf("%s, %s", description, fmt.Sprintf("Extension component %q: version maintenance failed. Reason for update: %s", extensionComponent, result.reason))
+		failureReason = fmt.Sprintf("%s, Extension component %q: version maintenance failure due to: %s", failureReason, extensionComponent, result.description)
 	}
 
 	if len(operations) > 0 {
