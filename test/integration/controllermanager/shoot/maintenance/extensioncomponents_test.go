@@ -5,8 +5,11 @@
 package maintenance_test
 
 import (
+	"time"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	. "github.com/onsi/gomega/gstruct"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/rand"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -182,6 +185,52 @@ var _ = Describe("Shoot Maintenance controller extension component tests", func(
 
 				Expect(shoot.Spec.Kubernetes.Version).To(Equal("1.34.1"))
 				Expect(componentVersion()).To(Equal("3.1.1"))
+			})
+		})
+	})
+
+	Context("expired version", func() {
+		expireVersion := func(index int) {
+			By("Expire version in ExtensionProfile")
+			patch := client.MergeFrom(extensionProfile.DeepCopy())
+			extensionProfile.Spec.Components[0].Versions[index].Lifecycle = append(extensionProfile.Spec.Components[0].Versions[index].Lifecycle, gardencorev1beta1.LifecycleStage{
+				Classification: gardencorev1beta1.ClassificationExpired,
+				StartTime:      &metav1.Time{Time: time.Now().Add(-time.Minute)},
+			})
+			Expect(testClient.Patch(ctx, extensionProfile, patch)).To(Succeed())
+
+			By("Wait for manager cache to observe the expired version")
+			Eventually(func(g Gomega) []gardencorev1beta1.LifecycleStage {
+				cached := &gardencorev1beta1.ExtensionProfile{}
+				g.Expect(mgrClient.Get(ctx, client.ObjectKeyFromObject(extensionProfile), cached)).To(Succeed())
+				return cached.Spec.Components[0].Versions[index].Lifecycle
+			}).Should(HaveLen(2))
+		}
+
+		BeforeEach(func() {
+			shoot.Spec.Extensions[0].AutoUpdate = &gardencorev1beta1.ExtensionAutoUpdate{Enabled: false}
+		})
+
+		It("should force-update the component even if auto-update is disabled", func() {
+			expireVersion(0)
+			triggerMaintenance()
+
+			Expect(componentVersion()).To(Equal("3.1.1"))
+			expectLastMaintenance(shoot, gardencorev1beta1.LastOperationStateSucceeded, "Extension component version expired - force update required")
+		})
+
+		Context("without a compatible target version", func() {
+			BeforeEach(func() {
+				shoot.Spec.Extensions[0].Components[0].Version = new("3.2.0")
+			})
+
+			It("should keep the version and mark the maintenance as failed", func() {
+				expireVersion(3)
+				triggerMaintenance()
+
+				Expect(componentVersion()).To(Equal("3.2.0"))
+				expectLastMaintenance(shoot, gardencorev1beta1.LastOperationStateFailed, "version maintenance failed")
+				Expect(shoot.Status.LastMaintenance.FailureReason).To(PointTo(ContainSubstring(`cannot perform forceful update of expired version "3.2.0"`)))
 			})
 		})
 	})
