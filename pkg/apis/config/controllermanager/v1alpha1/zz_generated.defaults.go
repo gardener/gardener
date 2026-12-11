@@ -39,6 +39,9 @@ func SetObjectDefaults_ControllerManagerConfiguration(in *ControllerManagerConfi
 	if in.Controllers.NamespacedCloudProfile != nil {
 		SetDefaults_NamespacedCloudProfileControllerConfiguration(in.Controllers.NamespacedCloudProfile)
 	}
+	if in.Controllers.ExtensionProfile != nil {
+		SetDefaults_ExtensionProfileControllerConfiguration(in.Controllers.ExtensionProfile)
+	}
 	if in.Controllers.ControllerDeployment != nil {
 		SetDefaults_ControllerDeploymentControllerConfiguration(in.Controllers.ControllerDeployment)
 	}

@@ -2228,6 +2228,9 @@ const (
 	ShootEventImageVersionMaintenance = "MachineImageVersionMaintenance"
 	// ShootEventK8sVersionMaintenance indicates that a maintenance operation regarding the K8s version has been performed.
 	ShootEventK8sVersionMaintenance = "KubernetesVersionMaintenance"
+	// ShootEventExtensionComponentVersionMaintenance indicates that a maintenance operation regarding an extension
+	// component version has been performed.
+	ShootEventExtensionComponentVersionMaintenance = "ExtensionComponentVersionMaintenance"
 	// ShootEventHibernationEnabled indicates that hibernation started.
 	ShootEventHibernationEnabled = "Hibernated"
 	// ShootEventHibernationDisabled indicates that hibernation ended.

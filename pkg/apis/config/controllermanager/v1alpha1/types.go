@@ -60,6 +60,9 @@ type ControllerManagerControllerConfiguration struct {
 	// NamespacedCloudProfile defines the configuration of the NamespacedCloudProfile controller.
 	// +optional
 	NamespacedCloudProfile *NamespacedCloudProfileControllerConfiguration `json:"namespacedCloudProfile,omitempty"`
+	// ExtensionProfile defines the configuration of the ExtensionProfile controller.
+	// +optional
+	ExtensionProfile *ExtensionProfileControllerConfiguration `json:"extensionProfile,omitempty"`
 	// ControllerDeployment defines the configuration of the ControllerDeployment controller.
 	// +optional
 	ControllerDeployment *ControllerDeploymentControllerConfiguration `json:"controllerDeployment,omitempty"`
@@ -171,6 +174,15 @@ type CloudProfileControllerConfiguration struct {
 // NamespacedCloudProfileControllerConfiguration defines the configuration of the NamespacedCloudProfile
 // controller.
 type NamespacedCloudProfileControllerConfiguration struct {
+	// ConcurrentSyncs is the number of workers used for the controller to work on
+	// events.
+	// +optional
+	ConcurrentSyncs *int32 `json:"concurrentSyncs,omitempty"`
+}
+
+// ExtensionProfileControllerConfiguration defines the configuration of the ExtensionProfile
+// controller.
+type ExtensionProfileControllerConfiguration struct {
 	// ConcurrentSyncs is the number of workers used for the controller to work on
 	// events.
 	// +optional

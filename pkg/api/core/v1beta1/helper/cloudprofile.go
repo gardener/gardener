@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/Masterminds/semver/v3"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
 
 	"github.com/gardener/gardener/pkg/api"
@@ -134,34 +133,31 @@ func VersionIsDeprecated(version gardencorev1beta1.ExpirableVersion) bool {
 // or expiration date of any Kubernetes version or MachineImageVersion in the given <cloudProfile>.
 // If no future lifecycle start is found, it returns 0.
 func DurationUntilNextVersionTransition(cloudProfileSpec *gardencorev1beta1.CloudProfileSpec, now time.Time) time.Duration {
+	versions := slices.Clone(cloudProfileSpec.Kubernetes.Versions)
+	for _, image := range cloudProfileSpec.MachineImages {
+		versions = append(versions, ToExpirableVersions(image.Versions)...)
+	}
+
+	return durationUntilNextLifecycleTransition(versions, now)
+}
+
+// durationUntilNextLifecycleTransition returns the duration until the next lifecycle stage of the given versions
+// starts. Returns 0 if there is no upcoming transition.
+func durationUntilNextLifecycleTransition(versions []gardencorev1beta1.ExpirableVersion, now time.Time) time.Duration {
 	var next time.Time
 
-	evaluate := func(t *metav1.Time) {
-		if t == nil {
-			return
-		}
+	for _, version := range versions {
+		for _, stage := range ToLifecycleStages(version) {
+			if stage.StartTime == nil {
+				continue
+			}
 
-		isInFuture := now.Before(t.Time)
-		isBeforeNext := next.IsZero() || next.After(t.Time)
+			isInFuture := now.Before(stage.StartTime.Time)
+			isBeforeNext := next.IsZero() || next.After(stage.StartTime.Time)
 
-		if isInFuture && isBeforeNext {
-			next = t.Time
-		}
-	}
-
-	evaluateVersion := func(v gardencorev1beta1.ExpirableVersion) {
-		for _, stage := range ToLifecycleStages(v) {
-			evaluate(stage.StartTime)
-		}
-	}
-
-	for _, version := range cloudProfileSpec.Kubernetes.Versions {
-		evaluateVersion(version)
-	}
-
-	for _, image := range cloudProfileSpec.MachineImages {
-		for _, version := range image.Versions {
-			evaluateVersion(version.ExpirableVersion)
+			if isInFuture && isBeforeNext {
+				next = stage.StartTime.Time
+			}
 		}
 	}
 

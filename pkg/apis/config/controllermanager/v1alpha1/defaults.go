@@ -159,6 +159,13 @@ func SetDefaults_NamespacedCloudProfileControllerConfiguration(obj *NamespacedCl
 	}
 }
 
+// SetDefaults_ExtensionProfileControllerConfiguration sets defaults for the ExtensionProfileControllerConfiguration.
+func SetDefaults_ExtensionProfileControllerConfiguration(obj *ExtensionProfileControllerConfiguration) {
+	if obj.ConcurrentSyncs == nil {
+		obj.ConcurrentSyncs = new(DefaultControllerConcurrentSyncs)
+	}
+}
+
 // SetDefaults_ControllerDeploymentControllerConfiguration sets defaults for the ControllerDeploymentControllerConfiguration.
 func SetDefaults_ControllerDeploymentControllerConfiguration(obj *ControllerDeploymentControllerConfiguration) {
 	if obj.ConcurrentSyncs == nil {
@@ -342,6 +349,9 @@ func SetDefaults_ControllerManagerControllerConfiguration(obj *ControllerManager
 	}
 	if obj.NamespacedCloudProfile == nil {
 		obj.NamespacedCloudProfile = &NamespacedCloudProfileControllerConfiguration{}
+	}
+	if obj.ExtensionProfile == nil {
+		obj.ExtensionProfile = &ExtensionProfileControllerConfiguration{}
 	}
 	if obj.ControllerDeployment == nil {
 		obj.ControllerDeployment = &ControllerDeploymentControllerConfiguration{}
