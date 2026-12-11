@@ -197,6 +197,8 @@ spec:
   #       minAllowed:
   #         cpu: "1"
   #         memory: 3Gi
+  # kubeAPIServerExposure:
+  #   loadBalancingMode: l7 # or l4, defaults to l7 (l4 for self-hosted shoots)
   # kubeAPIServer:
   #   eventTTL: 1h
   #   featureGates:
