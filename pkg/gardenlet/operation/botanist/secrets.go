@@ -370,14 +370,22 @@ func (b *Botanist) generateSSHKeypair(ctx context.Context) error {
 }
 
 func (b *Botanist) generateObservabilityIngressPassword(ctx context.Context) error {
-	secret, err := b.SecretsManager.Generate(ctx, &secretsutils.BasicAuthSecretConfig{
+	_, err := b.SecretsManager.Generate(ctx, &secretsutils.BasicAuthSecretConfig{
 		Name:           v1beta1constants.SecretNameObservabilityIngressUsers,
 		Format:         secretsutils.BasicAuthFormatNormal,
 		Username:       "admin",
 		PasswordLength: 32,
 	}, secretsmanager.Persist(), secretsmanager.Rotate(secretsmanager.InPlace))
-	if err != nil {
-		return err
+	return err
+}
+
+// SyncObservabilityCredentialsToGarden syncs the observability ingress credentials to the project namespace in the
+// garden cluster. It must only be called after the `istio-basic-auth-server` has been rolled out: When the credentials
+// are rotated, it keeps accepting only the old password until it has been rolled out.
+func (b *Botanist) SyncObservabilityCredentialsToGarden(ctx context.Context) error {
+	secret, found := b.SecretsManager.Get(v1beta1constants.SecretNameObservabilityIngressUsers)
+	if !found {
+		return fmt.Errorf("secret %q not found", v1beta1constants.SecretNameObservabilityIngressUsers)
 	}
 
 	annotations := map[string]string{

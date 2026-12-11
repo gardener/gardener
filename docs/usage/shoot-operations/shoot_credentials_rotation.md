@@ -296,6 +296,8 @@ This operation is not allowed for `Shoot`s that are already marked for deletion.
 kubectl -n <shoot-namespace> annotate shoot <shoot-name> gardener.cloud/operation=rotate-observability-credentials
 ```
 
+The `<shoot-name>.monitoring` `Secret` is updated with the new credentials only once they are accepted by the observability endpoints.
+
 > You can check the `.status.credentials.rotation.observability` field in the `Shoot` to see when the rotation was last initiated and last completed.
 
 ### SSH Key Pair for Worker Nodes
