@@ -6,6 +6,8 @@ package webhook_test
 
 import (
 	"context"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -256,6 +258,126 @@ users:
 
 			_, isClient := val.(client.Client)
 			Expect(isClient).To(BeTrue())
+		})
+
+		It("should derive the shoot namespace from the verified client certificate", func() {
+			mutator := &mutatorWantsShootClient{MockMutator: extensionsmockwebhook.NewMockMutator(ctrl)}
+
+			ctxWithClient := context.Background()
+			mutator.MockMutator.EXPECT().Mutate(gomock.Any(), svc, nil).DoAndReturn(func(ctx context.Context, _ client.Object, _ client.Object) error {
+				ctxWithClient = ctx
+				return nil
+			})
+
+			h, err := NewBuilder(mgr, logger).WithMutator(mutator, objTypes...).Build()
+			Expect(err).NotTo(HaveOccurred())
+
+			controlPlaneNamespace := "shoot--test--test"
+			// The certificate - not any pod IP - determines the namespace, so no kube-apiserver pod is created.
+			ctxWithCert := context.WithValue(context.Background(), VerifiedClientCertContextKey{}, &x509.Certificate{
+				Subject: pkix.Name{
+					CommonName:   controlPlaneNamespace,
+					Organization: []string{"gardener.cloud:extensions:apiserver-webhook"},
+				},
+			})
+
+			Expect(fakeClient.Create(context.Background(), &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "gardener",
+					Namespace: controlPlaneNamespace,
+				},
+				Data: map[string][]byte{"kubeconfig": []byte(`apiVersion: v1
+clusters:
+- cluster:
+    server: https://localhost
+  name: test
+contexts:
+- context:
+    cluster: test
+    user: test
+  name: test
+current-context: test
+kind: Config
+preferences: {}
+users:
+- name: test
+  user: {}
+`)},
+			})).To(Succeed())
+
+			resp := h.Handle(ctxWithCert, req)
+			Expect(resp).To(Equal(admission.Response{
+				AdmissionResponse: admissionv1.AdmissionResponse{
+					Allowed: true,
+					Result: &metav1.Status{
+						Code: 200,
+					},
+				},
+			}))
+
+			val := ctxWithClient.Value(ShootClientContextKey{})
+			Expect(val).NotTo(BeNil())
+			_, isClient := val.(client.Client)
+			Expect(isClient).To(BeTrue())
+		})
+
+		It("should fall back to the source IP when the verified certificate lacks the organization marker", func() {
+			mutator := &mutatorWantsShootClient{MockMutator: extensionsmockwebhook.NewMockMutator(ctrl)}
+
+			ctxWithClient := context.Background()
+			mutator.MockMutator.EXPECT().Mutate(gomock.Any(), svc, nil).DoAndReturn(func(ctx context.Context, _ client.Object, _ client.Object) error {
+				ctxWithClient = ctx
+				return nil
+			})
+
+			h, err := NewBuilder(mgr, logger).WithMutator(mutator, objTypes...).Build()
+			Expect(err).NotTo(HaveOccurred())
+
+			controlPlaneNamespace := "shoot--test--test"
+			ipAddress := "100.64.0.10"
+			ctx := context.WithValue(context.Background(), VerifiedClientCertContextKey{}, &x509.Certificate{
+				Subject: pkix.Name{CommonName: "some-other-namespace"},
+			})
+			ctx = context.WithValue(ctx, RemoteAddrContextKey{}, ipAddress)
+
+			Expect(fakeClient.Create(context.Background(), &corev1.Pod{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "kube-apiserver",
+					Namespace: controlPlaneNamespace,
+					Labels:    map[string]string{"app": "kubernetes", "role": "apiserver"},
+				},
+				Status: corev1.PodStatus{PodIP: ipAddress},
+			})).To(Succeed())
+
+			Expect(fakeClient.Create(context.Background(), &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "gardener",
+					Namespace: controlPlaneNamespace,
+				},
+				Data: map[string][]byte{"kubeconfig": []byte(`apiVersion: v1
+clusters:
+- cluster:
+    server: https://localhost
+  name: test
+contexts:
+- context:
+    cluster: test
+    user: test
+  name: test
+current-context: test
+kind: Config
+preferences: {}
+users:
+- name: test
+  user: {}
+`)},
+			})).To(Succeed())
+
+			resp := h.Handle(ctx, req)
+			Expect(resp.Allowed).To(BeTrue())
+
+			val := ctxWithClient.Value(ShootClientContextKey{})
+			Expect(val).NotTo(BeNil())
 		})
 
 		It("should inject the cluster object into the context", func() {

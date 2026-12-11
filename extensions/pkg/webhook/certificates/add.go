@@ -6,6 +6,7 @@ package certificates
 
 import (
 	"context"
+	"crypto/x509"
 	"fmt"
 	"sync/atomic"
 	"time"
@@ -76,6 +77,20 @@ func AddCertificateManagementToManager(
 		Identity:         identity,
 	}).AddToManager(ctx, mgr, sourceCluster); err != nil {
 		return fmt.Errorf("failed to add webhook server certificate reloader: %w", err)
+	}
+
+	// thirdly, add reloader that assembles the pool of client CAs for authenticating shoot kube-apiserver calls and
+	// configures the webhook server to verify presented client certificates against it (running in all replicas).
+	// This is only relevant for extensions serving shoot webhooks - components serving only seed or garden webhooks
+	// (e.g. `gardener-operator` or admission components) neither receive shoot kube-apiserver calls nor have permissions
+	// to list namespaces in their cluster.
+	if shootWebhookConfigs != nil && shootWebhookConfigs.HasWebhookConfig() {
+		if err := (&clientCAReloader{
+			SyncPeriod: DefaultSyncPeriod,
+			clientCAs:  &atomic.Pointer[x509.CertPool]{},
+		}).AddToManager(ctx, mgr, sourceCluster); err != nil {
+			return fmt.Errorf("failed to add webhook client CA reloader: %w", err)
+		}
 	}
 
 	return nil

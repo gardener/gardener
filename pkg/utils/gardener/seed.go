@@ -153,6 +153,45 @@ func RequiredExtensionsReady(ctx context.Context, gardenClient client.Client, se
 	return nil
 }
 
+// ExtensionNamespacesForShoot returns the names of the seed namespaces of all extension controllers responsible for any
+// of the given required extensions of the shoot. These are the namespaces hosting the extension webhook servers the
+// shoot kube-apiserver may call.
+func ExtensionNamespacesForShoot(ctx context.Context, gardenClient client.Client, seed *gardencorev1beta1.Seed, shoot *gardencorev1beta1.Shoot, requiredExtensions sets.Set[string]) ([]string, error) {
+	var fieldSelector client.ListOption
+	if seed != nil {
+		fieldSelector = client.MatchingFields{core.SeedRefName: seed.Name}
+	} else if shoot != nil {
+		fieldSelector = client.MatchingFields{core.ShootRefName: shoot.Name, core.ShootRefNamespace: shoot.Namespace}
+	}
+
+	controllerInstallationList := &gardencorev1beta1.ControllerInstallationList{}
+	if err := gardenClient.List(ctx, controllerInstallationList, fieldSelector); err != nil {
+		return nil, err
+	}
+
+	namespaces := sets.New[string]()
+	for _, controllerInstallation := range controllerInstallationList.Items {
+		controllerRegistration := &gardencorev1beta1.ControllerRegistration{}
+		if err := gardenClient.Get(ctx, client.ObjectKey{Name: controllerInstallation.Spec.RegistrationRef.Name}, controllerRegistration); err != nil {
+			return nil, err
+		}
+
+		for _, kindType := range requiredExtensions.UnsortedList() {
+			extensionKind, extensionType, err := ExtensionKindAndTypeForID(kindType)
+			if err != nil {
+				return nil, err
+			}
+
+			if helper.IsResourceSupported(controllerRegistration.Spec.Resources, extensionKind, extensionType) {
+				namespaces.Insert(NamespaceNameForControllerInstallation(&controllerInstallation))
+				break
+			}
+		}
+	}
+
+	return sets.List(namespaces), nil
+}
+
 // GetIPStackForSeed returns the value for the AnnotationKeyIPStack annotation based on the given seed.
 // It falls back to IPv4 if no IP families are available.
 func GetIPStackForSeed(seed *gardencorev1beta1.Seed) string {

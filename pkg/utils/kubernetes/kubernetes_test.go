@@ -33,6 +33,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/rest"
 	fakerestclient "k8s.io/client-go/rest/fake"
+	clientcmdlatest "k8s.io/client-go/tools/clientcmd/api/latest"
 	clientcmdv1 "k8s.io/client-go/tools/clientcmd/api/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -1144,6 +1145,67 @@ var _ = Describe("kubernetes", func() {
 					},
 				}},
 			}))
+		})
+	})
+
+	Describe("#MergeAuthInfosIntoKubeconfig", func() {
+		var (
+			ourAuthInfos = []clientcmdv1.NamedAuthInfo{
+				{Name: "*.extension-foo", AuthInfo: clientcmdv1.AuthInfo{ClientCertificateData: []byte("cert"), ClientKeyData: []byte("key")}},
+				{Name: "*.extension-bar", AuthInfo: clientcmdv1.AuthInfo{ClientCertificateData: []byte("cert"), ClientKeyData: []byte("key")}},
+			}
+
+			decode = func(raw []byte) *clientcmdv1.Config {
+				config := &clientcmdv1.Config{}
+				_, _, err := clientcmdlatest.Codec.Decode(raw, nil, config)
+				Expect(err).NotTo(HaveOccurred())
+				return config
+			}
+			encode = func(config *clientcmdv1.Config) []byte {
+				raw, err := runtime.Encode(clientcmdlatest.Codec, config)
+				Expect(err).NotTo(HaveOccurred())
+				return raw
+			}
+		)
+
+		It("should add our AuthInfos to an empty kubeconfig", func() {
+			merged, err := MergeAuthInfosIntoKubeconfig(nil, ourAuthInfos)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(decode(merged).AuthInfos).To(ConsistOf(ourAuthInfos))
+		})
+
+		It("should merge our AuthInfos into a user-supplied kubeconfig and preserve the user's entries", func() {
+			userConfig := &clientcmdv1.Config{AuthInfos: []clientcmdv1.NamedAuthInfo{
+				{Name: "*", AuthInfo: clientcmdv1.AuthInfo{Token: "user-token"}},
+				{Name: "webhook.example.com", AuthInfo: clientcmdv1.AuthInfo{Token: "user-webhook-token"}},
+			}}
+
+			merged, err := MergeAuthInfosIntoKubeconfig(encode(userConfig), ourAuthInfos)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(decode(merged).AuthInfos).To(ConsistOf(append([]clientcmdv1.NamedAuthInfo{
+				{Name: "*", AuthInfo: clientcmdv1.AuthInfo{Token: "user-token"}},
+				{Name: "webhook.example.com", AuthInfo: clientcmdv1.AuthInfo{Token: "user-webhook-token"}},
+			}, ourAuthInfos...)))
+		})
+
+		It("should override an existing AuthInfo with the same name", func() {
+			userConfig := &clientcmdv1.Config{AuthInfos: []clientcmdv1.NamedAuthInfo{
+				{Name: "*.extension-foo", AuthInfo: clientcmdv1.AuthInfo{Token: "stale"}},
+			}}
+
+			merged, err := MergeAuthInfosIntoKubeconfig(encode(userConfig), ourAuthInfos)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(decode(merged).AuthInfos).To(ConsistOf(ourAuthInfos))
+		})
+
+		It(fmt.Sprintf("should refuse to merge an AuthInfo with the %q catch-all name", "*"), func() {
+			_, err := MergeAuthInfosIntoKubeconfig(nil, []clientcmdv1.NamedAuthInfo{{Name: "*"}})
+			Expect(err).To(MatchError(ContainSubstring("catch-all name")))
+		})
+
+		It("should return an error for an undecodable kubeconfig", func() {
+			_, err := MergeAuthInfosIntoKubeconfig([]byte("not a kubeconfig"), ourAuthInfos)
+			Expect(err).To(HaveOccurred())
 		})
 	})
 
