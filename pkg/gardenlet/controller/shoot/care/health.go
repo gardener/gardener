@@ -918,9 +918,9 @@ func CheckForExpiredNodeLeases(nodeList *corev1.NodeList, leaseList *coordinatio
 // CheckNodesScaling checks whether cluster nodes are in a rolling update or being scaled up or down. If scaling is in progress, it returns a string describing the action. An error is returned if any failure occurs.
 func CheckNodesScaling(ctx context.Context, seedClient client.Client, nodeList []*corev1.Node, machineDeploymentList *machinev1alpha1.MachineDeploymentList, controlPlaneNamespace string) (string, error) {
 	var (
-		readyAndSchedulableNodes int
-		registeredNodes          = len(nodeList)
-		desiredMachines          = getDesiredMachineCount(machineDeploymentList.Items)
+		readyNodes      int
+		registeredNodes = len(nodeList)
+		desiredMachines = getDesiredMachineCount(machineDeploymentList.Items)
 	)
 
 	var preservedUnhealthyNodes int
@@ -929,21 +929,18 @@ func CheckNodesScaling(ctx context.Context, seedClient client.Client, nodeList [
 			preservedUnhealthyNodes++
 			continue
 		}
-		if node.Spec.Unschedulable {
-			continue
-		}
 		for _, condition := range node.Status.Conditions {
 			if condition.Type == corev1.NodeReady && condition.Status == corev1.ConditionTrue {
-				readyAndSchedulableNodes++
+				readyNodes++
 				break
 			}
 		}
 	}
 
-	// Skip checks if all shoot nodes are ready and match the target node number and if there are no ongoing node drains.
-	// Preserved unhealthy nodes are intentionally cordoned and not-ready, so they are excluded from readyAndSchedulableNodes
+	// Skip checks if all shoot nodes are ready and match the target node number.
+	// Preserved unhealthy nodes are intentionally not-ready, so they are excluded from readyNodes
 	// but count toward registeredNodes; treat them as satisfying their "slot" for the purposes of this early-out.
-	if registeredNodes == desiredMachines && readyAndSchedulableNodes+preservedUnhealthyNodes == desiredMachines {
+	if registeredNodes == desiredMachines && readyNodes+preservedUnhealthyNodes == desiredMachines {
 		return "", nil
 	}
 
@@ -971,21 +968,21 @@ func CheckNodesScaling(ctx context.Context, seedClient client.Client, nodeList [
 
 	if checkRollingUpdate {
 		// Use the checkNodesScalingUp function since it checks for machines that may be stuck in the pending state, which can happen when rolling out critical components that are stuck.
-		if err := checkNodesScalingUp(machineList, readyAndSchedulableNodes, desiredMachines); err != nil {
+		if err := checkNodesScalingUp(machineList, readyNodes, desiredMachines); err != nil {
 			return "NodesRollOutScalingUp", err
 		}
 	}
 
 	if registeredNodes < desiredMachines {
-		if err := checkNodesScalingUp(machineList, readyAndSchedulableNodes, desiredMachines); err != nil {
+		if err := checkNodesScalingUp(machineList, readyNodes, desiredMachines); err != nil {
 			return "NodesScalingUp", err
 		}
 	}
 
 	// Report reason "NodesRollOutScalingUp" if enough nodes are registered and not enough are ready (still starting required pods, lost connection).
 	// Preserved unhealthy nodes are intentionally not ready; exclude them from this check.
-	if readyAndSchedulableNodes+preservedUnhealthyNodes < desiredMachines {
-		if err := checkNodesScalingUp(machineList, readyAndSchedulableNodes, desiredMachines); err != nil {
+	if readyNodes+preservedUnhealthyNodes < desiredMachines {
+		if err := checkNodesScalingUp(machineList, readyNodes, desiredMachines); err != nil {
 			return "NodesRollOutScalingUp", err
 		}
 	}

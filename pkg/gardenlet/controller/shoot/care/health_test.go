@@ -928,7 +928,7 @@ var _ = Describe("health check", func() {
 				Expect(err).To(MatchError(ContainSubstring("not enough ready worker nodes registered in the cluster")))
 			})
 
-			It("should return an error when the only registered node is ready but unschedulable (cordoned)", func() {
+			It("should not return an error when the only registered node is ready but unschedulable (cordoned)", func() {
 				machineList := &machinev1alpha1.MachineList{
 					Items: []machinev1alpha1.Machine{
 						{
@@ -942,7 +942,8 @@ var _ = Describe("health check", func() {
 				for _, machine := range machineList.Items {
 					Expect(fakeClient.Create(ctx, &machine)).To(Succeed())
 				}
-				// One node is registered and Ready but cordoned (unschedulable) - it must NOT count as ready+schedulable.
+				// One node is registered and Ready but cordoned (unschedulable). Cordoning does not affect node readiness,
+				// hence it must still count as ready.
 				nodeList := []*corev1.Node{
 					{
 						Spec: corev1.NodeSpec{Unschedulable: true},
@@ -962,8 +963,8 @@ var _ = Describe("health check", func() {
 					},
 				}
 				msg, err := CheckNodesScaling(ctx, fakeClient, nodeList, machineDeploymentList, controlPlaneNamespace)
-				Expect(msg).To(Equal("NodesRollOutScalingUp"))
-				Expect(err).To(MatchError(ContainSubstring("not enough ready worker nodes registered in the cluster")))
+				Expect(msg).To(BeEmpty())
+				Expect(err).NotTo(HaveOccurred())
 			})
 
 			It("should return progressing when detecting a regular scale up (pending status)", func() {
