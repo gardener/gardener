@@ -154,15 +154,38 @@ var _ = Describe("CertificateSigningRequest Approver Controller tests", func() {
 				)
 			})
 
-			It("should approve the CSR", func() {
-				Eventually(func(g Gomega) {
-					g.Expect(testClientKubelet.Get(ctx, client.ObjectKeyFromObject(csr), csr)).To(Succeed())
-					g.Expect(csr.Status.Conditions).To(ContainElement(And(
-						HaveField("Type", certificatesv1.CertificateApproved),
-						HaveField("Reason", "RequestApproved"),
-						HaveField("Message", "Approving kubelet server certificate CSR (all checks passed)"),
-					)))
-				}).Should(Succeed())
+			runTest := func() {
+				It("should approve the CSR", func() {
+					Eventually(func(g Gomega) {
+						g.Expect(testClientKubelet.Get(ctx, client.ObjectKeyFromObject(csr), csr)).To(Succeed())
+						g.Expect(csr.Status.Conditions).To(ContainElement(And(
+							HaveField("Type", certificatesv1.CertificateApproved),
+							HaveField("Reason", "RequestApproved"),
+							HaveField("Message", "Approving kubelet server certificate CSR (all checks passed)"),
+						)))
+					}).Should(Succeed())
+				})
+			}
+
+			runTest()
+
+			Context("another node reports no colliding IP address", func() {
+				BeforeEach(func() {
+					peer := &corev1.Node{
+						ObjectMeta: metav1.ObjectMeta{
+							Name:   nodeName + "-peer",
+							Labels: map[string]string{testID: testRunID},
+						},
+					}
+					createNode(peer)
+					patchNodeAddresses(peer,
+						corev1.NodeAddress{Type: corev1.NodeHostName, Address: ip1},
+						corev1.NodeAddress{Type: corev1.NodeInternalIP, Address: "not-an-ip"},
+						corev1.NodeAddress{Type: corev1.NodeInternalIP, Address: "192.0.2.1"},
+					)
+				})
+
+				runTest()
 			})
 		})
 
@@ -281,6 +304,54 @@ var _ = Describe("CertificateSigningRequest Approver Controller tests", func() {
 				})
 
 				runTest("IP addresses in CSR do not match addresses of type 'InternalIP' or 'ExternalIP' in node object")
+			})
+
+			Context("IP address is also reported by another node", func() {
+				var peer *corev1.Node
+
+				BeforeEach(func() {
+					dnsNames, ips = nil, []net.IP{net.ParseIP(ip1)}
+					createNode(node)
+					createMachine(machine, true)
+					patchNodeAddresses(node, corev1.NodeAddress{Type: corev1.NodeInternalIP, Address: ip1})
+
+					peer = &corev1.Node{
+						ObjectMeta: metav1.ObjectMeta{
+							Name:   nodeName + "-peer",
+							Labels: map[string]string{testID: testRunID},
+						},
+					}
+					createNode(peer)
+				})
+
+				Context("as InternalIP", func() {
+					BeforeEach(func() {
+						patchNodeAddresses(peer, corev1.NodeAddress{Type: corev1.NodeInternalIP, Address: ip1})
+					})
+
+					runTest(`IP address "1.2.3.4" requested by node`)
+				})
+
+				Context("as IPv4-mapped IPv6 ExternalIP", func() {
+					BeforeEach(func() {
+						patchNodeAddresses(peer, corev1.NodeAddress{Type: corev1.NodeExternalIP, Address: "::ffff:" + ip1})
+					})
+
+					runTest(`IP address "1.2.3.4" requested by node`)
+				})
+
+				Context("as IPv6 InternalIP requested after a non-colliding IP", func() {
+					BeforeEach(func() {
+						ips = append(ips, net.ParseIP(ipv6short))
+						patchNodeAddresses(node,
+							corev1.NodeAddress{Type: corev1.NodeInternalIP, Address: ip1},
+							corev1.NodeAddress{Type: corev1.NodeInternalIP, Address: ipv6short},
+						)
+						patchNodeAddresses(peer, corev1.NodeAddress{Type: corev1.NodeInternalIP, Address: ipv6})
+					})
+
+					runTest(`IP address "2080:1000:1000:8ff0::" requested by node`)
+				})
 			})
 		})
 	})

@@ -228,7 +228,44 @@ func (r *Reconciler) mustApproveKubeletServing(ctx context.Context, csr *certifi
 		return "IP addresses in CSR do not match addresses of type 'InternalIP' or 'ExternalIP' in node object", false, nil
 	}
 
+	if len(ipAddressesInCSR) > 0 {
+		nodeList := &corev1.NodeList{}
+		if err := r.TargetClient.List(ctx, nodeList); err != nil {
+			return "", false, fmt.Errorf("failed to list node objects for IP collision check: %w", err)
+		}
+		if reason := findNodeIPCollision(nodeName, ipAddressesInCSR, nodeList.Items); reason != "" {
+			return reason, false, nil
+		}
+	}
+
 	return "all checks passed", true, nil
+}
+
+// findNodeIPCollision returns a denial reason if another node reports one of the requested IPs, or "" otherwise.
+func findNodeIPCollision(nodeName string, requestedIPs []netip.Addr, nodes []corev1.Node) string {
+	requested := sets.New[netip.Addr]()
+	for _, ip := range requestedIPs {
+		requested.Insert(ip.Unmap())
+	}
+
+	for _, node := range nodes {
+		if node.Name == nodeName {
+			continue
+		}
+		for _, address := range node.Status.Addresses {
+			if address.Type != corev1.NodeInternalIP && address.Type != corev1.NodeExternalIP {
+				continue
+			}
+			ip, err := netip.ParseAddr(address.Address)
+			if err != nil {
+				continue
+			}
+			if ip = ip.Unmap(); requested.Has(ip) {
+				return fmt.Sprintf("IP address %q requested by node %q is also reported by node %q", ip, nodeName, node.Name)
+			}
+		}
+	}
+	return ""
 }
 
 func (r *Reconciler) mustApproveKubeAPIServerClient(ctx context.Context, csr *certificatesv1.CertificateSigningRequest, x509cr *x509.CertificateRequest) (string, decision, error) {
