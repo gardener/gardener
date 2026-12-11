@@ -6297,6 +6297,44 @@ string
 </table>
 
 
+<h3 id="kubeapiserverexposure">KubeAPIServerExposure
+</h3>
+
+
+<p>
+(<em>Appears on:</em><a href="#kubernetes">Kubernetes</a>)
+</p>
+
+<p>
+KubeAPIServerExposure contains the settings related to the exposure of Shoot kube-apiservers.
+</p>
+
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+
+<tr>
+<td>
+<code>loadBalancingMode</code></br>
+<em>
+<a href="#loadbalancingmode">LoadBalancingMode</a>
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>LoadBalancingMode defines the load-balancing mode for this Shoot kube-apiserver.</p>
+</td>
+</tr>
+
+</tbody>
+</table>
+
+
 <h3 id="kubecontrollermanagerconfig">KubeControllerManagerConfig
 </h3>
 
@@ -7354,6 +7392,18 @@ string
 <p>ETCD contains configuration for etcds of the shoot cluster.</p>
 </td>
 </tr>
+<tr>
+<td>
+<code>kubeAPIServerExposure</code></br>
+<em>
+<a href="#kubeapiserverexposure">KubeAPIServerExposure</a>
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>KubeAPIServerExposure contains the settings related to the exposure of the Shoot kube-apiserver.</p>
+</td>
+</tr>
 
 </tbody>
 </table>
@@ -7954,6 +8004,20 @@ boolean
 
 </tbody>
 </table>
+
+
+<h3 id="loadbalancingmode">LoadBalancingMode
+</h3>
+<p><em>Underlying type: string</em></p>
+
+
+<p>
+(<em>Appears on:</em><a href="#kubeapiserverexposure">KubeAPIServerExposure</a>)
+</p>
+
+<p>
+LoadBalancingMode describes the load-balancing mode the shoot kube-apiserver is using.
+</p>
 
 
 <h3 id="machine">Machine

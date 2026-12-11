@@ -149,6 +149,7 @@ func GetOpenAPIDefinitions(ref common.ReferenceCallback) map[string]common.OpenA
 		v1beta1.InternalSecret{}.OpenAPIModelName():                               schema_pkg_apis_core_v1beta1_InternalSecret(ref),
 		v1beta1.InternalSecretList{}.OpenAPIModelName():                           schema_pkg_apis_core_v1beta1_InternalSecretList(ref),
 		v1beta1.KubeAPIServerConfig{}.OpenAPIModelName():                          schema_pkg_apis_core_v1beta1_KubeAPIServerConfig(ref),
+		v1beta1.KubeAPIServerExposure{}.OpenAPIModelName():                        schema_pkg_apis_core_v1beta1_KubeAPIServerExposure(ref),
 		v1beta1.KubeControllerManagerConfig{}.OpenAPIModelName():                  schema_pkg_apis_core_v1beta1_KubeControllerManagerConfig(ref),
 		v1beta1.KubeProxyConfig{}.OpenAPIModelName():                              schema_pkg_apis_core_v1beta1_KubeProxyConfig(ref),
 		v1beta1.KubeSchedulerConfig{}.OpenAPIModelName():                          schema_pkg_apis_core_v1beta1_KubeSchedulerConfig(ref),
@@ -5663,6 +5664,26 @@ func schema_pkg_apis_core_v1beta1_KubeAPIServerConfig(ref common.ReferenceCallba
 	}
 }
 
+func schema_pkg_apis_core_v1beta1_KubeAPIServerExposure(ref common.ReferenceCallback) common.OpenAPIDefinition {
+	return common.OpenAPIDefinition{
+		Schema: spec.Schema{
+			SchemaProps: spec.SchemaProps{
+				Description: "KubeAPIServerExposure contains the settings related to the exposure of Shoot kube-apiservers.",
+				Type:        []string{"object"},
+				Properties: map[string]spec.Schema{
+					"loadBalancingMode": {
+						SchemaProps: spec.SchemaProps{
+							Description: "LoadBalancingMode defines the load-balancing mode for this Shoot kube-apiserver.",
+							Type:        []string{"string"},
+							Format:      "",
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
 func schema_pkg_apis_core_v1beta1_KubeControllerManagerConfig(ref common.ReferenceCallback) common.OpenAPIDefinition {
 	return common.OpenAPIDefinition{
 		Schema: spec.Schema{
@@ -6271,11 +6292,17 @@ func schema_pkg_apis_core_v1beta1_Kubernetes(ref common.ReferenceCallback) commo
 							Ref:         ref(v1beta1.ETCD{}.OpenAPIModelName()),
 						},
 					},
+					"kubeAPIServerExposure": {
+						SchemaProps: spec.SchemaProps{
+							Description: "KubeAPIServerExposure contains the settings related to the exposure of the Shoot kube-apiserver.",
+							Ref:         ref(v1beta1.KubeAPIServerExposure{}.OpenAPIModelName()),
+						},
+					},
 				},
 			},
 		},
 		Dependencies: []string{
-			v1beta1.ClusterAutoscaler{}.OpenAPIModelName(), v1beta1.ETCD{}.OpenAPIModelName(), v1beta1.KubeAPIServerConfig{}.OpenAPIModelName(), v1beta1.KubeControllerManagerConfig{}.OpenAPIModelName(), v1beta1.KubeProxyConfig{}.OpenAPIModelName(), v1beta1.KubeSchedulerConfig{}.OpenAPIModelName(), v1beta1.KubeletConfig{}.OpenAPIModelName(), v1beta1.VerticalPodAutoscaler{}.OpenAPIModelName()},
+			v1beta1.ClusterAutoscaler{}.OpenAPIModelName(), v1beta1.ETCD{}.OpenAPIModelName(), v1beta1.KubeAPIServerConfig{}.OpenAPIModelName(), v1beta1.KubeAPIServerExposure{}.OpenAPIModelName(), v1beta1.KubeControllerManagerConfig{}.OpenAPIModelName(), v1beta1.KubeProxyConfig{}.OpenAPIModelName(), v1beta1.KubeSchedulerConfig{}.OpenAPIModelName(), v1beta1.KubeletConfig{}.OpenAPIModelName(), v1beta1.VerticalPodAutoscaler{}.OpenAPIModelName()},
 	}
 }
 
