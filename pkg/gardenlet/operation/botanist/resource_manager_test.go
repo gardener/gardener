@@ -32,8 +32,10 @@ import (
 	"github.com/gardener/gardener/pkg/component/shared"
 	"github.com/gardener/gardener/pkg/gardenlet/operation"
 	. "github.com/gardener/gardener/pkg/gardenlet/operation/botanist"
+	gardenpkg "github.com/gardener/gardener/pkg/gardenlet/operation/garden"
 	seedpkg "github.com/gardener/gardener/pkg/gardenlet/operation/seed"
 	shootpkg "github.com/gardener/gardener/pkg/gardenlet/operation/shoot"
+	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
 	fakesecretsmanager "github.com/gardener/gardener/pkg/utils/secrets/manager/fake"
 	"github.com/gardener/gardener/pkg/utils/test"
 	. "github.com/gardener/gardener/pkg/utils/test/matchers"
@@ -73,7 +75,23 @@ var _ = Describe("ResourceManager", func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			Expect(resourceManager.GetValues().PodTopologySpreadConstraintsEnabled).To(BeFalse())
+			Expect(resourceManager.GetValues().KubeAPIServerEndpointsEnabled).To(BeFalse())
 			Expect(resourceManager.GetValues().MachineNamespace).To(HaveValue(Equal("shoot--foo--bar")))
+		})
+
+		It("should set KubeAPIServerEndpointsEnabled=true when ShootUsesDNS is true for a hosted shoot", func() {
+			botanist.Garden = &gardenpkg.Garden{
+				InternalDomain: &gardenerutils.Domain{Provider: "local"},
+			}
+			botanist.Shoot.ExternalDomain = &gardenerutils.Domain{Provider: "local"}
+			botanist.Shoot.GetInfo().Spec.DNS = &gardencorev1beta1.DNS{
+				Domain: new("foo.local.gardener.cloud"),
+			}
+
+			resourceManager, err := botanist.DefaultResourceManager()
+			Expect(resourceManager).NotTo(BeNil())
+			Expect(err).NotTo(HaveOccurred())
+			Expect(resourceManager.GetValues().KubeAPIServerEndpointsEnabled).To(BeTrue())
 		})
 
 		It("should consider node toleration configuration", func() {
@@ -150,12 +168,21 @@ var _ = Describe("ResourceManager", func() {
 
 			Context("managed infrastructure", func() {
 				It("should correctly configure the resource-manager component", func() {
+					botanist.Garden = &gardenpkg.Garden{
+						InternalDomain: &gardenerutils.Domain{Provider: "local"},
+					}
+					botanist.Shoot.ExternalDomain = &gardenerutils.Domain{Provider: "local"}
+					botanist.Shoot.GetInfo().Spec.DNS = &gardencorev1beta1.DNS{
+						Domain: new("foo.local.gardener.cloud"),
+					}
+
 					resourceManager, err := botanist.DefaultResourceManager()
 					Expect(resourceManager).NotTo(BeNil())
 					Expect(err).NotTo(HaveOccurred())
 
 					Expect(resourceManager.GetValues().MachineNamespace).To(HaveValue(Equal("kube-system")))
 					Expect(resourceManager.GetValues().IsSelfHostedShoot).To(BeTrue())
+					Expect(resourceManager.GetValues().KubeAPIServerEndpointsEnabled).To(BeFalse())
 					Expect(resourceManager.GetValues().SystemComponentTolerations).To(ContainElement(HaveField("Key", "node-role.kubernetes.io/control-plane")))
 				})
 

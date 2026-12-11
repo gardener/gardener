@@ -24,6 +24,7 @@ import (
 	"github.com/gardener/gardener/pkg/resourcemanager/controller/garbagecollector"
 	"github.com/gardener/gardener/pkg/resourcemanager/controller/health"
 	"github.com/gardener/gardener/pkg/resourcemanager/controller/istioclusterconfiguration"
+	"github.com/gardener/gardener/pkg/resourcemanager/controller/kubeapiserverendpoints"
 	"github.com/gardener/gardener/pkg/resourcemanager/controller/managedresource"
 	"github.com/gardener/gardener/pkg/resourcemanager/controller/networkpolicy"
 	"github.com/gardener/gardener/pkg/resourcemanager/controller/node"
@@ -81,6 +82,20 @@ func AddToManager(ctx context.Context, mgr manager.Manager, sourceCluster, targe
 			Config: cfg.Controllers.IstioClusterConfiguration,
 		}).AddToManager(ctx, mgr, targetCluster); err != nil {
 			return fmt.Errorf("failed adding istio cluster configuration controller: %w", err)
+		}
+	}
+
+	if cfg.Controllers.KubeAPIServerEndpoints.Enabled {
+		if cfg.Controllers.KubeAPIServerEndpoints.Namespace == "" {
+			return fmt.Errorf("failed adding kube-apiserver endpoints controller: namespace must be configured")
+		}
+		if sourceCluster == targetCluster {
+			return fmt.Errorf("failed adding kube-apiserver endpoints controller: source and target clusters must differ")
+		}
+		if err := (&kubeapiserverendpoints.Reconciler{
+			SourceNamespace: cfg.Controllers.KubeAPIServerEndpoints.Namespace,
+		}).AddToManager(mgr, sourceCluster, targetCluster); err != nil {
+			return fmt.Errorf("failed adding kube-apiserver endpoints controller: %w", err)
 		}
 	}
 

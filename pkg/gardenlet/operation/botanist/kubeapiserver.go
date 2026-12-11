@@ -158,6 +158,7 @@ func (b *Botanist) computeKubeAPIServerSNIConfig() kubeapiserver.SNIConfig {
 	if b.ShootUsesDNS() {
 		config.Enabled = true
 		config.AdvertiseAddress = b.APIServerClusterIP
+		config.DisableEndpointReconciler = b.ShootUsesExternalKubeAPIServerEndpointReconciler()
 	}
 
 	// Add control plane wildcard certificate to TLS SNI config if it is available.

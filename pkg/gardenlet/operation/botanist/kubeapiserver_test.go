@@ -409,8 +409,29 @@ var _ = Describe("KubeAPIServer", func() {
 						}
 					},
 					kubeapiserver.SNIConfig{
-						Enabled:          true,
-						AdvertiseAddress: apiServerClusterIP,
+						Enabled:                   true,
+						AdvertiseAddress:          apiServerClusterIP,
+						DisableEndpointReconciler: true,
+					},
+				),
+				Entry("both DNS needed for self-hosted shoot",
+					func() {
+						botanist.Garden.InternalDomain = &gardenerutils.Domain{}
+						botanist.Shoot.ExternalDomain = &gardenerutils.Domain{}
+						botanist.Shoot.ExternalClusterDomain = new("some-domain")
+						botanist.Shoot.GetInfo().Spec.DNS = &gardencorev1beta1.DNS{
+							Domain:    new("some-domain"),
+							Providers: []gardencorev1beta1.DNSProvider{{}},
+						}
+						botanist.Shoot.GetInfo().Spec.Provider.Workers = []gardencorev1beta1.Worker{{
+							Name:         "control-plane",
+							ControlPlane: &gardencorev1beta1.WorkerControlPlane{},
+						}}
+					},
+					kubeapiserver.SNIConfig{
+						Enabled:                   true,
+						AdvertiseAddress:          apiServerClusterIP,
+						DisableEndpointReconciler: false,
 					},
 				),
 				Entry("Control plane wildcard certificate available",

@@ -261,6 +261,46 @@ var _ = Describe("Validation", func() {
 				})
 			})
 
+			Context("kube-apiserver endpoints", func() {
+				It("should return errors when namespace and targetClientConnection are missing", func() {
+					conf.Controllers.KubeAPIServerEndpoints.Enabled = true
+
+					Expect(ValidateResourceManagerConfiguration(conf)).To(ConsistOf(
+						PointTo(MatchFields(IgnoreExtras, Fields{
+							"Type":  Equal(field.ErrorTypeRequired),
+							"Field": Equal("controllers.kubeAPIServerEndpoints.namespace"),
+						})),
+						PointTo(MatchFields(IgnoreExtras, Fields{
+							"Type":  Equal(field.ErrorTypeRequired),
+							"Field": Equal("targetClientConnection"),
+						})),
+					))
+				})
+
+				It("should return errors when namespace is not in sourceClientConnection.namespaces", func() {
+					conf.SourceClientConnection.Namespaces = []string{"shoot--foo--bar"}
+					conf.TargetClientConnection = &resourcemanagerconfigv1alpha1.ClientConnection{}
+					conf.Controllers.KubeAPIServerEndpoints.Enabled = true
+					conf.Controllers.KubeAPIServerEndpoints.Namespace = "other-ns"
+
+					Expect(ValidateResourceManagerConfiguration(conf)).To(ConsistOf(
+						PointTo(MatchFields(IgnoreExtras, Fields{
+							"Type":  Equal(field.ErrorTypeInvalid),
+							"Field": Equal("controllers.kubeAPIServerEndpoints.namespace"),
+						})),
+					))
+				})
+
+				It("should succeed when targetClientConnection and namespace are properly configured", func() {
+					conf.SourceClientConnection.Namespaces = []string{"shoot--foo--bar"}
+					conf.TargetClientConnection = &resourcemanagerconfigv1alpha1.ClientConnection{}
+					conf.Controllers.KubeAPIServerEndpoints.Enabled = true
+					conf.Controllers.KubeAPIServerEndpoints.Namespace = "shoot--foo--bar"
+
+					Expect(ValidateResourceManagerConfiguration(conf)).To(BeEmpty())
+				})
+			})
+
 			Context("garbage collector", func() {
 				It("should return errors because sync period is nil", func() {
 					conf.Controllers.GarbageCollector.Enabled = true

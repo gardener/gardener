@@ -47,6 +47,9 @@ controllers:
     enabled: true
     concurrentSyncs: 1
     machineNamespace: shoot--foo--bar
+  kubeAPIServerEndpoints:
+    enabled: false
+  # namespace: shoot--foo--bar
   managedResources:
     concurrentSyncs: 5
     syncPeriod: 1m

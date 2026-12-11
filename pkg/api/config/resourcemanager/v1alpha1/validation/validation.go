@@ -5,6 +5,7 @@
 package validation
 
 import (
+	"slices"
 	"time"
 
 	apivalidation "k8s.io/apimachinery/pkg/api/validation"
@@ -40,6 +41,14 @@ func ValidateResourceManagerConfiguration(conf *resourcemanagerconfigv1alpha1.Re
 	}
 
 	allErrs = append(allErrs, validateResourceManagerControllerConfiguration(conf.Controllers, field.NewPath("controllers"))...)
+	if conf.Controllers.KubeAPIServerEndpoints.Enabled {
+		if conf.TargetClientConnection == nil {
+			allErrs = append(allErrs, field.Required(field.NewPath("targetClientConnection"), "must be configured when kubeAPIServerEndpoints controller is enabled"))
+		}
+		if len(conf.SourceClientConnection.Namespaces) > 0 && conf.Controllers.KubeAPIServerEndpoints.Namespace != "" && !slices.Contains(conf.SourceClientConnection.Namespaces, conf.Controllers.KubeAPIServerEndpoints.Namespace) {
+			allErrs = append(allErrs, field.Invalid(field.NewPath("controllers", "kubeAPIServerEndpoints", "namespace"), conf.Controllers.KubeAPIServerEndpoints.Namespace, "must be included in sourceClientConnection.namespaces"))
+		}
+	}
 	allErrs = append(allErrs, validateResourceManagerWebhookConfiguration(conf.Webhooks, field.NewPath("webhooks"))...)
 
 	return allErrs
@@ -96,6 +105,10 @@ func validateResourceManagerControllerConfiguration(conf resourcemanagerconfigv1
 
 	if conf.GarbageCollector.Enabled {
 		allErrs = append(allErrs, validateSyncPeriod(conf.GarbageCollector.SyncPeriod, fldPath.Child("garbageCollector"))...)
+	}
+
+	if conf.KubeAPIServerEndpoints.Enabled && len(conf.KubeAPIServerEndpoints.Namespace) == 0 {
+		allErrs = append(allErrs, field.Required(fldPath.Child("kubeAPIServerEndpoints", "namespace"), "must provide a namespace when kubeAPIServerEndpoints controller is enabled"))
 	}
 
 	allErrs = append(allErrs, validateConcurrentSyncs(conf.Health.ConcurrentSyncs, fldPath.Child("health"))...)

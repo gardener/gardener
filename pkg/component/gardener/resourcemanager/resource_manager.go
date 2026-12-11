@@ -189,6 +189,13 @@ var (
 			Verbs:     []string{"get", "list", "watch"},
 		},
 	}
+	allowPods = []rbacv1.PolicyRule{
+		{
+			APIGroups: []string{""},
+			Resources: []string{"pods"},
+			Verbs:     []string{"get", "list", "watch"},
+		},
+	}
 )
 
 // Interface contains functions for a gardener-resource-manager deployer.
@@ -302,6 +309,8 @@ type Values struct {
 	// KubernetesServiceHost specifies the FQDN of the API server of the target cluster. If it is non-nil, the GRM's
 	// kubernetes-service-host webhook will be enabled.
 	KubernetesServiceHost *string
+	// KubeAPIServerEndpointsEnabled specifies whether the kube-apiserver-endpoints controller should be enabled.
+	KubeAPIServerEndpointsEnabled bool
 	// PodTopologySpreadConstraintsEnabled specifies if the pod's TSC should be mutated to support rolling updates.
 	PodTopologySpreadConstraintsEnabled bool
 	// FailureToleranceType determines the failure tolerance type for the resource manager deployment.
@@ -477,14 +486,22 @@ func (r *resourceManager) ensureCustomResourceDefinition(ctx context.Context) er
 func (r *resourceManager) ensureRBAC(ctx context.Context) error {
 	if r.responsibleForHostedShootOrVirtualGarden() {
 		if r.values.WatchedNamespace == nil {
-			if err := r.ensureClusterRole(ctx, allowManagedResources(r.values.NamePrefix)); err != nil {
+			rules := allowManagedResources(r.values.NamePrefix)
+			if r.values.KubeAPIServerEndpointsEnabled {
+				rules = append(rules, allowPods...)
+			}
+			if err := r.ensureClusterRole(ctx, rules); err != nil {
 				return err
 			}
 			if err := r.ensureClusterRoleBinding(ctx); err != nil {
 				return err
 			}
 		} else {
-			if err := r.ensureRoleInWatchedNamespace(ctx, append(allowManagedResources(r.values.NamePrefix), allowMachines...)...); err != nil {
+			rules := append(allowManagedResources(r.values.NamePrefix), allowMachines...)
+			if r.values.KubeAPIServerEndpointsEnabled {
+				rules = append(rules, allowPods...)
+			}
+			if err := r.ensureRoleInWatchedNamespace(ctx, rules...); err != nil {
 				return err
 			}
 			if err := r.ensureRoleBinding(ctx); err != nil {
@@ -616,6 +633,13 @@ func (r *resourceManager) ensureConfigMap(ctx context.Context, config *resourcem
 
 	if r.values.WatchedNamespace != nil {
 		config.SourceClientConnection.Namespaces = []string{*r.values.WatchedNamespace}
+	}
+
+	if r.values.KubeAPIServerEndpointsEnabled {
+		config.Controllers.KubeAPIServerEndpoints = resourcemanagerconfigv1alpha1.KubeAPIServerEndpointsControllerConfig{
+			Enabled:   true,
+			Namespace: r.namespace,
+		}
 	}
 
 	if r.values.ResponsibilityMode == ForShootOrVirtualGarden {
