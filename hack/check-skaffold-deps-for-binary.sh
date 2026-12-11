@@ -113,8 +113,6 @@ case "$operation" in
       echo ">>> Removed the following dependencies:"
       echo "$diff" | grep '<' | awk '{print $2}'
       echo
-
-      exit 1
     else
       echo " already up to date."
     fi
