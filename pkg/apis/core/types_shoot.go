@@ -159,6 +159,8 @@ type ShootStatus struct {
 	ClusterIdentity *string
 	// List of addresses that are relevant to the shoot.
 	// These include the Kube API server address and also the service account issuer.
+	// Advertised Ingress endpoints follow, then VirtualService endpoints, each ordered by descending
+	// 'endpoint.shoot.gardener.cloud/priority' label, then by name.
 	AdvertisedAddresses []ShootAdvertisedAddress
 	// MigrationStartTime is the time when a migration to a different seed was initiated.
 	MigrationStartTime *metav1.Time
