@@ -154,7 +154,7 @@ The rotation happens in three stages (see also [GEP-0018](https://github.com/gar
 
 - In stage one, new CAs are created and added to the bundle (together with the old CAs). Client certificates are re-issued immediately.
 - In stage two, end-users update all cluster API clients that communicate with the control plane.
-- In stage three, the old CAs are dropped from the bundle and server certificate are re-issued.
+- In stage three, server certificates are re-issued. The old CAs are dropped from the bundle in the `<shoot-name>.ca-cluster` `ConfigMap` only after the `kube-apiserver` serves the re-issued certificate.
 
 Technically, the `Preparing` phase indicates stage one.
 Once it is completed, the `Prepared` phase indicates readiness for stage two.
@@ -295,6 +295,8 @@ This operation is not allowed for `Shoot`s that are already marked for deletion.
 ```bash
 kubectl -n <shoot-namespace> annotate shoot <shoot-name> gardener.cloud/operation=rotate-observability-credentials
 ```
+
+The `<shoot-name>.monitoring` `Secret` is updated with the new credentials only once they are accepted by the observability endpoints.
 
 > You can check the `.status.credentials.rotation.observability` field in the `Shoot` to see when the rotation was last initiated and last completed.
 
