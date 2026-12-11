@@ -319,6 +319,11 @@ func (r *Reconciler) setupShootReconciliationFlow(ctx context.Context, b *botani
 		reconcileStaticControlPlanePods       = g.AddGroup(b.ReconcileStaticControlPlanePodsTaskGroup(false))
 		waitUntilControlPlaneReady            = g.AddGroup(b.ReconcileControlPlaneTaskGroup(flowCtx.skipReadiness))
 		_                                     = g.Add(flow.Task{
+			Name:         "Syncing cluster CA bundle to garden",
+			Fn:           flow.TaskFn(b.SyncClusterCABundleToGarden).RetryUntilTimeout(defaultInterval, defaultTimeout),
+			Dependencies: flow.NewTaskIDs(reconcileKubeAPIServer, reconcileStaticControlPlanePods),
+		})
+		_ = g.Add(flow.Task{
 			Name: "Renewing shoot access secrets after creation of new ServiceAccount signing key",
 			Fn: flow.TaskFn(func(ctx context.Context) error {
 				return tokenrequest.RenewAccessSecrets(ctx, b.SeedClientSet.Client(),

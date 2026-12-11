@@ -263,7 +263,7 @@ var _ = Describe("Secrets", func() {
 
 	Describe("#InitializeSecretsManagement", func() {
 		Context("when shoot is not in restoration phase", func() {
-			It("should generate the certificate authorities and sync cluster and client CA to the garden", func() {
+			It("should generate the certificate authorities and sync the client CA but not the cluster CA bundle to the garden", func() {
 				Expect(botanist.InitializeSecretsManagement(ctx)).To(Succeed())
 
 				for _, name := range caSecretNames {
@@ -272,17 +272,7 @@ var _ = Describe("Secrets", func() {
 					verifyCASecret(name, secret, And(HaveKey("ca.crt"), HaveKey("ca.key")))
 				}
 
-				gardenConfigMap := &corev1.ConfigMap{}
-				Expect(gardenClient.Get(ctx, client.ObjectKey{Namespace: gardenNamespace, Name: shootName + ".ca-cluster"}, gardenConfigMap)).To(Succeed())
-				Expect(gardenConfigMap.Labels).To(Equal(
-					map[string]string{
-						"discovery.gardener.cloud/public":   "shoot-ca",
-						"gardener.cloud/role":               "ca-cluster",
-						"gardener.cloud/update-restriction": "true",
-						"shoot.gardener.cloud/name":         "bar",
-						"shoot.gardener.cloud/uid":          "daa71cd9-c81a-45ac-a3d3-8bc2f4926a30",
-					},
-				))
+				Expect(gardenClient.Get(ctx, client.ObjectKey{Namespace: gardenNamespace, Name: shootName + ".ca-cluster"}, &corev1.ConfigMap{})).To(BeNotFoundError())
 
 				if !botanist.Shoot.IsWorkerless {
 					gardenConfigMapKubelet := &corev1.ConfigMap{}
@@ -297,9 +287,7 @@ var _ = Describe("Secrets", func() {
 					))
 				}
 
-				gardenSecret := &corev1.Secret{}
-				Expect(gardenClient.Get(ctx, client.ObjectKey{Namespace: gardenNamespace, Name: shootName + ".ca-cluster"}, gardenSecret)).To(Succeed())
-				Expect(gardenSecret.Labels).To(HaveKeyWithValue("gardener.cloud/role", "ca-cluster"))
+				Expect(gardenClient.Get(ctx, client.ObjectKey{Namespace: gardenNamespace, Name: shootName + ".ca-cluster"}, &corev1.Secret{})).To(BeNotFoundError())
 
 				internalSecret := &gardencorev1beta1.InternalSecret{}
 				Expect(gardenClient.Get(ctx, client.ObjectKey{Namespace: gardenNamespace, Name: shootName + ".ca-client"}, internalSecret)).To(Succeed())
@@ -616,6 +604,39 @@ var _ = Describe("Secrets", func() {
 				By("Verify unrelated data not to be restored")
 				Expect(seedClient.Get(ctx, client.ObjectKey{Namespace: controlPlaneNamespace, Name: "some-other-data"}, &corev1.Secret{})).To(BeNotFoundError())
 			})
+		})
+	})
+
+	Describe("#SyncClusterCABundleToGarden", func() {
+		It("should sync the cluster CA bundle to the garden", func() {
+			Expect(seedClient.Create(ctx, &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: "ca", Namespace: controlPlaneNamespace},
+				Data:       map[string][]byte{"bundle.crt": []byte("new-ca")},
+			})).To(Succeed())
+
+			Expect(botanist.SyncClusterCABundleToGarden(ctx)).To(Succeed())
+
+			gardenConfigMap := &corev1.ConfigMap{}
+			Expect(gardenClient.Get(ctx, client.ObjectKey{Namespace: gardenNamespace, Name: shootName + ".ca-cluster"}, gardenConfigMap)).To(Succeed())
+			Expect(gardenConfigMap.Labels).To(Equal(
+				map[string]string{
+					"discovery.gardener.cloud/public":   "shoot-ca",
+					"gardener.cloud/role":               "ca-cluster",
+					"gardener.cloud/update-restriction": "true",
+					"shoot.gardener.cloud/name":         "bar",
+					"shoot.gardener.cloud/uid":          "daa71cd9-c81a-45ac-a3d3-8bc2f4926a30",
+				},
+			))
+			Expect(gardenConfigMap.Data).To(Equal(map[string]string{"ca.crt": "new-ca"}))
+
+			gardenSecret := &corev1.Secret{}
+			Expect(gardenClient.Get(ctx, client.ObjectKey{Namespace: gardenNamespace, Name: shootName + ".ca-cluster"}, gardenSecret)).To(Succeed())
+			Expect(gardenSecret.Labels).To(HaveKeyWithValue("gardener.cloud/role", "ca-cluster"))
+			Expect(gardenSecret.Data).To(Equal(map[string][]byte{"ca.crt": []byte("new-ca")}))
+		})
+
+		It("should fail if the cluster CA secret does not exist", func() {
+			Expect(botanist.SyncClusterCABundleToGarden(ctx)).To(MatchError(`secret "ca" not found`))
 		})
 	})
 })
