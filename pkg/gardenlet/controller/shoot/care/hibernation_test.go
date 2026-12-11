@@ -14,7 +14,7 @@ import (
 	. "github.com/gardener/gardener/pkg/gardenlet/controller/shoot/care"
 )
 
-var _ = Describe("#IsShootHibernatedDuringNextMaintenanceWindow", func() {
+var _ = Describe("#ShootHibernationStateDuringNextMaintenanceWindow", func() {
 	var (
 		now = time.Date(2024, time.January, 8, 15, 0, 0, 0, time.UTC)
 
@@ -57,74 +57,74 @@ var _ = Describe("#IsShootHibernatedDuringNextMaintenanceWindow", func() {
 		return makeShoot(maintBegin, maintEnd, isHibernated, schedules...)
 	}
 
-	DescribeTable("should return the expected result",
-		func(shoot *gardencorev1beta1.Shoot, t time.Time, expected bool) {
-			Expect(IsShootHibernatedDuringNextMaintenanceWindow(shoot, t)).To(Equal(expected))
+	DescribeTable("should return the expected state",
+		func(shoot *gardencorev1beta1.Shoot, t time.Time, expected MaintenanceHibernationState) {
+			Expect(ShootHibernationStateDuringNextMaintenanceWindow(shoot, t)).To(Equal(expected))
 		},
 
 		Entry("no maintenance time window set",
 			&gardencorev1beta1.Shoot{}, now,
-			false,
+			MaintenanceWindowAwake,
 		),
 		Entry("no schedules, not hibernated",
 			makeShootDefault(false), now,
-			false,
+			MaintenanceWindowAwake,
 		),
 
 		Entry("hibernated with no schedules — stuck hibernated",
 			makeShootDefault(true), now,
-			true,
+			MaintenanceWindowHibernatedNoWakeUp,
 		),
 
 		// Currently AWAKE
 
 		Entry("awake: maintenance inside nightly hibernation window",
 			makeShootDefault(false, nightlySchedule), now,
-			true,
+			MaintenanceWindowHibernatedBySchedule,
 		),
 		Entry("awake: hibernate after maintenance window end",
 			makeShootDefault(false, gardencorev1beta1.HibernationSchedule{
 				Start: new("30 23 * * *"), End: new("0 8 * * *"),
 			}), now,
-			false,
+			MaintenanceWindowAwake,
 		),
 		Entry("awake: hibernate inside maintenance window",
 			makeShootDefault(false, gardencorev1beta1.HibernationSchedule{
 				Start: new("30 22 * * *"), End: new("0 8 * * *"),
 			}), now,
-			true,
+			MaintenanceWindowHibernatedBySchedule,
 		),
 		Entry("awake: shoot wakes up before maintenance",
 			makeShootDefault(false, gardencorev1beta1.HibernationSchedule{
 				Start: new("0 20 * * *"), End: new("0 21 * * *"),
 			}), now,
-			false,
+			MaintenanceWindowAwake,
 		),
 		Entry("awake: hibernate-only schedule, no wake-up",
 			makeShootDefault(false, gardencorev1beta1.HibernationSchedule{
 				Start: new("0 20 * * *"),
 			}), now,
-			true,
+			MaintenanceWindowHibernatedBySchedule,
 		),
 		Entry("awake: wake-only schedule, no hibernate",
 			makeShootDefault(false, gardencorev1beta1.HibernationSchedule{
 				End: new("0 8 * * *"),
 			}), now,
-			false,
+			MaintenanceWindowAwake,
 		),
 		Entry("awake: weekday schedule, maintenance inside weeknight hibernation window",
 			makeShootDefault(false, weekdaySchedule), now,
-			true,
+			MaintenanceWindowHibernatedBySchedule,
 		),
 		Entry("awake: cross-midnight maintenance inside hibernation window",
 			makeShoot("230000+0000", "010000+0000", false,
 				gardencorev1beta1.HibernationSchedule{Start: new("0 20 * * *"), End: new("0 6 * * *")}), now,
-			true,
+			MaintenanceWindowHibernatedBySchedule,
 		),
 		Entry("awake: cross-midnight maintenance before next hibernate",
 			makeShoot("230000+0000", "010000+0000", false,
 				gardencorev1beta1.HibernationSchedule{Start: new("0 2 * * *"), End: new("0 21 * * *")}), now,
-			false,
+			MaintenanceWindowAwake,
 		),
 
 		// Currently HIBERNATED
@@ -133,46 +133,46 @@ var _ = Describe("#IsShootHibernatedDuringNextMaintenanceWindow", func() {
 			makeShootDefault(true, gardencorev1beta1.HibernationSchedule{
 				End: new("0 20 * * *"),
 			}), now,
-			false,
+			MaintenanceWindowAwake,
 		),
 
 		Entry("hibernated: nightly schedule, next wake-up is after tonight's maintenance",
 			makeShootDefault(true, nightlySchedule), nowHibernated,
-			true,
+			MaintenanceWindowHibernatedBySchedule,
 		),
 		Entry("hibernated: wake-up inside maintenance window",
 			makeShootDefault(true, gardencorev1beta1.HibernationSchedule{
 				Start: new("0 20 * * *"), End: new("30 22 * * *"),
 			}), nowHibernated,
-			true,
+			MaintenanceWindowHibernatedBySchedule,
 		),
 		Entry("hibernated: wake-up after maintenance window end",
 			makeShootDefault(true, gardencorev1beta1.HibernationSchedule{
 				Start: new("0 20 * * *"), End: new("30 23 * * *"),
 			}), nowHibernated,
-			true,
+			MaintenanceWindowHibernatedBySchedule,
 		),
 		Entry("hibernated: wake-up before maintenance start",
 			makeShootDefault(true, gardencorev1beta1.HibernationSchedule{
 				Start: new("0 20 * * *"), End: new("30 21 * * *"),
 			}), nowHibernated,
-			false,
+			MaintenanceWindowAwake,
 		),
 		Entry("hibernated: weekday schedule, no wake-up before tonight's maintenance",
 			makeShootDefault(true, weekdaySchedule), nowHibernated,
-			true,
+			MaintenanceWindowHibernatedBySchedule,
 		),
 		Entry("hibernated: hibernate-only schedule, no wake-up ever",
 			makeShootDefault(true, gardencorev1beta1.HibernationSchedule{
 				Start: new("0 20 * * *"),
 			}), nowHibernated,
-			true,
+			MaintenanceWindowHibernatedNoWakeUp,
 		),
 		Entry("hibernated: wakes up before maintenance but re-hibernates before it",
 			makeShootDefault(true, gardencorev1beta1.HibernationSchedule{
 				Start: new("45 21 * * *"), End: new("30 21 * * *"),
 			}), nowHibernated,
-			true,
+			MaintenanceWindowHibernatedBySchedule,
 		),
 	)
 })

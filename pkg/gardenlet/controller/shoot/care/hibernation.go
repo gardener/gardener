@@ -12,19 +12,34 @@ import (
 	hibernationutils "github.com/gardener/gardener/pkg/utils/hibernation"
 )
 
-// IsShootHibernatedDuringNextMaintenanceWindow reports whether the shoot could be in a hibernated state at any point
-// during its next maintenance window. Since Gardener only guarantees that maintenance starts at some point within the
-// window (not at its beginning), we compare against the end of the window — if a hibernation event falls before the
-// window closes, maintenance may never run. It only checks the very next hibernation and wake-up events, so it may
-// return false even if the shoot will be hibernated during the next maintenance window.
-func IsShootHibernatedDuringNextMaintenanceWindow(shoot *gardencorev1beta1.Shoot, now time.Time) bool {
+// MaintenanceHibernationState describes why a shoot might be hibernated during its next maintenance window.
+type MaintenanceHibernationState int
+
+const (
+	// MaintenanceWindowAwake indicates the shoot will be awake during the next maintenance window.
+	MaintenanceWindowAwake MaintenanceHibernationState = iota
+	// MaintenanceWindowHibernatedNoWakeUp indicates the shoot is hibernated and no wake-up is scheduled
+	// before the next maintenance window.
+	MaintenanceWindowHibernatedNoWakeUp
+	// MaintenanceWindowHibernatedBySchedule indicates a hibernation schedule causes the shoot to be
+	// hibernated during the next maintenance window.
+	MaintenanceWindowHibernatedBySchedule
+)
+
+// ShootHibernationStateDuringNextMaintenanceWindow returns a MaintenanceHibernationState describing whether and why
+// the shoot could be hibernated during its next maintenance window. Since Gardener only guarantees that maintenance
+// starts at some point within the window (not at its beginning), we compare against the end of the window — if a
+// hibernation event falls before the window closes, maintenance may never run. It only checks the very next
+// hibernation and wake-up events, so it may report MaintenanceWindowAwake even if the shoot will be hibernated
+// during the next maintenance window.
+func ShootHibernationStateDuringNextMaintenanceWindow(shoot *gardencorev1beta1.Shoot, now time.Time) MaintenanceHibernationState {
 	if shoot.Spec.Maintenance == nil || shoot.Spec.Maintenance.TimeWindow == nil {
-		return false
+		return MaintenanceWindowAwake
 	}
 
 	maintenanceWindow, err := timewindowutils.ParseMaintenanceTimeWindow(shoot.Spec.Maintenance.TimeWindow.Begin, shoot.Spec.Maintenance.TimeWindow.End)
 	if err != nil {
-		return false
+		return MaintenanceWindowAwake
 	}
 	nextMaintenanceBegin := maintenanceWindow.AdjustedBegin(now)
 	if !nextMaintenanceBegin.After(now) {
@@ -37,26 +52,35 @@ func IsShootHibernatedDuringNextMaintenanceWindow(shoot *gardencorev1beta1.Shoot
 
 	nextHibernateTime, nextWakeUpTime, err := parseNextHibernationEvents(shoot, now)
 	if err != nil {
-		return false
+		return MaintenanceWindowAwake
 	}
 
 	if shoot.Status.IsHibernated {
-		if nextWakeUpTime == nil || nextWakeUpTime.After(nextMaintenanceBegin) {
-			return true // never wakes up, or wakes up too late
+		if nextWakeUpTime == nil {
+			return MaintenanceWindowHibernatedNoWakeUp // never wakes up
+		}
+		if nextWakeUpTime.After(nextMaintenanceBegin) {
+			return MaintenanceWindowHibernatedBySchedule // wakes up too late
 		}
 
-		return nextHibernateTime != nil &&
+		if nextHibernateTime != nil &&
 			nextHibernateTime.After(*nextWakeUpTime) &&
-			nextHibernateTime.Before(nextMaintenanceEnd)
+			nextHibernateTime.Before(nextMaintenanceEnd) {
+			return MaintenanceWindowHibernatedBySchedule // wakes up but re-hibernates before window ends
+		}
+		return MaintenanceWindowAwake
 	}
 
 	if nextHibernateTime == nil || nextHibernateTime.After(nextMaintenanceEnd) {
-		return false // stays awake all the way to maintenance
+		return MaintenanceWindowAwake // stays awake all the way to maintenance
 	}
 
-	return nextWakeUpTime == nil ||
+	if nextWakeUpTime == nil ||
 		nextWakeUpTime.Before(*nextHibernateTime) ||
-		nextWakeUpTime.After(nextMaintenanceBegin)
+		nextWakeUpTime.After(nextMaintenanceBegin) {
+		return MaintenanceWindowHibernatedBySchedule
+	}
+	return MaintenanceWindowAwake
 }
 
 func parseNextHibernationEvents(shoot *gardencorev1beta1.Shoot, now time.Time) (nextHibernateTime *time.Time, nextWakeUpTime *time.Time, err error) {
