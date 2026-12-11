@@ -86,7 +86,7 @@ require (
 	gomodules.xyz/jsonpatch/v2 v2.5.0
 	gonum.org/v1/gonum v0.17.0
 	google.golang.org/protobuf v1.36.12
-	helm.sh/helm/v4 v4.3.2
+	helm.sh/helm/v4 v4.3.3
 	istio.io/api v1.32.1
 	istio.io/client-go v1.32.1
 	k8s.io/api v0.37.4
