@@ -331,19 +331,19 @@ metadata:
 		})
 
 		DescribeTable("should requeue with fixed interval without returning an error when apply fails with NoMatchError",
-			func(ctx context.Context, applyError error) {
+			func(ctx context.Context, apiError error) {
 				reconciler.TargetClient = fakeclient.NewClientBuilder().
 					WithScheme(resourcemanagerclient.TargetScheme).
 					WithInterceptorFuncs(interceptor.Funcs{
-						Create: func(_ context.Context, _ client.WithWatch, _ client.Object, _ ...client.CreateOption) error {
-							return applyError
+						Get: func(_ context.Context, _ client.WithWatch, _ client.ObjectKey, _ client.Object, _ ...client.GetOption) error {
+							return apiError
 						},
 					}).
 					Build()
 
 				result, err := reconciler.Reconcile(ctx, req)
 				Expect(err).NotTo(HaveOccurred())
-				Expect(result).To(Equal(reconcile.Result{RequeueAfter: requeueAfterNoMatch}))
+				Expect(result).To(Equal(reconcile.Result{RequeueAfter: 30 * time.Second}))
 
 				Expect(sourceClient.Get(ctx, client.ObjectKeyFromObject(mr), mr)).To(Succeed())
 				Expect(mr.Status.Conditions).To(ContainCondition(
@@ -364,7 +364,7 @@ metadata:
 			reconciler.TargetClient = fakeclient.NewClientBuilder().
 				WithScheme(resourcemanagerclient.TargetScheme).
 				WithInterceptorFuncs(interceptor.Funcs{
-					Create: func(_ context.Context, _ client.WithWatch, _ client.Object, _ ...client.CreateOption) error {
+					Get: func(_ context.Context, _ client.WithWatch, _ client.ObjectKey, _ client.Object, _ ...client.GetOption) error {
 						return errors.New("error")
 					},
 				}).

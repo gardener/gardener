@@ -353,10 +353,9 @@ func (r *Reconciler) reconcile(ctx context.Context, log logr.Logger, mr *resourc
 			return reconcile.Result{}, fmt.Errorf("could not update the ManagedResource status: %w", err)
 		}
 
-		// do not build up exponential retries if no match is found, e.g if a CRD is not yet installed in the cluster.
-		// Retry in constant time.
+		// Do not build up exponential retries if no match is found, e.g if a CRD is not yet installed in the cluster. Retry in constant time.
 		if meta.IsNoMatchError(err) {
-			log.Error(err, "Apply failed due to no match found, requeuing with fixed interval", "requeueAfter", requeueAfterNoMatch)
+			log.Info("Apply failed due to no match found, requeuing with fixed interval", "requeueAfter", requeueAfterNoMatch, "err", err)
 			return reconcile.Result{
 				RequeueAfter: requeueAfterNoMatch,
 			}, nil
