@@ -187,6 +187,7 @@ build:
             - pkg/operator/controller/garden/garden
             - pkg/operator/controller/garden/reference
             - pkg/operator/controller/gardenlet
+            - pkg/operator/controller/tokenrequestor/serviceaccountexternalidentity
             - pkg/operator/controller/virtual
             - pkg/operator/controller/virtual/access
             - pkg/operator/controller/virtual/cluster
@@ -202,6 +203,7 @@ build:
             - pkg/operator/webhook/validation/extension
             - pkg/operator/webhook/validation/garden
             - pkg/operator/webhook/validation/namespace
+            - pkg/operator/webhook/validation/serviceaccountexternalidentity
             - pkg/resourcemanager/controller/garbagecollector/references
             - pkg/resourcemanager/webhook/crddeletionprotection
             - pkg/resourcemanager/webhook/extensionvalidation
@@ -1340,6 +1342,7 @@ build:
             - pkg/apis/security
             - pkg/apis/security/install
             - pkg/apis/security/v1alpha1
+            - pkg/apis/security/v1alpha1/constants
             - pkg/apis/seedmanagement
             - pkg/apis/seedmanagement/encoding
             - pkg/apis/seedmanagement/install
@@ -1349,6 +1352,7 @@ build:
             - pkg/chartrenderer
             - pkg/client/kubernetes
             - pkg/client/kubernetes/cache
+            - pkg/controllerutils
             - pkg/logger
             - pkg/provider-local/apis/local/v1alpha1
             - pkg/provider-local/local
@@ -1366,6 +1370,7 @@ build:
             - pkg/utils/signals
             - pkg/utils/validation/kubernetesversion
             - pkg/utils/version
+            - pkg/utils/workloadidentity
             - VERSION
         ldflags:
           - '{{.LD_FLAGS}}'

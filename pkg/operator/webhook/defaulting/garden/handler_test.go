@@ -10,6 +10,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	autoscalingv1 "k8s.io/api/autoscaling/v1"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
@@ -159,5 +161,50 @@ var _ = Describe("Handler", func() {
 			Expect(garden.Spec.RuntimeCluster.Networking.IPFamilies).To(Equal([]gardencorev1beta1.IPFamily{"foo"}))
 		})
 
+		Describe("credentials", func() {
+			BeforeEach(func() {
+				garden.Spec.DNS = &operatorv1alpha1.DNSManagement{
+					Providers: []operatorv1alpha1.DNSProvider{
+						{Name: "with-secret-ref", SecretRef: &corev1.LocalObjectReference{Name: "dns-secret"}},
+						{Name: "with-credentials-ref", CredentialsRef: &autoscalingv1.CrossVersionObjectReference{APIVersion: "operator.gardener.cloud/v1alpha1", Kind: "ServiceAccountExternalIdentity", Name: "dns"}},
+						{Name: "without-refs"},
+					},
+				}
+				garden.Spec.VirtualCluster.ETCD = &operatorv1alpha1.ETCD{
+					Main: &operatorv1alpha1.ETCDMain{
+						Backup: &operatorv1alpha1.Backup{SecretRef: &corev1.LocalObjectReference{Name: "backup-secret"}},
+					},
+				}
+			})
+
+			It("should default credentialsRef from secretRef", func() {
+				Expect(handler.Default(ctx, garden)).To(Succeed())
+
+				Expect(garden.Spec.DNS.Providers).To(Equal([]operatorv1alpha1.DNSProvider{
+					{
+						Name:           "with-secret-ref",
+						SecretRef:      &corev1.LocalObjectReference{Name: "dns-secret"},
+						CredentialsRef: &autoscalingv1.CrossVersionObjectReference{APIVersion: "v1", Kind: "Secret", Name: "dns-secret"},
+					},
+					{
+						Name:           "with-credentials-ref",
+						CredentialsRef: &autoscalingv1.CrossVersionObjectReference{APIVersion: "operator.gardener.cloud/v1alpha1", Kind: "ServiceAccountExternalIdentity", Name: "dns"},
+					},
+					{Name: "without-refs"},
+				}))
+				Expect(garden.Spec.VirtualCluster.ETCD.Main.Backup).To(Equal(&operatorv1alpha1.Backup{
+					SecretRef:      &corev1.LocalObjectReference{Name: "backup-secret"},
+					CredentialsRef: &autoscalingv1.CrossVersionObjectReference{APIVersion: "v1", Kind: "Secret", Name: "backup-secret"},
+				}))
+			})
+
+			It("should not overwrite a configured credentialsRef", func() {
+				garden.Spec.VirtualCluster.ETCD.Main.Backup.CredentialsRef = &autoscalingv1.CrossVersionObjectReference{APIVersion: "v1", Kind: "Secret", Name: "other-secret"}
+
+				Expect(handler.Default(ctx, garden)).To(Succeed())
+
+				Expect(garden.Spec.VirtualCluster.ETCD.Main.Backup.CredentialsRef).To(Equal(&autoscalingv1.CrossVersionObjectReference{APIVersion: "v1", Kind: "Secret", Name: "other-secret"}))
+			})
+		})
 	})
 })

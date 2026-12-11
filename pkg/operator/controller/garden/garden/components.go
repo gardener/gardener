@@ -1886,7 +1886,7 @@ func (r *Reconciler) newEtcdMainBackupEntry(log logr.Logger, garden *operatorv1a
 		Class:          new(extensionsv1alpha1.ExtensionClassGarden),
 		Region:         region,
 		SecretRef: corev1.SecretReference{
-			Name:      backup.SecretRef.Name,
+			Name:      helper.CredentialsSecretName(backup.SecretRef, backup.CredentialsRef),
 			Namespace: r.GardenNamespace,
 		},
 		BucketName: bucketName,

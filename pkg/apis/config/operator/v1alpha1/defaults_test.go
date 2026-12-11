@@ -394,5 +394,30 @@ var _ = Describe("Defaults", func() {
 				Expect(obj.Controllers.TokenRequestor.ConcurrentSyncs).To(PointTo(Equal(int32(2))))
 			})
 		})
+
+		Describe("ServiceAccountExternalIdentity controller defaulting", func() {
+			It("should default the ServiceAccountExternalIdentity controller config", func() {
+				SetObjectDefaults_OperatorConfiguration(obj)
+
+				Expect(obj.Controllers.ServiceAccountExternalIdentity.ConcurrentSyncs).To(PointTo(Equal(int32(5))))
+				Expect(obj.Controllers.ServiceAccountExternalIdentity.TokenExpirationDuration).To(PointTo(Equal(metav1.Duration{Duration: 6 * time.Hour})))
+			})
+
+			It("should not overwrite already set values for ServiceAccountExternalIdentity controller config", func() {
+				obj = &OperatorConfiguration{
+					Controllers: ControllerConfiguration{
+						ServiceAccountExternalIdentity: ServiceAccountExternalIdentityControllerConfiguration{
+							ConcurrentSyncs:         new(int32(2)),
+							TokenExpirationDuration: &metav1.Duration{Duration: time.Hour},
+						},
+					},
+				}
+
+				SetObjectDefaults_OperatorConfiguration(obj)
+
+				Expect(obj.Controllers.ServiceAccountExternalIdentity.ConcurrentSyncs).To(PointTo(Equal(int32(2))))
+				Expect(obj.Controllers.ServiceAccountExternalIdentity.TokenExpirationDuration).To(PointTo(Equal(metav1.Duration{Duration: time.Hour})))
+			})
+		})
 	})
 })

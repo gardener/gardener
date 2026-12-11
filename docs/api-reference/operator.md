@@ -17,6 +17,9 @@ Resource Types:
 <li>
 <a href="#garden">Garden</a>
 </li>
+<li>
+<a href="#serviceaccountexternalidentity">ServiceAccountExternalIdentity</a>
+</li>
 </ul>
 
 <h3 id="admissiondeploymentspec">AdmissionDeploymentSpec
@@ -330,7 +333,7 @@ string
 </td>
 <td>
 <em>(Optional)</em>
-<p>BucketName is the name of the backup bucket. If not provided, gardener-operator attempts to manage a new bucket.<br />In this case, the cloud provider credentials provided in the SecretRef must have enough privileges for creating<br />and deleting buckets.</p>
+<p>BucketName is the name of the backup bucket. If not provided, gardener-operator attempts to manage a new bucket.<br />In this case, the cloud provider credentials provided in the CredentialsRef must have enough privileges for<br />creating and deleting buckets.</p>
 </td>
 </tr>
 <tr>
@@ -365,7 +368,20 @@ string
 </em>
 </td>
 <td>
-<p>SecretRef is a reference to a Secret object containing the cloud provider credentials for the object store where<br />backups should be stored. It should have enough privileges to manipulate the objects as well as buckets.</p>
+<em>(Optional)</em>
+<p>SecretRef is a reference to a Secret object containing the cloud provider credentials for the object store where<br />backups should be stored. It should have enough privileges to manipulate the objects as well as buckets.<br />Deprecated: Use CredentialsRef instead. This field will be removed after v1.160 has been released.</p>
+</td>
+</tr>
+<tr>
+<td>
+<code>credentialsRef</code></br>
+<em>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#crossversionobjectreference-v1-autoscaling">CrossVersionObjectReference</a>
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>CredentialsRef is a reference to a resource in the garden namespace holding the cloud provider credentials for<br />the object store where backups should be stored. It should have enough privileges to manipulate the objects as<br />well as buckets. Supported referenced resources are v1.Secrets and<br />operator.gardener.cloud/v1alpha1.ServiceAccountExternalIdentity.<br />Defaults to the Secret referenced in SecretRef if not set.</p>
 </td>
 </tr>
 
@@ -734,7 +750,20 @@ string
 </em>
 </td>
 <td>
-<p>SecretRef is a reference to a Secret object containing the DNS provider credentials.</p>
+<em>(Optional)</em>
+<p>SecretRef is a reference to a Secret object containing the DNS provider credentials.<br />Deprecated: Use CredentialsRef instead. This field will be removed after v1.160 has been released.</p>
+</td>
+</tr>
+<tr>
+<td>
+<code>credentialsRef</code></br>
+<em>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#crossversionobjectreference-v1-autoscaling">CrossVersionObjectReference</a>
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>CredentialsRef is a reference to a resource in the garden namespace holding the DNS provider credentials.<br />Supported referenced resources are v1.Secrets and operator.gardener.cloud/v1alpha1.ServiceAccountExternalIdentity.<br />Defaults to the Secret referenced in SecretRef if not set.</p>
 </td>
 </tr>
 
@@ -3590,6 +3619,149 @@ string array
 <td>
 <em>(Optional)</em>
 <p>DomainPatterns is a list of fully qualified domain names, possibly with prefixed wildcard segments. The domain<br />patterns also allow IP addresses, but IPs should only be used if the apiserver has visibility to the IP address<br />requested by a client. If no domain patterns are provided, the names of the certificate are extracted.<br />Non-wildcard matches trump over wildcard matches, explicit domain patterns trump over extracted names.</p>
+</td>
+</tr>
+
+</tbody>
+</table>
+
+
+<h3 id="serviceaccountexternalidentity">ServiceAccountExternalIdentity
+</h3>
+
+
+<p>
+ServiceAccountExternalIdentity is an identity of a ServiceAccount in the runtime cluster which is presented to
+external systems (e.g., infrastructure providers) via tokens issued by the runtime cluster's kube-apiserver.
+</p>
+
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+
+<tr>
+<td>
+<code>metadata</code></br>
+<em>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+</em>
+</td>
+<td>
+Refer to the Kubernetes API documentation for the fields of the <code>metadata</code> field.
+</td>
+</tr>
+<tr>
+<td>
+<code>spec</code></br>
+<em>
+<a href="#serviceaccountexternalidentityspec">ServiceAccountExternalIdentitySpec</a>
+</em>
+</td>
+<td>
+<p>Spec contains the specification of this ServiceAccountExternalIdentity.</p>
+</td>
+</tr>
+<tr>
+<td>
+<code>status</code></br>
+<em>
+<a href="#serviceaccountexternalidentitystatus">ServiceAccountExternalIdentityStatus</a>
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>Status contains the status of this ServiceAccountExternalIdentity.</p>
+</td>
+</tr>
+
+</tbody>
+</table>
+
+
+<h3 id="serviceaccountexternalidentityspec">ServiceAccountExternalIdentitySpec
+</h3>
+
+
+<p>
+(<em>Appears on:</em><a href="#serviceaccountexternalidentity">ServiceAccountExternalIdentity</a>)
+</p>
+
+<p>
+ServiceAccountExternalIdentitySpec contains the specification of a ServiceAccountExternalIdentity.
+</p>
+
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+
+<tr>
+<td>
+<code>audiences</code></br>
+<em>
+string array
+</em>
+</td>
+<td>
+<p>Audiences specify the list of recipients that the issued tokens are intended for.</p>
+</td>
+</tr>
+<tr>
+<td>
+<code>targetSystem</code></br>
+<em>
+<a href="#targetsystem">TargetSystem</a>
+</em>
+</td>
+<td>
+<p>TargetSystem represents specific configurations for the system that will accept the issued tokens.</p>
+</td>
+</tr>
+
+</tbody>
+</table>
+
+
+<h3 id="serviceaccountexternalidentitystatus">ServiceAccountExternalIdentityStatus
+</h3>
+
+
+<p>
+(<em>Appears on:</em><a href="#serviceaccountexternalidentity">ServiceAccountExternalIdentity</a>)
+</p>
+
+<p>
+ServiceAccountExternalIdentityStatus contains the status of a ServiceAccountExternalIdentity.
+</p>
+
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+
+<tr>
+<td>
+<code>serviceAccountName</code></br>
+<em>
+string
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>ServiceAccountName is the name of the ServiceAccount in the same namespace whose tokens are issued for this<br />ServiceAccountExternalIdentity.</p>
 </td>
 </tr>
 

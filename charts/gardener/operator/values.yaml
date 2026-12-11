@@ -102,6 +102,9 @@ config:
       concurrentSyncs: 5
     tokenRequestor:
       concurrentSyncs: 5
+    serviceAccountExternalIdentity:
+      concurrentSyncs: 5
+      tokenExpirationDuration: 6h
   # logging:
   #   enabled: true
   #   vali:

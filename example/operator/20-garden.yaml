@@ -26,8 +26,14 @@ spec:
       type: local
     # providerConfig:
     #   <some-provider-specific-config-for-the-dns-records>
-      secretRef:
+      credentialsRef:
+        apiVersion: v1
+        kind: Secret
         name: garden-dns-local
+      # For trust-based authentication, reference a `ServiceAccountExternalIdentity` instead (see `18-serviceaccountexternalidentity.yaml`):
+      # apiVersion: operator.gardener.cloud/v1alpha1
+      # kind: ServiceAccountExternalIdentity
+      # name: dns-local
 # extensions:
 # - type: foobar
 #   providerConfig:
@@ -88,8 +94,14 @@ spec:
     #     bucketName: gardener-operator # if not provided, gardener-operator generates a name
     #     providerConfig:
     #       <some-provider-specific-config-for-the-backup-buckets>
-          secretRef:
+          credentialsRef:
+            apiVersion: v1
+            kind: Secret
             name: virtual-garden-etcd-main-backup-local
+          # For trust-based authentication, reference a `ServiceAccountExternalIdentity` instead (see `18-serviceaccountexternalidentity.yaml`):
+          # apiVersion: operator.gardener.cloud/v1alpha1
+          # kind: ServiceAccountExternalIdentity
+          # name: backup-local
         storage:
           capacity: 25Gi
     #     className: default

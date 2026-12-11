@@ -20,9 +20,11 @@ import (
 	"github.com/gardener/gardener/extensions/pkg/controller/backupentry"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
+	operatorv1alpha1 "github.com/gardener/gardener/pkg/apis/operator/v1alpha1"
 	securityv1alpha1constants "github.com/gardener/gardener/pkg/apis/security/v1alpha1/constants"
 	"github.com/gardener/gardener/pkg/controllerutils"
 	kubernetesutils "github.com/gardener/gardener/pkg/utils/kubernetes"
+	"github.com/gardener/gardener/pkg/utils/workloadidentity"
 )
 
 type actuator struct {
@@ -74,7 +76,9 @@ func (a *actuator) deployEtcdBackupSecret(ctx context.Context, log logr.Logger, 
 
 	var (
 		backupEntrySecretData = backupEntrySecret.DeepCopy().Data
-		withWorkloadIdentity  = backupEntrySecret.Labels[securityv1alpha1constants.LabelPurpose] == securityv1alpha1constants.LabelPurposeWorkloadIdentityTokenRequestor
+		withWorkloadIdentity  = workloadidentity.IsWorkloadIdentitySecret(backupEntrySecret)
+		// ServiceAccountExternalIdentities are used for the backup of the virtual garden's ETCD, see gardener-operator.
+		withServiceAccountExternalIdentity = backupEntrySecret.Labels[operatorv1alpha1.LabelKeyPurpose] == operatorv1alpha1.LabelPurposeServiceAccountExternalIdentityTokenRequestor
 	)
 
 	if withWorkloadIdentity {
@@ -99,35 +103,50 @@ func (a *actuator) deployEtcdBackupSecret(ctx context.Context, log logr.Logger, 
 
 	_, err = controllerutils.GetAndCreateOrMergePatch(ctx, a.client, etcdSecret, func() error {
 		if withWorkloadIdentity {
-			// Preserve only the workload identity token renew timestamp annotation and reset all others.
+			// Preserve only the workload identity token renew timestamp annotations and reset all others.
 			maps.DeleteFunc(etcdSecret.Annotations, func(k, _ string) bool {
-				return k != securityv1alpha1constants.AnnotationWorkloadIdentityTokenRenewTimestamp
+				return k != securityv1alpha1constants.AnnotationWorkloadIdentityTokenRenewTimestamp && k != operatorv1alpha1.AnnotationServiceAccountExternalIdentityTokenRenewTimestamp
 			})
-
-			if workloadIdentityName, ok := backupEntrySecret.Annotations[securityv1alpha1constants.AnnotationWorkloadIdentityName]; !ok {
-				return fmt.Errorf("BackupEntry is set to use workload identity but WorkloadIdentity's name is missing")
-			} else {
-				metav1.SetMetaDataAnnotation(&etcdSecret.ObjectMeta, securityv1alpha1constants.AnnotationWorkloadIdentityName, workloadIdentityName)
-			}
-
-			if workloadIdentityNamespace, ok := backupEntrySecret.Annotations[securityv1alpha1constants.AnnotationWorkloadIdentityNamespace]; !ok {
-				return fmt.Errorf("BackupEntry is set to use workload identity but WorkloadIdentity's namespace is missing")
-			} else {
-				metav1.SetMetaDataAnnotation(&etcdSecret.ObjectMeta, securityv1alpha1constants.AnnotationWorkloadIdentityNamespace, workloadIdentityNamespace)
-			}
-
-			if contextObj, ok := backupEntrySecret.Annotations[securityv1alpha1constants.AnnotationWorkloadIdentityContextObject]; ok {
-				metav1.SetMetaDataAnnotation(&etcdSecret.ObjectMeta, securityv1alpha1constants.AnnotationWorkloadIdentityContextObject, contextObj)
-			}
 
 			// Preserve only the workload identity token purpose label and reset all others.
 			etcdSecret.Labels = map[string]string{securityv1alpha1constants.LabelPurpose: securityv1alpha1constants.LabelPurposeWorkloadIdentityTokenRequestor}
 
-			if provider, ok := backupEntrySecret.Labels[securityv1alpha1constants.LabelWorkloadIdentityProvider]; !ok {
-				return fmt.Errorf("BackupEntry is set to use workload identity but WorkloadIdentity's provider type missing")
+			if withServiceAccountExternalIdentity {
+				// The token is written by gardener-operator's token-requestor controller for ServiceAccountExternalIdentities.
+				name, ok := backupEntrySecret.Annotations[operatorv1alpha1.AnnotationServiceAccountExternalIdentityName]
+				if !ok {
+					return fmt.Errorf("BackupEntry is set to use workload identity but ServiceAccountExternalIdentity's name is missing")
+				}
+				namespace, ok := backupEntrySecret.Annotations[operatorv1alpha1.AnnotationServiceAccountExternalIdentityNamespace]
+				if !ok {
+					return fmt.Errorf("BackupEntry is set to use workload identity but ServiceAccountExternalIdentity's namespace is missing")
+				}
+
+				metav1.SetMetaDataAnnotation(&etcdSecret.ObjectMeta, operatorv1alpha1.AnnotationServiceAccountExternalIdentityName, name)
+				metav1.SetMetaDataAnnotation(&etcdSecret.ObjectMeta, operatorv1alpha1.AnnotationServiceAccountExternalIdentityNamespace, namespace)
+				etcdSecret.Labels[operatorv1alpha1.LabelKeyPurpose] = operatorv1alpha1.LabelPurposeServiceAccountExternalIdentityTokenRequestor
 			} else {
-				etcdSecret.Labels[securityv1alpha1constants.LabelWorkloadIdentityProvider] = provider
+				workloadIdentityName, ok := backupEntrySecret.Annotations[securityv1alpha1constants.AnnotationWorkloadIdentityName]
+				if !ok {
+					return fmt.Errorf("BackupEntry is set to use workload identity but WorkloadIdentity's name is missing")
+				}
+				workloadIdentityNamespace, ok := backupEntrySecret.Annotations[securityv1alpha1constants.AnnotationWorkloadIdentityNamespace]
+				if !ok {
+					return fmt.Errorf("BackupEntry is set to use workload identity but WorkloadIdentity's namespace is missing")
+				}
+
+				metav1.SetMetaDataAnnotation(&etcdSecret.ObjectMeta, securityv1alpha1constants.AnnotationWorkloadIdentityName, workloadIdentityName)
+				metav1.SetMetaDataAnnotation(&etcdSecret.ObjectMeta, securityv1alpha1constants.AnnotationWorkloadIdentityNamespace, workloadIdentityNamespace)
+				if contextObj, ok := backupEntrySecret.Annotations[securityv1alpha1constants.AnnotationWorkloadIdentityContextObject]; ok {
+					metav1.SetMetaDataAnnotation(&etcdSecret.ObjectMeta, securityv1alpha1constants.AnnotationWorkloadIdentityContextObject, contextObj)
+				}
 			}
+
+			provider := workloadidentity.ProviderType(backupEntrySecret)
+			if provider == "" {
+				return fmt.Errorf("BackupEntry is set to use workload identity but WorkloadIdentity's provider type missing")
+			}
+			etcdSecret.Labels[securityv1alpha1constants.LabelWorkloadIdentityProvider] = provider
 
 			if token, ok := etcdSecret.Data[securityv1alpha1constants.DataKeyToken]; ok {
 				etcdSecretData[securityv1alpha1constants.DataKeyToken] = token

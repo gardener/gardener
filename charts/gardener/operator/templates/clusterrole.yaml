@@ -17,12 +17,26 @@ rules:
   - gardens/status
   - extensions
   - extensions/status
+  - serviceaccountexternalidentities
+  - serviceaccountexternalidentities/status
   verbs:
   - get
   - list
   - watch
   - patch
   - update
+- apiGroups:
+  - operator.gardener.cloud
+  resources:
+  - serviceaccountexternalidentities/finalizers
+  verbs:
+  - update
+- apiGroups:
+  - authentication.k8s.io
+  resources:
+  - tokenreviews
+  verbs:
+  - create
 - apiGroups:
   - ""
   resources:

@@ -21,6 +21,7 @@ import (
 	gardencorev1 "github.com/gardener/gardener/pkg/apis/core/v1"
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
+	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
 	operationsv1alpha1 "github.com/gardener/gardener/pkg/apis/operations/v1alpha1"
 	operatorv1alpha1 "github.com/gardener/gardener/pkg/apis/operator/v1alpha1"
 	resourcesv1alpha1 "github.com/gardener/gardener/pkg/apis/resources/v1alpha1"
@@ -43,6 +44,24 @@ var _ = Describe("Garden Tests", Label("Garden", "default"), func() {
 
 		ItShouldCreateGarden(tc)
 		ItShouldWaitForGardenToBeReconciledAndHealthy(tc)
+
+		It("Verify credentials of ServiceAccountExternalIdentities are used", func(ctx SpecContext) {
+			for _, name := range []string{"backup-local", "dns-local"} {
+				Eventually(ctx, tc.GardenKomega.Object(&operatorv1alpha1.ServiceAccountExternalIdentity{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: v1beta1constants.GardenNamespace}})).Should(
+					HaveField("Status.ServiceAccountName", Equal("service-account-external-identity-"+name)),
+				)
+			}
+
+			backupBucketList := &extensionsv1alpha1.BackupBucketList{}
+			Eventually(ctx, tc.GardenKomega.List(backupBucketList)).Should(Succeed())
+			Expect(backupBucketList.Items).To(ContainElement(HaveField("Spec.SecretRef.Name", Equal("service-account-external-identity-backup-local"))))
+
+			dnsRecordList := &extensionsv1alpha1.DNSRecordList{}
+			Eventually(ctx, tc.GardenKomega.List(dnsRecordList, client.InNamespace(v1beta1constants.GardenNamespace), client.MatchingLabels{"origin": "gardener-operator"})).Should(Succeed())
+			Expect(dnsRecordList.Items).NotTo(BeEmpty())
+			Expect(dnsRecordList.Items).To(HaveEach(HaveField("Spec.SecretRef.Name", Equal("service-account-external-identity-dns-local"))))
+		}, SpecTimeout(time.Minute))
+
 		ItShouldVerifyGardenManagedResourcesAndAwaitHealthiness(tc)
 		ItShouldVerifyIstioManagedResourcesAndAwaitHealthiness(tc)
 		ItShouldInitializeVirtualClusterClient(tc)
@@ -141,6 +160,7 @@ var _ = Describe("Garden Tests", Label("Garden", "default"), func() {
 			crdList := &apiextensionsv1.CustomResourceDefinitionList{}
 			Eventually(ctx, tc.GardenKomega.List(crdList)).Should(Succeed())
 			Expect(crdList.Items).To(ContainElement(MatchFields(IgnoreExtras, Fields{"ObjectMeta": MatchFields(IgnoreExtras, Fields{"Name": Equal("gardens.operator.gardener.cloud")})})))
+			Expect(crdList.Items).To(ContainElement(MatchFields(IgnoreExtras, Fields{"ObjectMeta": MatchFields(IgnoreExtras, Fields{"Name": Equal("serviceaccountexternalidentities.operator.gardener.cloud")})})))
 		}, SpecTimeout(time.Minute))
 
 		It("Verify gardener-resource-manager was deleted", func(ctx SpecContext) {

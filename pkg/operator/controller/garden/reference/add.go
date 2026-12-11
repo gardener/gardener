@@ -5,8 +5,10 @@
 package reference
 
 import (
-	"reflect"
+	"slices"
 
+	autoscalingv1 "k8s.io/api/autoscaling/v1"
+	corev1 "k8s.io/api/core/v1"
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -27,7 +29,8 @@ func AddToManager(mgr manager.Manager, gardenNamespace string) error {
 		GetNamespace:                func(client.Object) string { return gardenNamespace },
 		GetReferencedSecretNames:    getReferencedSecretNames,
 		GetReferencedConfigMapNames: getReferencedConfigMapNames,
-		ReferenceChangedPredicate:   Predicate,
+		GetReferencedServiceAccountExternalIdentityNames: getReferencedServiceAccountExternalIdentityNames,
+		ReferenceChangedPredicate:                        Predicate,
 	}).AddToManager(mgr, "garden")
 }
 
@@ -45,8 +48,8 @@ func Predicate(oldObj, newObj client.Object) bool {
 
 	return kubeAPIServerAuditPolicyConfigMapChanged(oldGarden.Spec.VirtualCluster.Kubernetes.KubeAPIServer, newGarden.Spec.VirtualCluster.Kubernetes.KubeAPIServer) ||
 		gardenerAPIServerAuditPolicyConfigMapChanged(oldGarden.Spec.VirtualCluster.Gardener.APIServer, newGarden.Spec.VirtualCluster.Gardener.APIServer) ||
-		etcdBackupSecretChanged(oldGarden.Spec.VirtualCluster.ETCD, newGarden.Spec.VirtualCluster.ETCD) ||
-		dnsSecretsChanged(oldGarden.Spec.DNS, newGarden.Spec.DNS) ||
+		etcdBackupCredentialsChanged(oldGarden.Spec.VirtualCluster.ETCD, newGarden.Spec.VirtualCluster.ETCD) ||
+		dnsCredentialsChanged(oldGarden.Spec.DNS, newGarden.Spec.DNS) ||
 		authenticationWebhookSecretChanged(oldGarden.Spec.VirtualCluster.Kubernetes.KubeAPIServer, newGarden.Spec.VirtualCluster.Kubernetes.KubeAPIServer) ||
 		sniSecretChanged(oldGarden.Spec.VirtualCluster.Kubernetes.KubeAPIServer, newGarden.Spec.VirtualCluster.Kubernetes.KubeAPIServer) ||
 		kubeAPIServerAuditWebhookSecretChanged(oldGarden.Spec.VirtualCluster.Kubernetes.KubeAPIServer, newGarden.Spec.VirtualCluster.Kubernetes.KubeAPIServer) ||
@@ -85,34 +88,55 @@ func gardenerAPIServerAuditPolicyConfigMapChanged(oldGardenerAPIServer, newGarde
 	return oldConfigMap != newConfigMap
 }
 
-func etcdBackupSecretChanged(oldETCD, newETCD *operatorv1alpha1.ETCD) bool {
-	var oldSecret, newSecret string
-
-	if oldETCD != nil && oldETCD.Main != nil && oldETCD.Main.Backup != nil {
-		oldSecret = oldETCD.Main.Backup.SecretRef.Name
-	}
-
-	if newETCD != nil && newETCD.Main != nil && newETCD.Main.Backup != nil {
-		newSecret = newETCD.Main.Backup.SecretRef.Name
-	}
-
-	return oldSecret != newSecret
+// credentials contains the names of the objects referenced as credentials.
+type credentials struct {
+	secretName                         string
+	serviceAccountExternalIdentityName string
 }
 
-func dnsSecretsChanged(oldDNS, newDNS *operatorv1alpha1.DNSManagement) bool {
-	oldProviderSecretNames := map[string]string{}
-	newProvidersSecretNames := map[string]string{}
-	if oldDNS != nil {
-		for _, provider := range oldDNS.Providers {
-			oldProviderSecretNames[provider.Name] = provider.SecretRef.Name
+func referencedCredentials(secretRef *corev1.LocalObjectReference, credentialsRef *autoscalingv1.CrossVersionObjectReference) credentials {
+	// The deprecated `secretRef` is considered as long as `credentialsRef` is unset, i.e., for objects which have not
+	// been defaulted yet.
+	if credentialsRef == nil {
+		if secretRef == nil {
+			return credentials{}
+		}
+		return credentials{secretName: secretRef.Name}
+	}
+
+	if credentialsRef.APIVersion == operatorv1alpha1.SchemeGroupVersion.String() && credentialsRef.Kind == "ServiceAccountExternalIdentity" {
+		return credentials{serviceAccountExternalIdentityName: credentialsRef.Name}
+	}
+	return credentials{secretName: credentialsRef.Name}
+}
+
+func etcdBackupCredentials(etcd *operatorv1alpha1.ETCD) credentials {
+	if etcd == nil || etcd.Main == nil || etcd.Main.Backup == nil {
+		return credentials{}
+	}
+	return referencedCredentials(etcd.Main.Backup.SecretRef, etcd.Main.Backup.CredentialsRef)
+}
+
+func dnsCredentials(dns *operatorv1alpha1.DNSManagement) []credentials {
+	var out []credentials
+	if dns != nil {
+		for _, provider := range dns.Providers {
+			out = append(out, referencedCredentials(provider.SecretRef, provider.CredentialsRef))
 		}
 	}
-	if newDNS != nil {
-		for _, provider := range newDNS.Providers {
-			newProvidersSecretNames[provider.Name] = provider.SecretRef.Name
-		}
-	}
-	return !reflect.DeepEqual(oldProviderSecretNames, newProvidersSecretNames)
+	return out
+}
+
+func gardenCredentials(garden *operatorv1alpha1.Garden) []credentials {
+	return append([]credentials{etcdBackupCredentials(garden.Spec.VirtualCluster.ETCD)}, dnsCredentials(garden.Spec.DNS)...)
+}
+
+func etcdBackupCredentialsChanged(oldETCD, newETCD *operatorv1alpha1.ETCD) bool {
+	return etcdBackupCredentials(oldETCD) != etcdBackupCredentials(newETCD)
+}
+
+func dnsCredentialsChanged(oldDNS, newDNS *operatorv1alpha1.DNSManagement) bool {
+	return !slices.Equal(dnsCredentials(oldDNS), dnsCredentials(newDNS))
 }
 
 func authenticationWebhookSecretChanged(oldKubeAPIServer, newKubeAPIServer *operatorv1alpha1.KubeAPIServerConfig) bool {
@@ -265,13 +289,9 @@ func getReferencedSecretNames(obj client.Object) []string {
 		out            []string
 	)
 
-	if virtualCluster.ETCD != nil && virtualCluster.ETCD.Main != nil && virtualCluster.ETCD.Main.Backup != nil {
-		out = append(out, virtualCluster.ETCD.Main.Backup.SecretRef.Name)
-	}
-
-	if garden.Spec.DNS != nil {
-		for _, provider := range garden.Spec.DNS.Providers {
-			out = append(out, provider.SecretRef.Name)
+	for _, c := range gardenCredentials(garden) {
+		if c.secretName != "" {
+			out = append(out, c.secretName)
 		}
 	}
 
@@ -360,4 +380,20 @@ func getReferencedConfigMapNames(obj client.Object) []string {
 
 func resourceReferencesChanged(oldRefs, newRefs []gardencorev1beta1.NamedResourceReference) bool {
 	return !v1beta1helper.ResourceReferencesEqual(oldRefs, newRefs)
+}
+
+func getReferencedServiceAccountExternalIdentityNames(obj client.Object) []string {
+	garden, ok := obj.(*operatorv1alpha1.Garden)
+	if !ok {
+		return nil
+	}
+
+	var out []string
+	for _, c := range gardenCredentials(garden) {
+		if c.serviceAccountExternalIdentityName != "" {
+			out = append(out, c.serviceAccountExternalIdentityName)
+		}
+	}
+
+	return out
 }

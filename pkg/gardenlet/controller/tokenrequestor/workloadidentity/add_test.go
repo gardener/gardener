@@ -41,6 +41,11 @@ var _ = Describe("Add", func() {
 				Expect(p.Create(event.CreateEvent{Object: secret})).To(BeFalse())
 			})
 
+			It("should return false when secret belongs to a ServiceAccountExternalIdentity", func() {
+				secret.Labels["operator.gardener.cloud/purpose"] = "service-account-external-identity-token-requestor"
+				Expect(p.Create(event.CreateEvent{Object: secret})).To(BeFalse())
+			})
+
 			It("should return true when secret is labeled as expected", func() {
 				Expect(p.Create(event.CreateEvent{Object: secret})).To(BeTrue())
 			})

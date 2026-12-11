@@ -16,6 +16,7 @@ import (
 
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	operatorv1alpha1 "github.com/gardener/gardener/pkg/apis/operator/v1alpha1"
+	securityv1alpha1 "github.com/gardener/gardener/pkg/apis/security/v1alpha1"
 	. "github.com/gardener/gardener/pkg/utils/test/matchers"
 )
 
@@ -38,6 +39,8 @@ var _ = Describe("Garden Reference controller tests", func() {
 		configMap4 *corev1.ConfigMap
 		configMap5 *corev1.ConfigMap
 
+		serviceAccountExternalIdentity *operatorv1alpha1.ServiceAccountExternalIdentity
+
 		allReferencedObjects []client.Object
 		garden               *operatorv1alpha1.Garden
 	)
@@ -59,9 +62,11 @@ var _ = Describe("Garden Reference controller tests", func() {
 		configMap3 = initializeObject("configMap").(*corev1.ConfigMap)
 		configMap4 = initializeObject("configMap").(*corev1.ConfigMap)
 		configMap5 = initializeObject("configMap").(*corev1.ConfigMap)
+		serviceAccountExternalIdentity = initializeObject("serviceAccountExternalIdentity").(*operatorv1alpha1.ServiceAccountExternalIdentity)
 
 		allReferencedObjects = append([]client.Object{}, secret1, secret2, secret3, secret4, secret5, secret6, secret7, secret8, secret9, secret10)
 		allReferencedObjects = append(allReferencedObjects, configMap1, configMap2, configMap3, configMap4, configMap5)
+		allReferencedObjects = append(allReferencedObjects, serviceAccountExternalIdentity)
 
 		garden = &operatorv1alpha1.Garden{
 			ObjectMeta: metav1.ObjectMeta{
@@ -72,9 +77,14 @@ var _ = Describe("Garden Reference controller tests", func() {
 				DNS: &operatorv1alpha1.DNSManagement{
 					Providers: []operatorv1alpha1.DNSProvider{
 						{
-							Name:      "primary",
-							Type:      "test",
-							SecretRef: corev1.LocalObjectReference{Name: secret9.Name},
+							Name:           "primary",
+							Type:           "test",
+							CredentialsRef: &autoscalingv1.CrossVersionObjectReference{APIVersion: "v1", Kind: "Secret", Name: secret9.Name},
+						},
+						{
+							Name:           "secondary",
+							Type:           "test",
+							CredentialsRef: &autoscalingv1.CrossVersionObjectReference{APIVersion: "operator.gardener.cloud/v1alpha1", Kind: "ServiceAccountExternalIdentity", Name: serviceAccountExternalIdentity.Name},
 						},
 					},
 				},
@@ -97,7 +107,7 @@ var _ = Describe("Garden Reference controller tests", func() {
 					ETCD: &operatorv1alpha1.ETCD{
 						Main: &operatorv1alpha1.ETCDMain{
 							Backup: &operatorv1alpha1.Backup{
-								SecretRef: corev1.LocalObjectReference{
+								SecretRef: &corev1.LocalObjectReference{
 									Name: secret1.Name,
 								},
 							},
@@ -228,7 +238,7 @@ var _ = Describe("Garden Reference controller tests", func() {
 			}).Should(ContainElement("gardener.cloud/reference-protection"))
 		})
 
-		It("should add finalizers to the referenced secrets and configmaps", func() {
+		It("should add finalizers to the referenced secrets, configmaps, and service account external identities", func() {
 			for _, obj := range allReferencedObjects {
 				Eventually(func(g Gomega) []string {
 					g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(obj), obj)).To(Succeed())
@@ -237,7 +247,7 @@ var _ = Describe("Garden Reference controller tests", func() {
 			}
 		})
 
-		It("should remove finalizers from the garden and the referenced secrets and configmaps", func() {
+		It("should remove finalizers from the garden and the referenced secrets, configmaps, and service account external identities", func() {
 			patch := client.MergeFrom(garden.DeepCopy())
 			garden.Spec.VirtualCluster.ETCD = nil
 			garden.Spec.VirtualCluster.Kubernetes.KubeAPIServer = nil
@@ -271,6 +281,14 @@ func initializeObject(kind string) client.Object {
 		obj = &corev1.Secret{ObjectMeta: meta}
 	case "configMap":
 		obj = &corev1.ConfigMap{ObjectMeta: meta}
+	case "serviceAccountExternalIdentity":
+		obj = &operatorv1alpha1.ServiceAccountExternalIdentity{
+			ObjectMeta: meta,
+			Spec: operatorv1alpha1.ServiceAccountExternalIdentitySpec{
+				Audiences:    []string{"audience"},
+				TargetSystem: securityv1alpha1.TargetSystem{Type: "test"},
+			},
+		}
 	}
 
 	By("Create " + strings.ToTitle(kind))

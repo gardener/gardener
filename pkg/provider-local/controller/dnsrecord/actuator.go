@@ -12,10 +12,13 @@ import (
 
 	"github.com/go-logr/logr"
 	"github.com/miekg/dns"
+	"k8s.io/utils/clock"
 	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	extensionscontroller "github.com/gardener/gardener/extensions/pkg/controller"
 	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
+	"github.com/gardener/gardener/pkg/provider-local/local"
 )
 
 const (
@@ -34,11 +37,17 @@ type DNSClient interface {
 
 // Actuator implements the DNSRecord actuator for the local DNS provider.
 type Actuator struct {
+	Client    client.Reader
+	Clock     clock.Clock
 	DNSClient DNSClient
 }
 
 // Reconcile ensures that the DNS record is correctly represented via RFC 2136 dynamic DNS update.
-func (a *Actuator) Reconcile(_ context.Context, _ logr.Logger, dnsRecord *extensionsv1alpha1.DNSRecord, _ *extensionscontroller.Cluster) error {
+func (a *Actuator) Reconcile(ctx context.Context, _ logr.Logger, dnsRecord *extensionsv1alpha1.DNSRecord, _ *extensionscontroller.Cluster) error {
+	if err := local.ValidateCredentials(ctx, a.Client, dnsRecord.Spec.SecretRef, a.Clock.Now()); err != nil {
+		return err
+	}
+
 	header, err := headerForDNSRecord(dnsRecord)
 	if err != nil {
 		return fmt.Errorf("failed to create header for %s: %w", dnsRecord.Spec.Name, err)
