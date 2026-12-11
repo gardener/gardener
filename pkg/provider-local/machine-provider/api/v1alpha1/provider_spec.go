@@ -34,6 +34,9 @@ type ProviderSpec struct {
 	// addresses.
 	// +optional
 	IPPoolNameV6 string `json:"ipPoolNameV6,omitempty"`
+	// PodCIDRs is the pod CIDR of the shoot
+	// +optional
+	PodCIDRs []string `json:"podCIDRs,omitempty"`
 }
 
 const (
