@@ -164,7 +164,7 @@ func (i *istioBasicAuthServer) Wait(ctx context.Context) error {
 	timeoutCtx, cancel := context.WithTimeout(ctx, timeoutWaitForManagedResources)
 	defer cancel()
 
-	return managedresources.WaitUntilHealthy(timeoutCtx, i.client, i.namespace, i.getPrefix()+managedResourceName)
+	return managedresources.WaitUntilHealthyAndNotProgressing(timeoutCtx, i.client, i.namespace, i.getPrefix()+managedResourceName)
 }
 
 func (i *istioBasicAuthServer) WaitCleanup(ctx context.Context) error {
