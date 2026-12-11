@@ -206,15 +206,9 @@ func (b *Botanist) caCertGenerateOptionsFor(configName string) []secretsmanager.
 }
 
 func (b *Botanist) generateCertificateAuthorities(ctx context.Context) error {
-	var caClientSecret *corev1.Secret
-
 	for _, config := range caCertConfigurations(b.Shoot.IsWorkerless, b.Shoot.IsSelfHosted()) {
-		caSecret, err := b.SecretsManager.Generate(ctx, config, b.caCertGenerateOptionsFor(config.GetName())...)
-		if err != nil {
+		if _, err := b.SecretsManager.Generate(ctx, config, b.caCertGenerateOptionsFor(config.GetName())...); err != nil {
 			return err
-		}
-		if config.GetName() == v1beta1constants.SecretNameCAClient {
-			caClientSecret = caSecret.DeepCopy()
 		}
 	}
 
@@ -242,19 +236,16 @@ func (b *Botanist) generateCertificateAuthorities(ctx context.Context) error {
 		}
 	}
 
-	return b.syncInternalSecretToGarden(
-		ctx,
-		gardenerutils.ShootProjectSecretSuffixCAClient,
-		map[string]string{v1beta1constants.GardenRole: v1beta1constants.GardenRoleCAClient},
-		nil,
-		caClientSecret.Data,
-	)
+	return nil
 }
 
-// SyncClusterCABundleToGarden syncs the cluster CA bundle to the project namespace in the garden cluster. It must only
-// be called after the `kube-apiserver` has been rolled out: When the CA rotation is completing, the bundle no longer
-// contains the old CA, but the `kube-apiserver` keeps serving a certificate signed by it until it has been rolled out.
-func (b *Botanist) SyncClusterCABundleToGarden(ctx context.Context) error {
+// SyncCAsToGarden syncs the cluster CA bundle and the client CA to the project namespace in the garden cluster. It must
+// only be called after the `kube-apiserver` has been rolled out:
+//   - When the CA rotation is preparing, client certificates get signed with the new client CA, but the
+//     `kube-apiserver` only trusts it after it has been rolled out.
+//   - When the CA rotation is completing, the cluster CA bundle no longer contains the old CA, but the `kube-apiserver`
+//     keeps serving a certificate signed by it until it has been rolled out.
+func (b *Botanist) SyncCAsToGarden(ctx context.Context) error {
 	caBundleSecret, found := b.SecretsManager.Get(v1beta1constants.SecretNameCACluster)
 	if !found {
 		return fmt.Errorf("secret %q not found", v1beta1constants.SecretNameCACluster)
@@ -279,12 +270,27 @@ func (b *Botanist) SyncClusterCABundleToGarden(ctx context.Context) error {
 	}
 
 	// TODO(petersutter): Remove this code and cleanup Secret after v1.135 has been released. The caBundle is now being stored in a <shootname>.ca-cluster ConfigMap.
-	return b.syncShootCredentialToGarden(
+	if err := b.syncShootCredentialToGarden(
 		ctx,
 		gardenerutils.ShootProjectSecretSuffixCACluster,
 		map[string]string{v1beta1constants.GardenRole: v1beta1constants.GardenRoleCACluster},
 		nil,
 		map[string][]byte{secretsutils.DataKeyCertificateCA: caBundle},
+	); err != nil {
+		return err
+	}
+
+	caClientSecret, found := b.SecretsManager.Get(v1beta1constants.SecretNameCAClient, secretsmanager.Current)
+	if !found {
+		return fmt.Errorf("secret %q not found", v1beta1constants.SecretNameCAClient)
+	}
+
+	return b.syncInternalSecretToGarden(
+		ctx,
+		gardenerutils.ShootProjectSecretSuffixCAClient,
+		map[string]string{v1beta1constants.GardenRole: v1beta1constants.GardenRoleCAClient},
+		nil,
+		caClientSecret.Data,
 	)
 }
 

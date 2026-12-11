@@ -263,7 +263,7 @@ var _ = Describe("Secrets", func() {
 
 	Describe("#InitializeSecretsManagement", func() {
 		Context("when shoot is not in restoration phase", func() {
-			It("should generate the certificate authorities and sync the client CA but not the cluster CA bundle to the garden", func() {
+			It("should generate the certificate authorities but not sync the cluster CA bundle and the client CA to the garden", func() {
 				Expect(botanist.InitializeSecretsManagement(ctx)).To(Succeed())
 
 				for _, name := range caSecretNames {
@@ -289,10 +289,7 @@ var _ = Describe("Secrets", func() {
 
 				Expect(gardenClient.Get(ctx, client.ObjectKey{Namespace: gardenNamespace, Name: shootName + ".ca-cluster"}, &corev1.Secret{})).To(BeNotFoundError())
 
-				internalSecret := &gardencorev1beta1.InternalSecret{}
-				Expect(gardenClient.Get(ctx, client.ObjectKey{Namespace: gardenNamespace, Name: shootName + ".ca-client"}, internalSecret)).To(Succeed())
-				Expect(internalSecret.Labels).To(HaveKeyWithValue("gardener.cloud/role", "ca-client"))
-				Expect(internalSecret.Data).To(And(HaveKey("ca.crt"), HaveKey("ca.key")))
+				Expect(gardenClient.Get(ctx, client.ObjectKey{Namespace: gardenNamespace, Name: shootName + ".ca-client"}, &gardencorev1beta1.InternalSecret{})).To(BeNotFoundError())
 			})
 
 			It("should generate the generic token kubeconfig", func() {
@@ -607,14 +604,20 @@ var _ = Describe("Secrets", func() {
 		})
 	})
 
-	Describe("#SyncClusterCABundleToGarden", func() {
-		It("should sync the cluster CA bundle to the garden", func() {
+	Describe("#SyncCAsToGarden", func() {
+		BeforeEach(func() {
 			Expect(seedClient.Create(ctx, &corev1.Secret{
 				ObjectMeta: metav1.ObjectMeta{Name: "ca", Namespace: controlPlaneNamespace},
 				Data:       map[string][]byte{"bundle.crt": []byte("new-ca")},
 			})).To(Succeed())
+			Expect(seedClient.Create(ctx, &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: "ca-client-current", Namespace: controlPlaneNamespace},
+				Data:       map[string][]byte{"ca.crt": []byte("new-client-ca"), "ca.key": []byte("new-client-ca-key")},
+			})).To(Succeed())
+		})
 
-			Expect(botanist.SyncClusterCABundleToGarden(ctx)).To(Succeed())
+		It("should sync the cluster CA bundle and the client CA to the garden", func() {
+			Expect(botanist.SyncCAsToGarden(ctx)).To(Succeed())
 
 			gardenConfigMap := &corev1.ConfigMap{}
 			Expect(gardenClient.Get(ctx, client.ObjectKey{Namespace: gardenNamespace, Name: shootName + ".ca-cluster"}, gardenConfigMap)).To(Succeed())
@@ -633,10 +636,27 @@ var _ = Describe("Secrets", func() {
 			Expect(gardenClient.Get(ctx, client.ObjectKey{Namespace: gardenNamespace, Name: shootName + ".ca-cluster"}, gardenSecret)).To(Succeed())
 			Expect(gardenSecret.Labels).To(HaveKeyWithValue("gardener.cloud/role", "ca-cluster"))
 			Expect(gardenSecret.Data).To(Equal(map[string][]byte{"ca.crt": []byte("new-ca")}))
+
+			internalSecret := &gardencorev1beta1.InternalSecret{}
+			Expect(gardenClient.Get(ctx, client.ObjectKey{Namespace: gardenNamespace, Name: shootName + ".ca-client"}, internalSecret)).To(Succeed())
+			Expect(internalSecret.Labels).To(HaveKeyWithValue("gardener.cloud/role", "ca-client"))
+			Expect(internalSecret.Data).To(Equal(map[string][]byte{
+				"ca.crt":   []byte("new-client-ca"),
+				"ca.key":   []byte("new-client-ca-key"),
+				"data-for": []byte("ca-client"),
+			}))
 		})
 
 		It("should fail if the cluster CA secret does not exist", func() {
-			Expect(botanist.SyncClusterCABundleToGarden(ctx)).To(MatchError(`secret "ca" not found`))
+			Expect(seedClient.Delete(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "ca", Namespace: controlPlaneNamespace}})).To(Succeed())
+
+			Expect(botanist.SyncCAsToGarden(ctx)).To(MatchError(`secret "ca" not found`))
+		})
+
+		It("should fail if the client CA secret does not exist", func() {
+			Expect(seedClient.Delete(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "ca-client-current", Namespace: controlPlaneNamespace}})).To(Succeed())
+
+			Expect(botanist.SyncCAsToGarden(ctx)).To(MatchError(`secret "ca-client" not found`))
 		})
 	})
 })
