@@ -1060,6 +1060,18 @@ var _ = Describe("Constraints", func() {
 							WithReason("MaintenanceWindowDuringHibernation"),
 						))
 					})
+
+					It("should report WakeUpRequiredForRotation when hibernated without schedules", func() {
+						shoot.Spec.Maintenance.TimeWindow = &gardencorev1beta1.MaintenanceTimeWindow{
+							Begin: "010000+0000",
+							End:   "020000+0000",
+						}
+
+						Expect(constraint.Check(ctx, constraints)).To(ContainCondition(
+							OfType(gardencorev1beta1.ShootAutomaticCredentialsRotationPossible),
+							WithReason("WakeUpRequiredForRotation"),
+						))
+					})
 				})
 			})
 

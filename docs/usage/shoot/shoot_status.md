@@ -135,7 +135,11 @@ See [Machine Preservation](shoot_machine_preservation.md) for more details.
 
 This optional constraint indicates whether an overdue automatic ETCD encryption key rotation can run during the next maintenance window.
 The constraint is omitted when automatic rotation is not required or can run. It is added with status `False` when the next maintenance window is affected by hibernation, because ETCD encryption key rotation requires a running ETCD and `kube-apiserver`.
-If it is present, adjust the maintenance window or hibernation schedule so that maintenance runs while the Shoot is awake. See [ETCD Encryption Key](../shoot-operations/shoot_credentials_rotation.md#etcd-encryption-key) for details.
+Two reasons are distinguished:
+- `WakeUpRequiredForRotation`: The Shoot is hibernated without a scheduled wake-up. Wake the Shoot up or add a wake-up schedule.
+- `MaintenanceWindowDuringHibernation`: A hibernation schedule conflicts with the maintenance window. Adjust the maintenance window or hibernation schedule.
+
+See [ETCD Encryption Key](../shoot-operations/shoot_credentials_rotation.md#etcd-encryption-key) for details.
 
 
 ### Last Operation
