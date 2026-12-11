@@ -917,7 +917,7 @@ images:
   # Istio
   - name: istio-proxy
     sourceRepository: github.com/istio/istio
-    repository: gcr.io/istio-release/proxyv2
+    repository: europe-docker.pkg.dev/gardener-project/releases/3rd/istio/proxyv2
     tag: "1.29.10-distroless"
     labels:
       - name: 'gardener.cloud/cve-categorisation'
@@ -934,7 +934,7 @@ images:
             teamname: 'gardener/gardener-core-networking-maintainers'
   - name: istio-istiod
     sourceRepository: github.com/istio/istio
-    repository: gcr.io/istio-release/pilot
+    repository: europe-docker.pkg.dev/gardener-project/releases/3rd/istio/pilot
     tag: "1.29.10-distroless"
     labels:
       - name: 'gardener.cloud/cve-categorisation'
