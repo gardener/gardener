@@ -112,6 +112,12 @@ var _ = Describe("#IsShootHibernatedDuringNextMaintenanceWindow", func() {
 			}), now,
 			false,
 		),
+		Entry("awake: hibernate schedule never fires",
+			makeShootDefault(false, gardencorev1beta1.HibernationSchedule{
+				Start: new("35 15 30 2 *"), End: new("0 8 * * *"),
+			}), now,
+			false,
+		),
 		Entry("awake: weekday schedule, maintenance inside weeknight hibernation window",
 			makeShootDefault(false, weekdaySchedule), now,
 			true,
@@ -165,6 +171,12 @@ var _ = Describe("#IsShootHibernatedDuringNextMaintenanceWindow", func() {
 		Entry("hibernated: hibernate-only schedule, no wake-up ever",
 			makeShootDefault(true, gardencorev1beta1.HibernationSchedule{
 				Start: new("0 20 * * *"),
+			}), nowHibernated,
+			true,
+		),
+		Entry("hibernated: wake-up schedule never fires",
+			makeShootDefault(true, gardencorev1beta1.HibernationSchedule{
+				Start: new("0 20 * * *"), End: new("35 15 30 2 *"),
 			}), nowHibernated,
 			true,
 		),
