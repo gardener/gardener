@@ -205,6 +205,8 @@ type ShootStatus struct {
 	ClusterIdentity *string `json:"clusterIdentity,omitempty" protobuf:"bytes,12,opt,name=clusterIdentity"`
 	// List of addresses that are relevant to the shoot.
 	// These include the Kube API server address and also the service account issuer.
+	// Advertised Ingress endpoints follow, then VirtualService endpoints, each ordered by descending
+	// 'endpoint.shoot.gardener.cloud/priority' label, then by name.
 	// +optional
 	// +patchMergeKey=name
 	// +patchStrategy=merge

@@ -5,9 +5,11 @@
 package botanist
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	istionetworkingv1beta1 "istio.io/client-go/pkg/apis/networking/v1beta1"
@@ -117,6 +119,7 @@ func (b *Botanist) ToAdvertisedAddresses(ctx context.Context) ([]gardencorev1bet
 // [v1beta1constants.LabelShootEndpointAdvertise].
 func (b *Botanist) GetIngressAdvertisedEndpoints(ctx context.Context) ([]gardencorev1beta1.ShootAdvertisedAddress, error) {
 	result := make([]gardencorev1beta1.ShootAdvertisedAddress, 0)
+	priorities := make(map[string]int32)
 	var ingressList networkingv1.IngressList
 
 	if err := b.SeedClientSet.Client().List(
@@ -138,13 +141,17 @@ func (b *Botanist) GetIngressAdvertisedEndpoints(ctx context.Context) ([]gardenc
 		if v, ok := ingress.Labels[v1beta1constants.LabelShootEndpointApplication]; ok && v != "" {
 			application = &v
 		}
+		priority := priorityFromLabels(ingress.Labels)
 		for tlsIdx, tlsItem := range ingress.Spec.TLS {
 			for hostIdx, hostItem := range tlsItem.Hosts {
 				if strings.Contains(hostItem, "*") {
 					continue
 				}
+
+				name := fmt.Sprintf("ingress/%s/%d/%d", ingress.Name, tlsIdx, hostIdx)
+				priorities[name] = priority
 				result = append(result, gardencorev1beta1.ShootAdvertisedAddress{
-					Name:        fmt.Sprintf("ingress/%s/%d/%d", ingress.Name, tlsIdx, hostIdx),
+					Name:        name,
 					URL:         fmt.Sprintf("https://%s", hostItem),
 					Application: application,
 				})
@@ -152,9 +159,7 @@ func (b *Botanist) GetIngressAdvertisedEndpoints(ctx context.Context) ([]gardenc
 		}
 	}
 
-	slices.SortStableFunc(result, func(a, b gardencorev1beta1.ShootAdvertisedAddress) int {
-		return strings.Compare(a.Name, b.Name)
-	})
+	sortByPriorityThenName(result, priorities)
 
 	return result, nil
 }
@@ -166,6 +171,7 @@ func (b *Botanist) GetIngressAdvertisedEndpoints(ctx context.Context) ([]gardenc
 func (b *Botanist) GetVirtualServiceAdvertisedEndpoints(ctx context.Context) ([]gardencorev1beta1.ShootAdvertisedAddress, error) {
 	var (
 		result             = make([]gardencorev1beta1.ShootAdvertisedAddress, 0)
+		priorities         = make(map[string]int32)
 		virtualServiceList istionetworkingv1beta1.VirtualServiceList
 	)
 
@@ -185,21 +191,41 @@ func (b *Botanist) GetVirtualServiceAdvertisedEndpoints(ctx context.Context) ([]
 		if v, ok := virtualService.Labels[v1beta1constants.LabelShootEndpointApplication]; ok && v != "" {
 			application = &v
 		}
+		priority := priorityFromLabels(virtualService.Labels)
 		for hostIdx, hostItem := range virtualService.Spec.Hosts {
 			if strings.Contains(hostItem, "*") {
 				continue
 			}
+
+			name := fmt.Sprintf("virtualservice/%s/%d", virtualService.Name, hostIdx)
+			priorities[name] = priority
 			result = append(result, gardencorev1beta1.ShootAdvertisedAddress{
-				Name:        fmt.Sprintf("virtualservice/%s/%d", virtualService.Name, hostIdx),
+				Name:        name,
 				URL:         fmt.Sprintf("https://%s", hostItem),
 				Application: application,
 			})
 		}
 	}
 
-	slices.SortStableFunc(result, func(a, b gardencorev1beta1.ShootAdvertisedAddress) int {
-		return strings.Compare(a.Name, b.Name)
-	})
+	sortByPriorityThenName(result, priorities)
 
 	return result, nil
+}
+
+// priorityFromLabels returns the value of the priority label. Resources with a missing, non-numeric or out-of-range
+// (larger than the maximum int32) priority get -1 and hence rank last.
+func priorityFromLabels(labels map[string]string) int32 {
+	priority, err := strconv.ParseUint(labels[v1beta1constants.LabelShootEndpointPriority], 10, 31)
+	if err != nil {
+		return -1
+	}
+
+	return int32(priority)
+}
+
+// sortByPriorityThenName sorts the addresses by descending priority, equal priorities by name.
+func sortByPriorityThenName(addresses []gardencorev1beta1.ShootAdvertisedAddress, priorities map[string]int32) {
+	slices.SortStableFunc(addresses, func(a, b gardencorev1beta1.ShootAdvertisedAddress) int {
+		return cmp.Or(cmp.Compare(priorities[b.Name], priorities[a.Name]), strings.Compare(a.Name, b.Name))
+	})
 }

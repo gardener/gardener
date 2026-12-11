@@ -21,9 +21,9 @@ $ kubectl --namespace garden-local get shoots local -o yaml | yq '.status.advert
 ```
 
 The `external`, `internal` and `service-account-issuer` endpoints (amongst
-others) are always present by default for a shoot cluster. Besides these,
+others) are always present by default for a shoot cluster and appear at the top of the list. Besides these,
 additional endpoints from the shoot control-plane namespace may be advertised,
-e.g. observability-related components such as `plutono`, `vali`, `prometheus`,
+e.g. observability-related components such as `plutono`, `vali`, `prometheus`, `victoriaLogs`,
 etc.
 
 While the external domain of the shoot is migrated (see [Changing the External Domain](../usage/shoot-operations/shoot_credentials_rotation.md#changing-the-external-domain)), the list additionally contains a `prior-external` endpoint with the old external domain, directly after the `external` endpoint.
@@ -41,8 +41,8 @@ Optionally, an application name can be set using the
 `endpoint.shoot.gardener.cloud/application` label. This application name is intended
 to be used by any external clients consuming the advert. The value of this label is not interpreted by the `gardenlet` and can be set to any string.
 
-For example, if we want to advertise the `credativ/plutono` endpoint for our local shoot
-cluster, we would label its respective `Ingress` resource like this:
+For example, if we want to advertise the `credativ--plutono` endpoint for our local shoot
+cluster, we would label its respective `Ingress` or `VirtualService` resource like this:
 
 ``` yaml 
 metadata:
@@ -50,7 +50,7 @@ metadata:
   namespace: shoot--local--local
   labels:
     endpoint.shoot.gardener.cloud/advertise: "true"
-    endpoint.shoot.gardener.cloud/application: "credativ/plutono"
+    endpoint.shoot.gardener.cloud/application: "credativ--plutono"
 ```
 
 After successful reconciliation of the `Shoot` by the `gardenlet`, we should see a
@@ -65,5 +65,46 @@ new advertised endpoint for our cluster.
   url: https://discovery.local.gardener.cloud/projects/local/shoots/41a0cdaa-6ad5-4846-9f6b-b7a7716538cb/issuer
 - name: ingress/plutono/0/0
   url: https://gu-local--local.ingress.local.seed.local.gardener.cloud
-  application: credativ/plutono
+  application: credativ--plutono
+```
+
+If several endpoints share the same application, we can optionally add the `endpoint.shoot.gardener.cloud/priority` label on the `Ingress` or `VirtualService` to ensure the `gardenlet` will order them correctly.
+
+The value must be a non-negative integer and a higher value comes first. Endpoints without a valid priority come last, and equal priorities are ordered by name. Clients should therefore use the first endpoint with the `application` they are interested in.
+
+> [!NOTE]
+> The priority only orders endpoints of the same kind: all advertised `Ingress` endpoints are listed before all advertised `VirtualService` endpoints, regardless of their priority.
+> Hence, endpoints which should be compared by priority should be of the same kind.
+
+For example, a shoot can have two `VirtualService`s for the same application: the Plutono one deployed by Gardener, which is protected by basic authentication, and one created by the `oidc-apps-controller`, which is protected by OIDC.
+
+To always prefer the OIDC endpoint, no matter how the resources are named, we give it the higher priority:
+
+``` yaml
+metadata:
+  name: plutono-shoot--local--local
+  namespace: shoot--local--local
+  labels:
+    endpoint.shoot.gardener.cloud/advertise: "true"
+    endpoint.shoot.gardener.cloud/application: "credativ--plutono"
+    endpoint.shoot.gardener.cloud/priority: "100"
+---
+metadata:
+  name: oauth2-virtualservice-plutono
+  namespace: shoot--local--local
+  labels:
+    endpoint.shoot.gardener.cloud/advertise: "true"
+    endpoint.shoot.gardener.cloud/application: "credativ--plutono"
+    endpoint.shoot.gardener.cloud/priority: "1000"
+```
+
+After the next reconciliation of the `Shoot`, the OIDC-protected endpoint is listed first.
+
+``` shell
+- name: virtualservice/oauth2-virtualservice-plutono/0
+  url: https://plutono-shoot--local--local.ingress.local.seed.local.gardener.cloud
+  application: credativ--plutono
+- name: virtualservice/plutono-shoot--local--local/0
+  url: https://gu-local--local.ingress.local.seed.local.gardener.cloud
+  application: credativ--plutono
 ```
