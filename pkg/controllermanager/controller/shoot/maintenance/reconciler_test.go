@@ -1811,6 +1811,22 @@ var _ = Describe("Shoot Maintenance", func() {
 			Entry("when only the SSH keypair and observability rotation periods have passed", time.Hour, 48*time.Hour, false),
 		)
 
+		It("should not attempt etcd encryption key rotation when a change to the encrypted resources is pending or rolling out", func() {
+			shoot.Spec.Maintenance.AutoRotation.Credentials.SSHKeypair.RotationPeriod.Duration = 0
+			shoot.Spec.Maintenance.AutoRotation.Credentials.Observability.RotationPeriod.Duration = 0
+			shoot.Spec.Kubernetes.KubeAPIServer = &gardencorev1beta1.KubeAPIServerConfig{
+				EncryptionConfig: &gardencorev1beta1.EncryptionConfig{
+					Resources: []string{"configmaps"},
+				},
+			}
+			shoot.Status.Credentials = &gardencorev1beta1.ShootCredentials{
+				EncryptionAtRest: &gardencorev1beta1.EncryptionAtRest{},
+			}
+			results := computeCredentialsToRotationResults(log, shoot, metav1.Time{Time: now})
+
+			Expect(results).To(BeEmpty())
+		})
+
 		It("should not return results when the rotation period has not passed", func() {
 			shoot.CreationTimestamp = metav1.Time{Time: now.Add(-48 * time.Hour)}
 			shoot.Status.Credentials = &gardencorev1beta1.ShootCredentials{

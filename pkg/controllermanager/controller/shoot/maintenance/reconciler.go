@@ -17,6 +17,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/client-go/tools/events"
 	"k8s.io/utils/clock"
 	"k8s.io/utils/ptr"
@@ -698,7 +700,15 @@ func computeCredentialsToRotationResults(log logr.Logger, shoot *gardencorev1bet
 	if etcdEncryptionKeyRotationEnabled &&
 		!v1beta1helper.IsShootInHibernation(shoot) && // etcd encryption key rotation is not possible for hibernated or waking up shoots
 		v1beta1helper.ETCDEncryptionKeyRotationPassedRotationPeriod(shoot, now.Time, *shoot.Spec.Maintenance.AutoRotation.Credentials.ETCDEncryptionKey.RotationPeriod) {
-		if len(etcdEncryptionKeyRotationPhase) == 0 || etcdEncryptionKeyRotationPhase == gardencorev1beta1.RotationCompleted {
+		// Neither skip case is a maintenance failure; the rotation is reevaluated in the next window.
+		switch {
+		case encryptedResourcesChangeIsRollingOut(shoot):
+			// Validation forbids 'rotate-etcd-encryption-key' while an encrypted-resources change is rolling out.
+			log.Info("Skipping automatic rotation of ETCD encryption key because a change to the encrypted resources is pending or still being rolled out")
+		case len(etcdEncryptionKeyRotationPhase) != 0 && etcdEncryptionKeyRotationPhase != gardencorev1beta1.RotationCompleted:
+			// A new rotation cannot be started while another one is still in progress.
+			log.Info("Skipping automatic rotation of ETCD encryption key because a rotation is already in progress", "phase", etcdEncryptionKeyRotationPhase)
+		default:
 			reason := "Automatic rotation of etcd encryption key configured"
 			log.Info("ETCD Encryption key will be rotated", "reason", reason)
 			maintenanceResults[v1beta1constants.OperationRotateETCDEncryptionKey] = updateResult{
@@ -706,15 +716,24 @@ func computeCredentialsToRotationResults(log logr.Logger, shoot *gardencorev1bet
 				reason:       reason,
 				isSuccessful: true,
 			}
-		} else {
-			// A new rotation cannot be started while another one is still in progress. This is not a maintenance
-			// failure though: the etcd encryption key is already being rotated, so the rotation is simply skipped and
-			// reevaluated in the next maintenance window.
-			log.Info("Skipping automatic rotation of ETCD encryption key because a rotation is already in progress", "phase", etcdEncryptionKeyRotationPhase)
 		}
 	}
 
 	return maintenanceResults
+}
+
+// encryptedResourcesChangeIsRollingOut reports whether the encrypted resources in the Shoot spec differ from the ones in the status,
+// i.e. a change to spec.kubernetes.kubeAPIServer.encryptionConfig.resources is pending or still being rolled out by gardenlet.
+func encryptedResourcesChangeIsRollingOut(shoot *gardencorev1beta1.Shoot) bool {
+	parse := func(resources []string) sets.Set[schema.GroupResource] {
+		out := sets.New[schema.GroupResource]()
+		for _, r := range resources {
+			out.Insert(schema.ParseGroupResource(r))
+		}
+		return out
+	}
+
+	return !parse(v1beta1helper.GetShootEncryptedResourcesInSpec(shoot.Spec)).Equal(parse(v1beta1helper.GetShootEncryptedResourcesInStatus(shoot.Status)))
 }
 
 func determineKubernetesVersion(kubernetesVersion string, profile *gardencorev1beta1.CloudProfile, isExpired bool) (string, error) {
