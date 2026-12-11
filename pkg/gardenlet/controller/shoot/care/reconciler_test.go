@@ -589,6 +589,7 @@ func constraintCheckFunc(fn resultingConstraintFunc) NewConstraintCheckFunc {
 	return func(_ logr.Logger,
 		_ *shootpkg.Shoot,
 		_ client.Client,
+		_ client.Client,
 		_ ShootClientInit,
 		_ clock.Clock,
 	) ConstraintCheck {
@@ -666,7 +667,7 @@ func containConditionsInUnknownStatus(message string, isWorkerless bool) types.G
 }
 
 func containConstraintsInUnknownStatus(message string) types.GomegaMatcher {
-	var expectedLength = 9
+	var expectedLength = 11
 	matcher := And(
 		ContainCondition(
 			OfType(gardencorev1beta1.ShootHibernationPossible),

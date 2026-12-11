@@ -77,6 +77,7 @@ type ConstraintCheck interface {
 type NewConstraintCheckFunc func(
 	log logr.Logger,
 	shoot *shoot.Shoot,
+	gardenClient client.Client,
 	seedClient client.Client,
 	shootClientInit ShootClientInit,
 	clock clock.Clock,
@@ -86,6 +87,7 @@ type NewConstraintCheckFunc func(
 var defaultNewConstraintCheck = func(
 	log logr.Logger,
 	shoot *shoot.Shoot,
+	gardenClient client.Client,
 	seedClient client.Client,
 	shootClientInit ShootClientInit,
 	clock clock.Clock,
@@ -93,6 +95,7 @@ var defaultNewConstraintCheck = func(
 	return NewConstraint(
 		log,
 		shoot,
+		gardenClient,
 		seedClient,
 		shootClientInit,
 		clock,
