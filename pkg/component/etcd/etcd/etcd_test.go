@@ -123,10 +123,6 @@ var _ = Describe("Etcd", func() {
 			role string,
 			replicas int32,
 			backupConfig *BackupConfig,
-			existingDefragmentationSchedule,
-			existingBackupSchedule string,
-			existingResourcesContainerEtcd *corev1.ResourceRequirements,
-			existingResourcesContainerBackupRestore *corev1.ResourceRequirements,
 			caSecretName string,
 			clientSecretName string,
 			serverSecretName string,
@@ -135,12 +131,8 @@ var _ = Describe("Etcd", func() {
 			topologyAwareRoutingEnabled bool,
 			runtimeKubernetesVersion *semver.Version,
 			staticPodConfig *StaticPodConfig,
-			controlPlaneNodeIP net.IP,
 		) *druidcorev1alpha1.Etcd {
 			defragSchedule := defragmentationSchedule
-			if existingDefragmentationSchedule != "" {
-				defragSchedule = existingDefragmentationSchedule
-			}
 
 			resourcesContainerEtcd := &corev1.ResourceRequirements{
 				Requests: corev1.ResourceList{
@@ -158,18 +150,11 @@ var _ = Describe("Etcd", func() {
 				}
 			}
 
-			if existingResourcesContainerEtcd != nil {
-				resourcesContainerEtcd = existingResourcesContainerEtcd
-			}
-
 			resourcesContainerBackupRestore := &corev1.ResourceRequirements{
 				Requests: corev1.ResourceList{
 					corev1.ResourceCPU:    resource.MustParse("10m"),
 					corev1.ResourceMemory: resource.MustParse("40Mi"),
 				},
-			}
-			if existingResourcesContainerBackupRestore != nil {
-				resourcesContainerBackupRestore = existingResourcesContainerBackupRestore
 			}
 
 			clientService := &corev1.Service{
@@ -343,9 +328,6 @@ var _ = Describe("Etcd", func() {
 
 			if backupConfig != nil {
 				fullSnapshotSchedule := backupConfig.FullSnapshotSchedule
-				if existingBackupSchedule != "" {
-					fullSnapshotSchedule = existingBackupSchedule
-				}
 
 				provider := druidcorev1alpha1.StorageProvider(backupConfig.Provider)
 				deltaSnapshotPeriod := metav1.Duration{Duration: 5 * time.Minute}
@@ -376,9 +358,6 @@ var _ = Describe("Etcd", func() {
 					"shoot.gardener.cloud/is-critical-static-pod": "true",
 				})
 
-				if controlPlaneNodeIP != nil {
-					obj.Spec.ExternallyManagedMemberAddresses = []string{controlPlaneNodeIP.String()}
-				}
 				obj.Spec.Replicas = int32(len(obj.Spec.ExternallyManagedMemberAddresses))
 
 				if role == "events" {
@@ -580,8 +559,8 @@ var _ = Describe("Etcd", func() {
 				},
 			}
 		}
-		prometheusRule = func(prometheusName string, class Class, replicas int32, backupEnabled bool) *monitoringv1.PrometheusRule {
-			jobNameEtcd, jobNameBackupRestore := serviceMonitorJobNames(prometheusName)
+		prometheusRule = func(class Class, replicas int32, backupEnabled bool) *monitoringv1.PrometheusRule {
+			jobNameEtcd, jobNameBackupRestore := serviceMonitorJobNames("shoot")
 
 			alertFor1, severity1, alertFor2 := "15m", "critical", "15m"
 			if class == ClassImportant {
@@ -851,7 +830,7 @@ var _ = Describe("Etcd", func() {
 			etcd := &druidcorev1alpha1.Etcd{}
 			Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: etcdName}, etcd)).To(Succeed())
 			etcd.ResourceVersion = ""
-			Expect(etcd).To(DeepEqual(etcdObjFor(class, role, 1, nil, "", "", nil, nil, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, nil, staticPodConfig, nil)))
+			Expect(etcd).To(DeepEqual(etcdObjFor(class, role, 1, nil, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, nil, staticPodConfig)))
 
 			vpa := &vpaautoscalingv1.VerticalPodAutoscaler{}
 			Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: vpaName}, vpa)).To(Succeed())
@@ -866,7 +845,7 @@ var _ = Describe("Etcd", func() {
 			pr := &monitoringv1.PrometheusRule{}
 			Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: "shoot-etcd-" + testRole}, pr)).To(Succeed())
 			pr.ResourceVersion = ""
-			Expect(pr).To(DeepEqual(prometheusRule("shoot", class, 1, false)))
+			Expect(pr).To(DeepEqual(prometheusRule(class, 1, false)))
 		})
 
 		It("should not panic during deploy when etcd resource exists, but its status is not yet populated", func() {
@@ -893,7 +872,7 @@ var _ = Describe("Etcd", func() {
 			etcd := &druidcorev1alpha1.Etcd{}
 			Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: etcdName}, etcd)).To(Succeed())
 			etcd.ResourceVersion = ""
-			Expect(etcd).To(DeepEqual(etcdObjFor(class, role, existingReplicas, nil, "", "", nil, nil, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, nil, staticPodConfig, nil)))
+			Expect(etcd).To(DeepEqual(etcdObjFor(class, role, existingReplicas, nil, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, nil, staticPodConfig)))
 
 			vpa := &vpaautoscalingv1.VerticalPodAutoscaler{}
 			Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: vpaName}, vpa)).To(Succeed())
@@ -908,7 +887,7 @@ var _ = Describe("Etcd", func() {
 			pr := &monitoringv1.PrometheusRule{}
 			Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: "shoot-etcd-" + testRole}, pr)).To(Succeed())
 			pr.ResourceVersion = ""
-			Expect(pr).To(DeepEqual(prometheusRule("shoot", class, existingReplicas, false)))
+			Expect(pr).To(DeepEqual(prometheusRule(class, existingReplicas, false)))
 		})
 
 		It("should successfully deploy (normal etcd) and retain replicas (etcd found)", func() {
@@ -939,7 +918,7 @@ var _ = Describe("Etcd", func() {
 			Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: etcdName}, etcd)).To(Succeed())
 			etcd.ResourceVersion = ""
 
-			expectedEtcd := etcdObjFor(class, role, existingReplicas, nil, "", "", nil, nil, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, nil, staticPodConfig, nil)
+			expectedEtcd := etcdObjFor(class, role, existingReplicas, nil, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, nil, staticPodConfig)
 			expectedEtcd.Status = druidcorev1alpha1.EtcdStatus{
 				Etcd: &druidcorev1alpha1.CrossVersionObjectReference{Name: etcdName},
 			}
@@ -1274,7 +1253,7 @@ var _ = Describe("Etcd", func() {
 				etcd := &druidcorev1alpha1.Etcd{}
 				Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: etcdName}, etcd)).To(Succeed())
 				etcd.ResourceVersion = ""
-				Expect(etcd).To(DeepEqual(etcdObjFor(class, role, 1, nil, "", "", nil, nil, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, nil, staticPodConfig, nil)))
+				Expect(etcd).To(DeepEqual(etcdObjFor(class, role, 1, nil, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, nil, staticPodConfig)))
 
 				vpa := &vpaautoscalingv1.VerticalPodAutoscaler{}
 				Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: vpaName}, vpa)).To(Succeed())
@@ -1289,7 +1268,7 @@ var _ = Describe("Etcd", func() {
 				pr := &monitoringv1.PrometheusRule{}
 				Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: "shoot-etcd-" + testRole}, pr)).To(Succeed())
 				pr.ResourceVersion = ""
-				Expect(pr).To(DeepEqual(prometheusRule("shoot", class, 1, false)))
+				Expect(pr).To(DeepEqual(prometheusRule(class, 1, false)))
 			})
 		}
 
@@ -1313,7 +1292,7 @@ var _ = Describe("Etcd", func() {
 				etcd := &druidcorev1alpha1.Etcd{}
 				Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: etcdName}, etcd)).To(Succeed())
 				etcd.ResourceVersion = ""
-				Expect(etcd).To(Equal(etcdObjFor(class, role, 1, backupConfig, "", "", nil, nil, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, nil, staticPodConfig, nil)))
+				Expect(etcd).To(Equal(etcdObjFor(class, role, 1, backupConfig, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, nil, staticPodConfig)))
 
 				vpa := &vpaautoscalingv1.VerticalPodAutoscaler{}
 				Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: vpaName}, vpa)).To(Succeed())
@@ -1328,7 +1307,7 @@ var _ = Describe("Etcd", func() {
 				pr := &monitoringv1.PrometheusRule{}
 				Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: "shoot-etcd-" + testRole}, pr)).To(Succeed())
 				pr.ResourceVersion = ""
-				Expect(pr).To(DeepEqual(prometheusRule("shoot", class, *replicas, true)))
+				Expect(pr).To(DeepEqual(prometheusRule(class, *replicas, true)))
 			})
 
 			It("should successfully deploy (with backup) and keep the existing backup schedule", func() {
@@ -1363,7 +1342,7 @@ var _ = Describe("Etcd", func() {
 					etcd := &druidcorev1alpha1.Etcd{}
 					Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: etcdName}, etcd)).To(Succeed())
 					etcd.ResourceVersion = ""
-					Expect(etcd).To(DeepEqual(etcdObjFor(class, role, 1, backupConfig, "", "", nil, nil, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, nil, staticPodConfig, nil)))
+					Expect(etcd).To(DeepEqual(etcdObjFor(class, role, 1, backupConfig, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, nil, staticPodConfig)))
 
 					vpa := &vpaautoscalingv1.VerticalPodAutoscaler{}
 					Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: vpaName}, vpa)).To(Succeed())
@@ -1378,7 +1357,7 @@ var _ = Describe("Etcd", func() {
 					pr := &monitoringv1.PrometheusRule{}
 					Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: "shoot-etcd-" + testRole}, pr)).To(Succeed())
 					pr.ResourceVersion = ""
-					Expect(pr).To(DeepEqual(prometheusRule("shoot", class, *replicas, false)))
+					Expect(pr).To(DeepEqual(prometheusRule(class, *replicas, false)))
 				})
 
 				It("should reconcile the shoot access secret", func() {
@@ -1503,7 +1482,7 @@ var _ = Describe("Etcd", func() {
 					etcd := &druidcorev1alpha1.Etcd{}
 					Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: etcdName}, etcd)).To(Succeed())
 					etcd.ResourceVersion = ""
-					Expect(etcd).To(DeepEqual(etcdObjFor(class, role, 1, backupConfig, "", "", nil, nil, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, nil, staticPodConfig, nil)))
+					Expect(etcd).To(DeepEqual(etcdObjFor(class, role, 1, backupConfig, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, nil, staticPodConfig)))
 
 					vpa := &vpaautoscalingv1.VerticalPodAutoscaler{}
 					Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: vpaName}, vpa)).To(Succeed())
@@ -1518,7 +1497,7 @@ var _ = Describe("Etcd", func() {
 					pr := &monitoringv1.PrometheusRule{}
 					Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: "shoot-etcd-" + role}, pr)).To(Succeed())
 					pr.ResourceVersion = ""
-					Expect(pr).To(DeepEqual(prometheusRule("shoot", class, *replicas, false)))
+					Expect(pr).To(DeepEqual(prometheusRule(class, *replicas, false)))
 				})
 			})
 		})
@@ -1583,7 +1562,7 @@ var _ = Describe("Etcd", func() {
 				etcd := &druidcorev1alpha1.Etcd{}
 				Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: etcdName}, etcd)).To(Succeed())
 				etcd.ResourceVersion = ""
-				Expect(etcd).To(DeepEqual(etcdObjFor(class, role, 3, nil, "", "", nil, nil, caSecretName, clientSecretName, serverSecretName, &peerCASecretName, &peerServerSecretName, false, nil, staticPodConfig, nil)))
+				Expect(etcd).To(DeepEqual(etcdObjFor(class, role, 3, nil, caSecretName, clientSecretName, serverSecretName, &peerCASecretName, &peerServerSecretName, false, nil, staticPodConfig)))
 
 				vpa := &vpaautoscalingv1.VerticalPodAutoscaler{}
 				Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: vpaName}, vpa)).To(Succeed())
@@ -1598,7 +1577,7 @@ var _ = Describe("Etcd", func() {
 				pr := &monitoringv1.PrometheusRule{}
 				Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: "shoot-etcd-" + testRole}, pr)).To(Succeed())
 				pr.ResourceVersion = ""
-				Expect(pr).To(DeepEqual(prometheusRule("shoot", class, *replicas, false)))
+				Expect(pr).To(DeepEqual(prometheusRule(class, *replicas, false)))
 			}
 
 			It("should successfully deploy", func() {
@@ -1725,7 +1704,7 @@ var _ = Describe("Etcd", func() {
 					pr := &monitoringv1.PrometheusRule{}
 					Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: "shoot-etcd-" + testRole}, pr)).To(Succeed())
 					pr.ResourceVersion = ""
-					Expect(pr).To(DeepEqual(prometheusRule("shoot", class, *replicas, false)))
+					Expect(pr).To(DeepEqual(prometheusRule(class, *replicas, false)))
 				})
 			})
 
@@ -1782,7 +1761,7 @@ var _ = Describe("Etcd", func() {
 					etcd := &druidcorev1alpha1.Etcd{}
 					Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: etcdName}, etcd)).To(Succeed())
 					etcd.ResourceVersion = ""
-					Expect(etcd).To(DeepEqual(etcdObjFor(class, role, 1, nil, "", "", nil, nil, secretNameCA, secretNameClient, secretNameServer, nil, nil, true, runtimeKubernetesVersion, staticPodConfig, nil)))
+					Expect(etcd).To(DeepEqual(etcdObjFor(class, role, 1, nil, secretNameCA, secretNameClient, secretNameServer, nil, nil, true, runtimeKubernetesVersion, staticPodConfig)))
 				},
 
 				Entry("when runtime Kubernetes version is >= 1.34", semver.MustParse("1.34.0")),
@@ -1814,7 +1793,7 @@ var _ = Describe("Etcd", func() {
 
 				Expect(etcd.Deploy(ctx)).To(Succeed())
 
-				expected := etcdObjFor(class, role, 1, nil, "", "", nil, nil, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, nil, staticPodConfig, nil)
+				expected := etcdObjFor(class, role, 1, nil, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, nil, staticPodConfig)
 				expected.Name = etcdName
 				expected.Spec.VolumeClaimTemplate = new(testRole + "-virtual-garden-etcd")
 				delete(expected.Spec.Etcd.ClientService.Annotations, "networking.resources.gardener.cloud/from-all-scrape-targets-allowed-ports")
@@ -1863,15 +1842,15 @@ var _ = Describe("Etcd", func() {
 
 		Describe("Prometheus rules", func() {
 			It("should successfully run the rule tests", func() {
-				componenttest.PrometheusRule(prometheusRule("shoot", ClassNormal, 1, false), "testdata/shoot-etcd-normal-singlenode-without-backup.prometheusrule.test.yaml")
-				componenttest.PrometheusRule(prometheusRule("shoot", ClassNormal, 1, true), "testdata/shoot-etcd-normal-singlenode-with-backup.prometheusrule.test.yaml")
-				componenttest.PrometheusRule(prometheusRule("shoot", ClassNormal, 3, false), "testdata/shoot-etcd-normal-multinode-without-backup.prometheusrule.test.yaml")
-				componenttest.PrometheusRule(prometheusRule("shoot", ClassNormal, 3, true), "testdata/shoot-etcd-normal-multinode-with-backup.prometheusrule.test.yaml")
+				componenttest.PrometheusRule(prometheusRule(ClassNormal, 1, false), "testdata/shoot-etcd-normal-singlenode-without-backup.prometheusrule.test.yaml")
+				componenttest.PrometheusRule(prometheusRule(ClassNormal, 1, true), "testdata/shoot-etcd-normal-singlenode-with-backup.prometheusrule.test.yaml")
+				componenttest.PrometheusRule(prometheusRule(ClassNormal, 3, false), "testdata/shoot-etcd-normal-multinode-without-backup.prometheusrule.test.yaml")
+				componenttest.PrometheusRule(prometheusRule(ClassNormal, 3, true), "testdata/shoot-etcd-normal-multinode-with-backup.prometheusrule.test.yaml")
 
-				componenttest.PrometheusRule(prometheusRule("shoot", ClassImportant, 1, false), "testdata/shoot-etcd-important-singlenode-without-backup.prometheusrule.test.yaml")
-				componenttest.PrometheusRule(prometheusRule("shoot", ClassImportant, 1, true), "testdata/shoot-etcd-important-singlenode-with-backup.prometheusrule.test.yaml")
-				componenttest.PrometheusRule(prometheusRule("shoot", ClassImportant, 3, false), "testdata/shoot-etcd-important-multinode-without-backup.prometheusrule.test.yaml")
-				componenttest.PrometheusRule(prometheusRule("shoot", ClassImportant, 3, true), "testdata/shoot-etcd-important-multinode-with-backup.prometheusrule.test.yaml")
+				componenttest.PrometheusRule(prometheusRule(ClassImportant, 1, false), "testdata/shoot-etcd-important-singlenode-without-backup.prometheusrule.test.yaml")
+				componenttest.PrometheusRule(prometheusRule(ClassImportant, 1, true), "testdata/shoot-etcd-important-singlenode-with-backup.prometheusrule.test.yaml")
+				componenttest.PrometheusRule(prometheusRule(ClassImportant, 3, false), "testdata/shoot-etcd-important-multinode-without-backup.prometheusrule.test.yaml")
+				componenttest.PrometheusRule(prometheusRule(ClassImportant, 3, true), "testdata/shoot-etcd-important-multinode-with-backup.prometheusrule.test.yaml")
 			})
 		})
 	})

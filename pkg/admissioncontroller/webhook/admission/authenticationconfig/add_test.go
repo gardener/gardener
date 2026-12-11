@@ -248,7 +248,7 @@ anonymous:
 		}
 	})
 
-	test := func(op admissionv1.Operation, oldObj runtime.Object, obj runtime.Object, expectedAllowed bool, expectedStatusCode int32, expectedMsg string, expectedReason string) {
+	test := func(op admissionv1.Operation, oldObj runtime.Object, obj runtime.Object, expectedAllowed bool, expectedStatusCode int32, expectedMsg string) {
 		request.Operation = op
 
 		if oldObj != nil {
@@ -270,9 +270,6 @@ anonymous:
 		if expectedMsg != "" {
 			ExpectWithOffset(1, response.Result.Message).To(ContainSubstring(expectedMsg))
 		}
-		if expectedReason != "" {
-			ExpectWithOffset(1, string(response.Result.Reason)).To(ContainSubstring(expectedReason))
-		}
 		ExpectWithOffset(1, response.Patches).To(BeEmpty())
 	}
 
@@ -284,17 +281,17 @@ anonymous:
 		Context("Allow", func() {
 			It("has no KubeAPIServer config", func() {
 				shootv1beta1.Spec.Kubernetes.KubeAPIServer = nil
-				test(admissionv1.Create, nil, shootv1beta1, true, statusCodeAllowed, "Shoot resource does not specify any authentication configuration ConfigMap", "")
+				test(admissionv1.Create, nil, shootv1beta1, true, statusCodeAllowed, "Shoot resource does not specify any authentication configuration ConfigMap")
 			})
 
 			It("has no Structured Authentication", func() {
 				shootv1beta1.Spec.Kubernetes.KubeAPIServer.StructuredAuthentication = nil
-				test(admissionv1.Create, nil, shootv1beta1, true, statusCodeAllowed, "Shoot resource does not specify any authentication configuration ConfigMap", "")
+				test(admissionv1.Create, nil, shootv1beta1, true, statusCodeAllowed, "Shoot resource does not specify any authentication configuration ConfigMap")
 			})
 
 			It("has no authentication configuration cm Ref", func() {
 				shootv1beta1.Spec.Kubernetes.KubeAPIServer.StructuredAuthentication.ConfigMapName = ""
-				test(admissionv1.Create, nil, shootv1beta1, true, statusCodeAllowed, "Shoot resource does not specify any authentication configuration ConfigMap", "")
+				test(admissionv1.Create, nil, shootv1beta1, true, statusCodeAllowed, "Shoot resource does not specify any authentication configuration ConfigMap")
 			})
 
 			It("references a valid authenticationConfiguration (CREATE)", func() {
@@ -302,7 +299,7 @@ anonymous:
 					ObjectMeta: metav1.ObjectMeta{Name: cmName, Namespace: shootNamespace},
 					Data:       map[string]string{"config.yaml": validAuthenticationConfiguration},
 				})).To(Succeed())
-				test(admissionv1.Create, nil, shootv1beta1, true, statusCodeAllowed, "referenced authentication configuration is valid", "")
+				test(admissionv1.Create, nil, shootv1beta1, true, statusCodeAllowed, "referenced authentication configuration is valid")
 			})
 
 			It("authenticationConfiguration name was added (UPDATE)", func() {
@@ -314,7 +311,7 @@ anonymous:
 				shootv1beta1.Spec.Kubernetes.KubeAPIServer = nil
 				newShoot := shootv1beta1.DeepCopy()
 				newShoot.Spec.Kubernetes.KubeAPIServer = apiServerConfig
-				test(admissionv1.Update, shootv1beta1, newShoot, true, statusCodeAllowed, "referenced authentication configuration is valid", "")
+				test(admissionv1.Update, shootv1beta1, newShoot, true, statusCodeAllowed, "referenced authentication configuration is valid")
 			})
 
 			It("serviceAccountConfig is nil (UPDATE)", func() {
@@ -324,7 +321,7 @@ anonymous:
 				})).To(Succeed())
 				newShoot := shootv1beta1.DeepCopy()
 				newShoot.Spec.Kubernetes.KubeAPIServer.ServiceAccountConfig = nil
-				test(admissionv1.Update, shootv1beta1, newShoot, true, statusCodeAllowed, "referenced authentication configuration is valid", "")
+				test(admissionv1.Update, shootv1beta1, newShoot, true, statusCodeAllowed, "referenced authentication configuration is valid")
 			})
 
 			It("referenced authenticationConfiguration name was changed (UPDATE)", func() {
@@ -334,13 +331,13 @@ anonymous:
 				})).To(Succeed())
 				newShoot := shootv1beta1.DeepCopy()
 				newShoot.Spec.Kubernetes.KubeAPIServer.StructuredAuthentication.ConfigMapName = cmNameOther
-				test(admissionv1.Update, shootv1beta1, newShoot, true, statusCodeAllowed, "referenced authentication configuration is valid", "")
+				test(admissionv1.Update, shootv1beta1, newShoot, true, statusCodeAllowed, "referenced authentication configuration is valid")
 			})
 
 			It("referenced authenticationConfiguration name was removed (UPDATE)", func() {
 				newShoot := shootv1beta1.DeepCopy()
 				newShoot.Spec.Kubernetes.KubeAPIServer = nil
-				test(admissionv1.Update, shootv1beta1, newShoot, true, statusCodeAllowed, "Shoot resource does not specify any authentication configuration ConfigMap", "")
+				test(admissionv1.Update, shootv1beta1, newShoot, true, statusCodeAllowed, "Shoot resource does not specify any authentication configuration ConfigMap")
 			})
 
 			It("should not validate authenticationConfiguration if already marked for deletion (UPDATE)", func() {
@@ -350,7 +347,7 @@ anonymous:
 				newShoot.Labels = map[string]string{
 					"foo": "bar",
 				}
-				test(admissionv1.Update, shootv1beta1, newShoot, true, statusCodeAllowed, "marked for deletion", "")
+				test(admissionv1.Update, shootv1beta1, newShoot, true, statusCodeAllowed, "marked for deletion")
 			})
 
 			It("should not validate authenticationConfiguration if spec wasn't changed (UPDATE)", func() {
@@ -358,7 +355,7 @@ anonymous:
 				newShoot.Labels = map[string]string{
 					"foo": "bar",
 				}
-				test(admissionv1.Update, shootv1beta1, newShoot, true, statusCodeAllowed, "shoot spec was not changed", "")
+				test(admissionv1.Update, shootv1beta1, newShoot, true, statusCodeAllowed, "shoot spec was not changed")
 			})
 
 			It("should allow enabling the legacy anonymous authentication on the kube-apiserver when not using (structured) anonymous authentication configuration", func() {
@@ -368,7 +365,7 @@ anonymous:
 				})).To(Succeed())
 				newShoot := shootv1beta1.DeepCopy()
 				newShoot.Spec.Kubernetes.KubeAPIServer.EnableAnonymousAuthentication = new(true)
-				test(admissionv1.Update, shootv1beta1, newShoot, true, statusCodeAllowed, "referenced authentication configuration is valid", "")
+				test(admissionv1.Update, shootv1beta1, newShoot, true, statusCodeAllowed, "referenced authentication configuration is valid")
 			})
 
 			It("references a valid authenticationConfiguration when the service account issuer advertised address uses a different URL (CREATE)", func() {
@@ -384,7 +381,7 @@ anonymous:
 						},
 					},
 				}
-				test(admissionv1.Create, nil, shootv1beta1, true, statusCodeAllowed, "referenced authentication configuration is valid", "")
+				test(admissionv1.Create, nil, shootv1beta1, true, statusCodeAllowed, "referenced authentication configuration is valid")
 			})
 
 			It("allows auth config with managed issuer URL when shoot has no UID yet (CREATE)", func() {
@@ -409,7 +406,7 @@ anonymous:
 
 				shootv1beta1.Annotations = map[string]string{v1beta1constants.AnnotationAuthenticationIssuer: v1beta1constants.AnnotationAuthenticationIssuerManaged}
 				// No UID set - computed issuer should be skipped
-				test(admissionv1.Create, nil, shootv1beta1, true, statusCodeAllowed, "referenced authentication configuration is valid", "")
+				test(admissionv1.Create, nil, shootv1beta1, true, statusCodeAllowed, "referenced authentication configuration is valid")
 			})
 
 			It("allows auth config with different URL when shoot has managed issuer (CREATE)", func() {
@@ -434,7 +431,7 @@ anonymous:
 
 				shootv1beta1.UID = types.UID("test-shoot-uid")
 				shootv1beta1.Annotations = map[string]string{v1beta1constants.AnnotationAuthenticationIssuer: v1beta1constants.AnnotationAuthenticationIssuerManaged}
-				test(admissionv1.Create, nil, shootv1beta1, true, statusCodeAllowed, "referenced authentication configuration is valid", "")
+				test(admissionv1.Create, nil, shootv1beta1, true, statusCodeAllowed, "referenced authentication configuration is valid")
 			})
 
 			It("allows auth config when the default issuer URL is not used (CREATE)", func() {
@@ -450,13 +447,13 @@ anonymous:
 						},
 					},
 				}
-				test(admissionv1.Create, nil, shootv1beta1, true, statusCodeAllowed, "referenced authentication configuration is valid", "")
+				test(admissionv1.Create, nil, shootv1beta1, true, statusCodeAllowed, "referenced authentication configuration is valid")
 			})
 		})
 
 		Context("Deny", func() {
 			It("references a configmap that does not exist", func() {
-				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "referenced authentication configuration ConfigMap fake-cm-namespace/fake-cm-name does not exist: configmaps \"fake-cm-name\" not found", "")
+				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "referenced authentication configuration ConfigMap fake-cm-namespace/fake-cm-name does not exist: configmaps \"fake-cm-name\" not found")
 			})
 
 			It("fails getting cm", func() {
@@ -470,7 +467,7 @@ anonymous:
 					},
 				}).Build()
 				handler = NewHandler(errClient, fakeClient, decoder)
-				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInternalError, "could not retrieve authentication configuration ConfigMap fake-cm-namespace/fake-cm-name: fake", "")
+				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInternalError, "could not retrieve authentication configuration ConfigMap fake-cm-namespace/fake-cm-name: fake")
 			})
 
 			It("references configmap without a config.yaml key", func() {
@@ -478,7 +475,7 @@ anonymous:
 					ObjectMeta: metav1.ObjectMeta{Name: cmName, Namespace: shootNamespace},
 					Data:       nil,
 				})).To(Succeed())
-				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "error getting authentication configuration from ConfigMap fake-cm-namespace/fake-cm-name: missing authentication configuration key in config.yaml ConfigMap data", "")
+				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "error getting authentication configuration from ConfigMap fake-cm-namespace/fake-cm-name: missing authentication configuration key in config.yaml ConfigMap data")
 			})
 
 			It("references authentication configuration which breaks validation rules", func() {
@@ -486,7 +483,7 @@ anonymous:
 					ObjectMeta: metav1.ObjectMeta{Name: cmName, Namespace: shootNamespace},
 					Data:       map[string]string{"config.yaml": invalidAuthenticationConfiguration},
 				})).To(Succeed())
-				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "provided invalid authentication configuration: [jwt[0].issuer.audiences: Required value: at least one jwt[0].issuer.audiences is required]", "")
+				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "provided invalid authentication configuration: [jwt[0].issuer.audiences: Required value: at least one jwt[0].issuer.audiences is required]")
 			})
 
 			It("references authentication configuration with invalid structure", func() {
@@ -494,7 +491,7 @@ anonymous:
 					ObjectMeta: metav1.ObjectMeta{Name: cmName, Namespace: shootNamespace},
 					Data:       map[string]string{"config.yaml": missingKeyConfiguration},
 				})).To(Succeed())
-				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "did not find expected key", "")
+				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "did not find expected key")
 			})
 
 			It("contains disallowed issuers in the service account config", func() {
@@ -502,7 +499,7 @@ anonymous:
 					ObjectMeta: metav1.ObjectMeta{Name: cmName, Namespace: shootNamespace},
 					Data:       map[string]string{"config.yaml": invalidIssuerUrl},
 				})).To(Succeed())
-				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "provided invalid authentication configuration: [jwt[0].issuer.url: Invalid value: \"https://abc.com\": URL must not overlap with disallowed issuers:", "")
+				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "provided invalid authentication configuration: [jwt[0].issuer.url: Invalid value: \"https://abc.com\": URL must not overlap with disallowed issuers:")
 			})
 
 			It("contains service account issuer from status advertised addresses in the authentication configuration", func() {
@@ -518,7 +515,7 @@ anonymous:
 						},
 					},
 				}
-				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "provided invalid authentication configuration: [jwt[0].issuer.url: Invalid value: \"https://managed.example.com/projects/my-project/shoots/some-uid/issuer\": URL must not overlap with disallowed issuers:", "")
+				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "provided invalid authentication configuration: [jwt[0].issuer.url: Invalid value: \"https://managed.example.com/projects/my-project/shoots/some-uid/issuer\": URL must not overlap with disallowed issuers:")
 			})
 
 			It("denies authentication configuration containing the computed managed issuer URL (CREATE)", func() {
@@ -543,7 +540,7 @@ anonymous:
 
 				shootv1beta1.UID = types.UID("test-shoot-uid")
 				shootv1beta1.Annotations = map[string]string{v1beta1constants.AnnotationAuthenticationIssuer: v1beta1constants.AnnotationAuthenticationIssuerManaged}
-				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "provided invalid authentication configuration: [jwt[0].issuer.url: Invalid value: \"https://issuer.example.com/projects/test-project/shoots/test-shoot-uid/issuer\": URL must not overlap with disallowed issuers:", "")
+				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "provided invalid authentication configuration: [jwt[0].issuer.url: Invalid value: \"https://issuer.example.com/projects/test-project/shoots/test-shoot-uid/issuer\": URL must not overlap with disallowed issuers:")
 			})
 
 			It("denies authentication configuration containing the default issuer URL from internal advertised address (CREATE)", func() {
@@ -559,7 +556,7 @@ anonymous:
 						},
 					},
 				}
-				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "provided invalid authentication configuration: [jwt[0].issuer.url: Invalid value: \"https://api.fake-shoot-name.test-project.internal.example.com\": URL must not overlap with disallowed issuers:", "")
+				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "provided invalid authentication configuration: [jwt[0].issuer.url: Invalid value: \"https://api.fake-shoot-name.test-project.internal.example.com\": URL must not overlap with disallowed issuers:")
 			})
 
 			It("denies authentication configuration containing the default issuer URL from external advertised address (CREATE)", func() {
@@ -575,7 +572,7 @@ anonymous:
 						},
 					},
 				}
-				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "provided invalid authentication configuration: [jwt[0].issuer.url: Invalid value: \"https://api.fake-shoot-name.test-project.external.example.com\": URL must not overlap with disallowed issuers:", "")
+				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "provided invalid authentication configuration: [jwt[0].issuer.url: Invalid value: \"https://api.fake-shoot-name.test-project.external.example.com\": URL must not overlap with disallowed issuers:")
 			})
 
 			It("enables legacy anonymous authentication on the kube-apiserver when anonymous authentication configuration is already present", func() {
@@ -585,7 +582,7 @@ anonymous:
 				})).To(Succeed())
 				newShoot := shootv1beta1.DeepCopy()
 				newShoot.Spec.Kubernetes.KubeAPIServer.EnableAnonymousAuthentication = new(false)
-				test(admissionv1.Create, shootv1beta1, newShoot, false, statusCodeInvalid, "cannot use anonymous authentication configuration when the following shoots have the legacy configuration enabled: fake-shoot-name", "")
+				test(admissionv1.Create, shootv1beta1, newShoot, false, statusCodeInvalid, "cannot use anonymous authentication configuration when the following shoots have the legacy configuration enabled: fake-shoot-name")
 			})
 		})
 	})
@@ -626,12 +623,12 @@ anonymous:
 
 					newCm := cm.DeepCopy()
 					newCm.Data["config.yaml"] = anotherValidAuthenticationConfiguration
-					test(admissionv1.Update, cm, newCm, true, statusCodeAllowed, "ConfigMap is not referenced by a Shoot", "")
+					test(admissionv1.Update, cm, newCm, true, statusCodeAllowed, "ConfigMap is not referenced by a Shoot")
 				})
 
 				It("did not change config.yaml field", func() {
 					Expect(fakeClient.Create(ctx, shootv1beta1)).To(Succeed())
-					test(admissionv1.Update, cm, cm, true, statusCodeAllowed, "authentication configuration did not change", "")
+					test(admissionv1.Update, cm, cm, true, statusCodeAllowed, "authentication configuration did not change")
 				})
 
 				It("should allow if the authenticationConfiguration is changed to something valid", func() {
@@ -640,7 +637,7 @@ anonymous:
 					newCm := cm.DeepCopy()
 					newCm.Data["config.yaml"] = anotherValidAuthenticationConfiguration
 
-					test(admissionv1.Update, cm, newCm, true, statusCodeAllowed, "referenced authentication configuration is valid", "")
+					test(admissionv1.Update, cm, newCm, true, statusCodeAllowed, "referenced authentication configuration is valid")
 				})
 			})
 
@@ -652,34 +649,34 @@ anonymous:
 				It("has no data key", func() {
 					newCm := cm.DeepCopy()
 					newCm.Data = nil
-					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "error getting authentication configuration from ConfigMap fake-cm-namespace/fake-cm-name: missing authentication configuration key in config.yaml ConfigMap data", "")
+					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "error getting authentication configuration from ConfigMap fake-cm-namespace/fake-cm-name: missing authentication configuration key in config.yaml ConfigMap data")
 				})
 
 				It("has empty config.yaml", func() {
 					newCm := cm.DeepCopy()
 					newCm.Data["config.yaml"] = ""
-					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "error getting authentication configuration from ConfigMap fake-cm-namespace/fake-cm-name: authentication configuration in config.yaml key is empty", "")
+					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "error getting authentication configuration from ConfigMap fake-cm-namespace/fake-cm-name: authentication configuration in config.yaml key is empty")
 				})
 
 				It("holds authentication configuration which breaks validation rules", func() {
 					newCm := cm.DeepCopy()
 					newCm.Data["config.yaml"] = invalidAuthenticationConfiguration
 
-					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "provided invalid authentication configuration: [jwt[0].issuer.audiences: Required value: at least one jwt[0].issuer.audiences is required]", "")
+					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "provided invalid authentication configuration: [jwt[0].issuer.audiences: Required value: at least one jwt[0].issuer.audiences is required]")
 				})
 
 				It("holds authentication configuration with invalid YAML structure", func() {
 					newCm := cm.DeepCopy()
 					newCm.Data["config.yaml"] = missingKeyConfiguration
 
-					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "did not find expected key", "")
+					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "did not find expected key")
 				})
 
 				It("contains disallowed issuers in the issuer url", func() {
 					newCm := cm.DeepCopy()
 					newCm.Data["config.yaml"] = invalidIssuerUrl
 
-					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "provided invalid authentication configuration: [jwt[0].issuer.url: Invalid value: \"https://abc.com\": URL must not overlap with disallowed issuers:", "")
+					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "provided invalid authentication configuration: [jwt[0].issuer.url: Invalid value: \"https://abc.com\": URL must not overlap with disallowed issuers:")
 				})
 
 				It("contains service account issuer from status advertised addresses in the authentication configuration", func() {
@@ -696,7 +693,7 @@ anonymous:
 					newCm := cm.DeepCopy()
 					newCm.Data["config.yaml"] = managedIssuerAuthenticationConfiguration
 
-					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "provided invalid authentication configuration: [jwt[0].issuer.url: Invalid value: \"https://managed.example.com/projects/my-project/shoots/some-uid/issuer\": URL must not overlap with disallowed issuers:", "")
+					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "provided invalid authentication configuration: [jwt[0].issuer.url: Invalid value: \"https://managed.example.com/projects/my-project/shoots/some-uid/issuer\": URL must not overlap with disallowed issuers:")
 				})
 
 				It("denies ConfigMap update with computed managed issuer URL", func() {
@@ -722,7 +719,7 @@ anonymous:
 					newCm := cm.DeepCopy()
 					newCm.Data["config.yaml"] = computedManagedIssuerAuthenticationConfiguration
 
-					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "provided invalid authentication configuration: [jwt[0].issuer.url: Invalid value: \"https://issuer.example.com/projects/test-project/shoots/test-shoot-uid/issuer\": URL must not overlap with disallowed issuers:", "")
+					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "provided invalid authentication configuration: [jwt[0].issuer.url: Invalid value: \"https://issuer.example.com/projects/test-project/shoots/test-shoot-uid/issuer\": URL must not overlap with disallowed issuers:")
 				})
 
 				It("uses anonymous authentication and has the legacy kube-apiserver setting already enabled", func() {
@@ -732,7 +729,7 @@ anonymous:
 					newCm := cm.DeepCopy()
 					newCm.Data["config.yaml"] = anonymousAuthenticationConfiguration
 
-					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "cannot use anonymous authentication configuration when the following shoots have the legacy configuration enabled: fake-shoot-name", "")
+					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "cannot use anonymous authentication configuration when the following shoots have the legacy configuration enabled: fake-shoot-name")
 				})
 
 				It("uses anonymous authentication and has the legacy kube-apiserver setting already enabled", func() {
@@ -742,7 +739,7 @@ anonymous:
 					newCm := cm.DeepCopy()
 					newCm.Data["config.yaml"] = anonymousAuthenticationConfiguration
 
-					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "cannot use anonymous authentication configuration when the following shoots have the legacy configuration enabled: fake-shoot-name", "")
+					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "cannot use anonymous authentication configuration when the following shoots have the legacy configuration enabled: fake-shoot-name")
 				})
 			})
 		})

@@ -197,7 +197,7 @@ rules:
 		}
 	})
 
-	test := func(op admissionv1.Operation, oldObj runtime.Object, obj runtime.Object, expectedAllowed bool, expectedStatusCode int32, expectedMsg string, expectedReason string) {
+	test := func(op admissionv1.Operation, oldObj runtime.Object, obj runtime.Object, expectedAllowed bool, expectedStatusCode int32, expectedMsg string) {
 		request.Operation = op
 
 		if oldObj != nil {
@@ -219,9 +219,6 @@ rules:
 		if expectedMsg != "" {
 			ExpectWithOffset(1, response.Result.Message).To(ContainSubstring(expectedMsg))
 		}
-		if expectedReason != "" {
-			ExpectWithOffset(1, string(response.Result.Reason)).To(ContainSubstring(expectedReason))
-		}
 		ExpectWithOffset(1, response.Patches).To(BeEmpty())
 	}
 
@@ -234,43 +231,43 @@ rules:
 			It("has no APIServer config for both Gardener and Kubernetes", func() {
 				garden.Spec.VirtualCluster.Gardener.APIServer = nil
 				garden.Spec.VirtualCluster.Kubernetes.KubeAPIServer = nil
-				test(admissionv1.Create, nil, garden, true, statusCodeAllowed, "no audit policy config map reference found in garden spec", "")
+				test(admissionv1.Create, nil, garden, true, statusCodeAllowed, "no audit policy config map reference found in garden spec")
 			})
 
 			It("has no AuditConfig for Gardener APIServer", func() {
 				garden.Spec.VirtualCluster.Gardener.APIServer.AuditConfig = nil
 				garden.Spec.VirtualCluster.Kubernetes.KubeAPIServer = nil
-				test(admissionv1.Create, nil, garden, true, statusCodeAllowed, "no audit policy config map reference found in garden spec", "")
+				test(admissionv1.Create, nil, garden, true, statusCodeAllowed, "no audit policy config map reference found in garden spec")
 			})
 
 			It("has no audit policy for Gardener APIServer", func() {
 				garden.Spec.VirtualCluster.Gardener.APIServer.AuditConfig.AuditPolicy = nil
 				garden.Spec.VirtualCluster.Kubernetes.KubeAPIServer = nil
-				test(admissionv1.Create, nil, garden, true, statusCodeAllowed, "no audit policy config map reference found in garden spec", "")
+				test(admissionv1.Create, nil, garden, true, statusCodeAllowed, "no audit policy config map reference found in garden spec")
 			})
 
 			It("has no audit policy cm Ref for Gardener APIServer", func() {
 				garden.Spec.VirtualCluster.Gardener.APIServer.AuditConfig.AuditPolicy.ConfigMapRef = nil
 				garden.Spec.VirtualCluster.Kubernetes.KubeAPIServer = nil
-				test(admissionv1.Create, nil, garden, true, statusCodeAllowed, "no audit policy config map reference found in garden spec", "")
+				test(admissionv1.Create, nil, garden, true, statusCodeAllowed, "no audit policy config map reference found in garden spec")
 			})
 
 			It("has no AuditConfig for KubeAPIServer", func() {
 				garden.Spec.VirtualCluster.Gardener.APIServer = nil
 				garden.Spec.VirtualCluster.Kubernetes.KubeAPIServer.AuditConfig = nil
-				test(admissionv1.Create, nil, garden, true, statusCodeAllowed, "no audit policy config map reference found in garden spec", "")
+				test(admissionv1.Create, nil, garden, true, statusCodeAllowed, "no audit policy config map reference found in garden spec")
 			})
 
 			It("has no audit policy for KubeAPIServer", func() {
 				garden.Spec.VirtualCluster.Gardener.APIServer = nil
 				garden.Spec.VirtualCluster.Kubernetes.KubeAPIServer.AuditConfig.AuditPolicy = nil
-				test(admissionv1.Create, nil, garden, true, statusCodeAllowed, "no audit policy config map reference found in garden spec", "")
+				test(admissionv1.Create, nil, garden, true, statusCodeAllowed, "no audit policy config map reference found in garden spec")
 			})
 
 			It("has no audit policy cm Ref for KubeAPIServer", func() {
 				garden.Spec.VirtualCluster.Gardener.APIServer = nil
 				garden.Spec.VirtualCluster.Kubernetes.KubeAPIServer.AuditConfig.AuditPolicy.ConfigMapRef = nil
-				test(admissionv1.Create, nil, garden, true, statusCodeAllowed, "no audit policy config map reference found in garden spec", "")
+				test(admissionv1.Create, nil, garden, true, statusCodeAllowed, "no audit policy config map reference found in garden spec")
 			})
 
 			It("references a valid auditPolicy for Gardener APIServer (CREATE)", func() {
@@ -279,7 +276,7 @@ rules:
 					ObjectMeta: metav1.ObjectMeta{Name: cmName, Namespace: gardenNs},
 					Data:       map[string]string{"policy": validAuditPolicy},
 				})).To(Succeed())
-				test(admissionv1.Create, nil, garden, true, statusCodeAllowed, "all referenced configMaps are valid", "")
+				test(admissionv1.Create, nil, garden, true, statusCodeAllowed, "all referenced configMaps are valid")
 			})
 
 			It("references a valid auditPolicy for KubeAPIServer (CREATE)", func() {
@@ -288,7 +285,7 @@ rules:
 					ObjectMeta: metav1.ObjectMeta{Name: cmName, Namespace: gardenNs},
 					Data:       map[string]string{"policy": validAuditPolicy},
 				})).To(Succeed())
-				test(admissionv1.Create, nil, garden, true, statusCodeAllowed, "all referenced configMaps are valid", "")
+				test(admissionv1.Create, nil, garden, true, statusCodeAllowed, "all referenced configMaps are valid")
 			})
 
 			It("references a valid auditPolicy for both Gardener APIServer and KubeAPIServer (CREATE)", func() {
@@ -296,13 +293,13 @@ rules:
 					ObjectMeta: metav1.ObjectMeta{Name: cmName, Namespace: gardenNs},
 					Data:       map[string]string{"policy": validAuditPolicy},
 				})).To(Succeed())
-				test(admissionv1.Create, nil, garden, true, statusCodeAllowed, "all referenced configMaps are valid", "")
+				test(admissionv1.Create, nil, garden, true, statusCodeAllowed, "all referenced configMaps are valid")
 			})
 
 			It("referenced auditPolicy name was not changed (UPDATE)", func() {
 				newGarden := garden.DeepCopy()
 				newGarden.Labels = map[string]string{"foo": "bar"}
-				test(admissionv1.Update, garden, newGarden, true, statusCodeAllowed, "garden spec was not changed", "")
+				test(admissionv1.Update, garden, newGarden, true, statusCodeAllowed, "garden spec was not changed")
 			})
 
 			It("auditPolicy name was added for Gardener APIServer (UPDATE)", func() {
@@ -315,7 +312,7 @@ rules:
 				garden.Spec.VirtualCluster.Kubernetes.KubeAPIServer = nil
 				newGarden := garden.DeepCopy()
 				newGarden.Spec.VirtualCluster.Gardener.APIServer = apiServerConfig
-				test(admissionv1.Update, garden, newGarden, true, statusCodeAllowed, "all referenced configMaps are valid", "")
+				test(admissionv1.Update, garden, newGarden, true, statusCodeAllowed, "all referenced configMaps are valid")
 			})
 
 			It("auditPolicy name was added for KubeAPIServer (UPDATE)", func() {
@@ -328,7 +325,7 @@ rules:
 				garden.Spec.VirtualCluster.Kubernetes.KubeAPIServer = nil
 				newGarden := garden.DeepCopy()
 				newGarden.Spec.VirtualCluster.Kubernetes.KubeAPIServer = kubeAPIServerConfig
-				test(admissionv1.Update, garden, newGarden, true, statusCodeAllowed, "all referenced configMaps are valid", "")
+				test(admissionv1.Update, garden, newGarden, true, statusCodeAllowed, "all referenced configMaps are valid")
 			})
 
 			It("referenced auditPolicy name was changed for Gardener APIServer (UPDATE)", func() {
@@ -339,7 +336,7 @@ rules:
 				})).To(Succeed())
 				newGarden := garden.DeepCopy()
 				newGarden.Spec.VirtualCluster.Gardener.APIServer.AuditConfig.AuditPolicy.ConfigMapRef.Name = cmNameOther
-				test(admissionv1.Update, garden, newGarden, true, statusCodeAllowed, "all referenced configMaps are valid", "")
+				test(admissionv1.Update, garden, newGarden, true, statusCodeAllowed, "all referenced configMaps are valid")
 			})
 
 			It("referenced auditPolicy name was changed for KubeAPIServer (UPDATE)", func() {
@@ -350,28 +347,28 @@ rules:
 				})).To(Succeed())
 				newGarden := garden.DeepCopy()
 				newGarden.Spec.VirtualCluster.Kubernetes.KubeAPIServer.AuditConfig.AuditPolicy.ConfigMapRef.Name = cmNameOther
-				test(admissionv1.Update, garden, newGarden, true, statusCodeAllowed, "all referenced configMaps are valid", "")
+				test(admissionv1.Update, garden, newGarden, true, statusCodeAllowed, "all referenced configMaps are valid")
 			})
 
 			It("referenced auditPolicy name was removed for Gardener APIServer (UPDATE)", func() {
 				garden.Spec.VirtualCluster.Kubernetes.KubeAPIServer = nil
 				newGarden := garden.DeepCopy()
 				newGarden.Spec.VirtualCluster.Gardener.APIServer = nil
-				test(admissionv1.Update, garden, newGarden, true, statusCodeAllowed, "no audit policy config map reference found in garden spec", "")
+				test(admissionv1.Update, garden, newGarden, true, statusCodeAllowed, "no audit policy config map reference found in garden spec")
 			})
 
 			It("referenced auditPolicy name was removed for KubeAPIServer (UPDATE)", func() {
 				garden.Spec.VirtualCluster.Gardener.APIServer = nil
 				newGarden := garden.DeepCopy()
 				newGarden.Spec.VirtualCluster.Kubernetes.KubeAPIServer = nil
-				test(admissionv1.Update, garden, newGarden, true, statusCodeAllowed, "no audit policy config map reference found in garden spec", "")
+				test(admissionv1.Update, garden, newGarden, true, statusCodeAllowed, "no audit policy config map reference found in garden spec")
 			})
 
 			It("referenced auditPolicy name was removed for both APIServers (UPDATE)", func() {
 				newGarden := garden.DeepCopy()
 				newGarden.Spec.VirtualCluster.Gardener.APIServer = nil
 				newGarden.Spec.VirtualCluster.Kubernetes.KubeAPIServer = nil
-				test(admissionv1.Update, garden, newGarden, true, statusCodeAllowed, "no audit policy config map reference found in garden spec", "")
+				test(admissionv1.Update, garden, newGarden, true, statusCodeAllowed, "no audit policy config map reference found in garden spec")
 			})
 
 			It("should not validate auditPolicy if already marked for deletion (UPDATE)", func() {
@@ -381,33 +378,33 @@ rules:
 				newGarden.Labels = map[string]string{
 					"foo": "bar",
 				}
-				test(admissionv1.Update, garden, newGarden, true, statusCodeAllowed, "marked for deletion", "")
+				test(admissionv1.Update, garden, newGarden, true, statusCodeAllowed, "marked for deletion")
 			})
 		})
 
 		Context("Deny", func() {
 			It("references a configmap that does not exist for Gardener APIServer", func() {
 				garden.Spec.VirtualCluster.Kubernetes.KubeAPIServer = nil
-				test(admissionv1.Create, nil, garden, false, statusCodeInvalid, `referenced ConfigMap garden/fake-cm-name does not exist: configmaps "fake-cm-name" not found`, "")
+				test(admissionv1.Create, nil, garden, false, statusCodeInvalid, `referenced ConfigMap garden/fake-cm-name does not exist: configmaps "fake-cm-name" not found`)
 			})
 
 			It("references a configmap that does not exist for KubeAPIServer", func() {
 				garden.Spec.VirtualCluster.Gardener.APIServer = nil
-				test(admissionv1.Create, nil, garden, false, statusCodeInvalid, `referenced ConfigMap garden/fake-cm-name does not exist: configmaps "fake-cm-name" not found`, "")
+				test(admissionv1.Create, nil, garden, false, statusCodeInvalid, `referenced ConfigMap garden/fake-cm-name does not exist: configmaps "fake-cm-name" not found`)
 			})
 
 			It("fails getting cm for Gardener APIServer", func() {
 				garden.Spec.VirtualCluster.Kubernetes.KubeAPIServer = nil
 				fakeErr := errors.New("fake")
 				handler = NewHandler(configMapErrorInterceptingClient(fakeErr), fakeClient, decoder, gardenNs)
-				test(admissionv1.Create, nil, garden, false, statusCodeInternalError, "could not retrieve ConfigMap garden/fake-cm-name: fake", "")
+				test(admissionv1.Create, nil, garden, false, statusCodeInternalError, "could not retrieve ConfigMap garden/fake-cm-name: fake")
 			})
 
 			It("fails getting cm for KubeAPIServer", func() {
 				garden.Spec.VirtualCluster.Gardener.APIServer = nil
 				fakeErr := errors.New("fake")
 				handler = NewHandler(configMapErrorInterceptingClient(fakeErr), fakeClient, decoder, gardenNs)
-				test(admissionv1.Create, nil, garden, false, statusCodeInternalError, "could not retrieve ConfigMap garden/fake-cm-name: fake", "")
+				test(admissionv1.Create, nil, garden, false, statusCodeInternalError, "could not retrieve ConfigMap garden/fake-cm-name: fake")
 			})
 
 			It("references configmap without a policy key for Gardener APIServer", func() {
@@ -416,7 +413,7 @@ rules:
 					ObjectMeta: metav1.ObjectMeta{Name: cmName, Namespace: gardenNs},
 					Data:       nil,
 				})).To(Succeed())
-				test(admissionv1.Create, nil, garden, false, statusCodeInvalid, "error getting ConfigMap garden/fake-cm-name: missing audit policy key in policy ConfigMap data", "")
+				test(admissionv1.Create, nil, garden, false, statusCodeInvalid, "error getting ConfigMap garden/fake-cm-name: missing audit policy key in policy ConfigMap data")
 			})
 
 			It("references configmap without a policy key for KubeAPIServer", func() {
@@ -425,7 +422,7 @@ rules:
 					ObjectMeta: metav1.ObjectMeta{Name: cmName, Namespace: gardenNs},
 					Data:       nil,
 				})).To(Succeed())
-				test(admissionv1.Create, nil, garden, false, statusCodeInvalid, "error getting ConfigMap garden/fake-cm-name: missing audit policy key in policy ConfigMap data", "")
+				test(admissionv1.Create, nil, garden, false, statusCodeInvalid, "error getting ConfigMap garden/fake-cm-name: missing audit policy key in policy ConfigMap data")
 			})
 
 			It("references audit policy which breaks validation rules for Gardener APIServer", func() {
@@ -434,7 +431,7 @@ rules:
 					ObjectMeta: metav1.ObjectMeta{Name: cmName, Namespace: gardenNs},
 					Data:       map[string]string{"policy": invalidAuditPolicy},
 				})).To(Succeed())
-				test(admissionv1.Create, nil, garden, false, statusCodeInvalid, "Unsupported value: \"FakeLevel\"", "")
+				test(admissionv1.Create, nil, garden, false, statusCodeInvalid, "Unsupported value: \"FakeLevel\"")
 			})
 
 			It("references audit policy which breaks validation rules for KubeAPIServer", func() {
@@ -443,7 +440,7 @@ rules:
 					ObjectMeta: metav1.ObjectMeta{Name: cmName, Namespace: gardenNs},
 					Data:       map[string]string{"policy": invalidAuditPolicy},
 				})).To(Succeed())
-				test(admissionv1.Create, nil, garden, false, statusCodeInvalid, "Unsupported value: \"FakeLevel\"", "")
+				test(admissionv1.Create, nil, garden, false, statusCodeInvalid, "Unsupported value: \"FakeLevel\"")
 			})
 
 			It("references audit policy with invalid structure for Gardener APIServer", func() {
@@ -452,7 +449,7 @@ rules:
 					ObjectMeta: metav1.ObjectMeta{Name: cmName, Namespace: gardenNs},
 					Data:       map[string]string{"policy": missingKeyAuditPolicy},
 				})).To(Succeed())
-				test(admissionv1.Create, nil, garden, false, statusCodeInvalid, "did not find expected key", "")
+				test(admissionv1.Create, nil, garden, false, statusCodeInvalid, "did not find expected key")
 			})
 
 			It("references audit policy with invalid structure for KubeAPIServer", func() {
@@ -461,7 +458,7 @@ rules:
 					ObjectMeta: metav1.ObjectMeta{Name: cmName, Namespace: gardenNs},
 					Data:       map[string]string{"policy": missingKeyAuditPolicy},
 				})).To(Succeed())
-				test(admissionv1.Create, nil, garden, false, statusCodeInvalid, "did not find expected key", "")
+				test(admissionv1.Create, nil, garden, false, statusCodeInvalid, "did not find expected key")
 			})
 
 			It("references a deprecated auditPolicy/v1alpha1 for Gardener APIServer", func() {
@@ -470,7 +467,7 @@ rules:
 					ObjectMeta: metav1.ObjectMeta{Name: cmName, Namespace: gardenNs},
 					Data:       map[string]string{"policy": validAuditPolicyV1alpha1},
 				})).To(Succeed())
-				test(admissionv1.Create, nil, garden, false, statusCodeInvalid, "no kind \"Policy\" is registered for version \"audit.k8s.io/v1alpha1\"", "")
+				test(admissionv1.Create, nil, garden, false, statusCodeInvalid, "no kind \"Policy\" is registered for version \"audit.k8s.io/v1alpha1\"")
 			})
 
 			It("references a deprecated auditPolicy/v1alpha1 for KubeAPIServer", func() {
@@ -479,7 +476,7 @@ rules:
 					ObjectMeta: metav1.ObjectMeta{Name: cmName, Namespace: gardenNs},
 					Data:       map[string]string{"policy": validAuditPolicyV1alpha1},
 				})).To(Succeed())
-				test(admissionv1.Create, nil, garden, false, statusCodeInvalid, "no kind \"Policy\" is registered for version \"audit.k8s.io/v1alpha1\"", "")
+				test(admissionv1.Create, nil, garden, false, statusCodeInvalid, "no kind \"Policy\" is registered for version \"audit.k8s.io/v1alpha1\"")
 			})
 		})
 	})
@@ -499,12 +496,12 @@ rules:
 					gardenNotReferencing.Spec.VirtualCluster.Kubernetes.KubeAPIServer = nil
 					Expect(fakeClient.Create(ctx, gardenNotReferencing)).To(Succeed())
 
-					test(admissionv1.Update, cm, cm, true, statusCodeAllowed, "config map is not referenced by garden resource, nothing to validate", "")
+					test(admissionv1.Update, cm, cm, true, statusCodeAllowed, "config map is not referenced by garden resource, nothing to validate")
 				})
 
 				It("did not change policy field", func() {
 					Expect(fakeClient.Create(ctx, garden)).To(Succeed())
-					test(admissionv1.Update, cm, cm, true, statusCodeAllowed, "audit policy did not change", "")
+					test(admissionv1.Update, cm, cm, true, statusCodeAllowed, "audit policy did not change")
 				})
 
 				It("should allow if the auditPolicy is changed to something valid", func() {
@@ -512,7 +509,7 @@ rules:
 					newCm := cm.DeepCopy()
 					newCm.Data["policy"] = anotherValidAuditPolicy
 
-					test(admissionv1.Update, cm, newCm, true, statusCodeAllowed, "referenced audit policy is valid", "")
+					test(admissionv1.Update, cm, newCm, true, statusCodeAllowed, "referenced audit policy is valid")
 				})
 			})
 
@@ -524,27 +521,27 @@ rules:
 				It("has no data key", func() {
 					newCm := cm.DeepCopy()
 					newCm.Data = nil
-					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "error getting audit policy from ConfigMap garden/fake-cm-name: missing audit policy key in policy ConfigMap data", "")
+					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "error getting audit policy from ConfigMap garden/fake-cm-name: missing audit policy key in policy ConfigMap data")
 				})
 
 				It("has empty policy", func() {
 					newCm := cm.DeepCopy()
 					newCm.Data["policy"] = ""
-					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "error getting audit policy from ConfigMap garden/fake-cm-name: audit policy in policy key is empty", "")
+					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "error getting audit policy from ConfigMap garden/fake-cm-name: audit policy in policy key is empty")
 				})
 
 				It("holds audit policy which breaks validation rules", func() {
 					newCm := cm.DeepCopy()
 					newCm.Data["policy"] = invalidAuditPolicy
 
-					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "Unsupported value: \"FakeLevel\"", "")
+					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "Unsupported value: \"FakeLevel\"")
 				})
 
 				It("holds audit policy with invalid YAML structure", func() {
 					newCm := cm.DeepCopy()
 					newCm.Data["policy"] = missingKeyAuditPolicy
 
-					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "did not find expected key", "")
+					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "did not find expected key")
 				})
 			})
 		})
@@ -570,12 +567,12 @@ rules:
 
 		It("rejects an audit policy with an unknown field when enabled", func() {
 			DeferCleanup(testutils.WithFeatureGate(features.DefaultFeatureGate, features.StrictAuditPolicyValidation, true))
-			test(admissionv1.Create, nil, garden, false, statusCodeInvalid, "failed to decode the provided audit policy", "")
+			test(admissionv1.Create, nil, garden, false, statusCodeInvalid, "failed to decode the provided audit policy")
 		})
 
 		It("accepts an audit policy with an unknown field when disabled (default)", func() {
 			DeferCleanup(testutils.WithFeatureGate(features.DefaultFeatureGate, features.StrictAuditPolicyValidation, false))
-			test(admissionv1.Create, nil, garden, true, statusCodeAllowed, "all referenced configMaps are valid", "")
+			test(admissionv1.Create, nil, garden, true, statusCodeAllowed, "all referenced configMaps are valid")
 		})
 	})
 })

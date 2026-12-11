@@ -148,7 +148,7 @@ authorizers:
 		}
 	})
 
-	test := func(op admissionv1.Operation, oldObj runtime.Object, obj runtime.Object, expectedAllowed bool, expectedStatusCode int32, expectedMsg string, expectedReason string) {
+	test := func(op admissionv1.Operation, oldObj runtime.Object, obj runtime.Object, expectedAllowed bool, expectedStatusCode int32, expectedMsg string) {
 		request.Operation = op
 
 		if oldObj != nil {
@@ -168,9 +168,6 @@ authorizers:
 		if expectedMsg != "" {
 			ExpectWithOffset(1, response.Result.Message).To(ContainSubstring(expectedMsg))
 		}
-		if expectedReason != "" {
-			ExpectWithOffset(1, string(response.Result.Reason)).To(ContainSubstring(expectedReason))
-		}
 		ExpectWithOffset(1, response.Result.Code).To(Equal(expectedStatusCode))
 		ExpectWithOffset(1, response.Allowed).To(Equal(expectedAllowed))
 		ExpectWithOffset(1, response.Patches).To(BeEmpty())
@@ -184,17 +181,17 @@ authorizers:
 		Context("Allow", func() {
 			It("has no KubeAPIServer config", func() {
 				shoot.Spec.Kubernetes.KubeAPIServer = nil
-				test(admissionv1.Create, nil, shoot, true, statusCodeAllowed, "Shoot resource does not specify any authorization configuration ConfigMap", "")
+				test(admissionv1.Create, nil, shoot, true, statusCodeAllowed, "Shoot resource does not specify any authorization configuration ConfigMap")
 			})
 
 			It("has no Structured Authorization", func() {
 				shoot.Spec.Kubernetes.KubeAPIServer.StructuredAuthorization = nil
-				test(admissionv1.Create, nil, shoot, true, statusCodeAllowed, "Shoot resource does not specify any authorization configuration ConfigMap", "")
+				test(admissionv1.Create, nil, shoot, true, statusCodeAllowed, "Shoot resource does not specify any authorization configuration ConfigMap")
 			})
 
 			It("has no authorization configuration ConfigMap Ref", func() {
 				shoot.Spec.Kubernetes.KubeAPIServer.StructuredAuthorization.ConfigMapName = ""
-				test(admissionv1.Create, nil, shoot, true, statusCodeAllowed, "Shoot resource does not specify any authorization configuration ConfigMap", "")
+				test(admissionv1.Create, nil, shoot, true, statusCodeAllowed, "Shoot resource does not specify any authorization configuration ConfigMap")
 			})
 
 			It("references a valid AuthorizationConfig (CREATE)", func() {
@@ -202,7 +199,7 @@ authorizers:
 					ObjectMeta: metav1.ObjectMeta{Name: configMapName, Namespace: shootNamespace},
 					Data:       map[string]string{"config.yaml": validAuthorizationConfiguration},
 				})).To(Succeed())
-				test(admissionv1.Create, nil, shoot, true, statusCodeAllowed, "referenced authorization configuration is valid", "")
+				test(admissionv1.Create, nil, shoot, true, statusCodeAllowed, "referenced authorization configuration is valid")
 			})
 
 			It("AuthorizationConfig name was added (UPDATE)", func() {
@@ -214,7 +211,7 @@ authorizers:
 				shoot.Spec.Kubernetes.KubeAPIServer = nil
 				newShoot := shoot.DeepCopy()
 				newShoot.Spec.Kubernetes.KubeAPIServer = apiServerConfig
-				test(admissionv1.Update, shoot, newShoot, true, statusCodeAllowed, "referenced authorization configuration is valid", "")
+				test(admissionv1.Update, shoot, newShoot, true, statusCodeAllowed, "referenced authorization configuration is valid")
 			})
 
 			It("referenced AuthorizationConfig name was changed (UPDATE)", func() {
@@ -224,13 +221,13 @@ authorizers:
 				})).To(Succeed())
 				newShoot := shoot.DeepCopy()
 				newShoot.Spec.Kubernetes.KubeAPIServer.StructuredAuthorization.ConfigMapName = configMapNameOther
-				test(admissionv1.Update, shoot, newShoot, true, statusCodeAllowed, "referenced authorization configuration is valid", "")
+				test(admissionv1.Update, shoot, newShoot, true, statusCodeAllowed, "referenced authorization configuration is valid")
 			})
 
 			It("referenced AuthorizationConfig name was removed (UPDATE)", func() {
 				newShoot := shoot.DeepCopy()
 				newShoot.Spec.Kubernetes.KubeAPIServer = nil
-				test(admissionv1.Update, shoot, newShoot, true, statusCodeAllowed, "Shoot resource does not specify any authorization configuration ConfigMap", "")
+				test(admissionv1.Update, shoot, newShoot, true, statusCodeAllowed, "Shoot resource does not specify any authorization configuration ConfigMap")
 			})
 
 			It("should not validate AuthorizationConfig if already marked for deletion (UPDATE)", func() {
@@ -240,7 +237,7 @@ authorizers:
 				newShoot.Labels = map[string]string{
 					"foo": "bar",
 				}
-				test(admissionv1.Update, shoot, newShoot, true, statusCodeAllowed, "marked for deletion", "")
+				test(admissionv1.Update, shoot, newShoot, true, statusCodeAllowed, "marked for deletion")
 			})
 
 			It("should not validate AuthorizationConfig if spec wasn't changed (UPDATE)", func() {
@@ -248,13 +245,13 @@ authorizers:
 				newShoot.Labels = map[string]string{
 					"foo": "bar",
 				}
-				test(admissionv1.Update, shoot, newShoot, true, statusCodeAllowed, "shoot spec was not changed", "")
+				test(admissionv1.Update, shoot, newShoot, true, statusCodeAllowed, "shoot spec was not changed")
 			})
 		})
 
 		Context("Deny", func() {
 			It("references a ConfigMap that does not exist", func() {
-				test(admissionv1.Create, nil, shoot, false, statusCodeInvalid, "referenced authorization configuration ConfigMap fake-cm-namespace/fake-cm-name does not exist: configmaps \"fake-cm-name\" not found", "")
+				test(admissionv1.Create, nil, shoot, false, statusCodeInvalid, "referenced authorization configuration ConfigMap fake-cm-namespace/fake-cm-name does not exist: configmaps \"fake-cm-name\" not found")
 			})
 
 			It("fails getting ConfigMap", func() {
@@ -268,7 +265,7 @@ authorizers:
 					},
 				}).Build()
 				handler = NewHandler(errClient, fakeClient, decoder)
-				test(admissionv1.Create, nil, shoot, false, statusCodeInternalError, "could not retrieve authorization configuration ConfigMap fake-cm-namespace/fake-cm-name: fake", "")
+				test(admissionv1.Create, nil, shoot, false, statusCodeInternalError, "could not retrieve authorization configuration ConfigMap fake-cm-namespace/fake-cm-name: fake")
 			})
 
 			It("references ConfigMap without a config.yaml key", func() {
@@ -276,7 +273,7 @@ authorizers:
 					ObjectMeta: metav1.ObjectMeta{Name: configMapName, Namespace: shootNamespace},
 					Data:       nil,
 				})).To(Succeed())
-				test(admissionv1.Create, nil, shoot, false, statusCodeInvalid, "error getting authorization configuration from ConfigMap fake-cm-namespace/fake-cm-name: missing authorization configuration key in config.yaml ConfigMap data", "")
+				test(admissionv1.Create, nil, shoot, false, statusCodeInvalid, "error getting authorization configuration from ConfigMap fake-cm-namespace/fake-cm-name: missing authorization configuration key in config.yaml ConfigMap data")
 			})
 
 			It("references ConfigMap with a webhook for which no kubeconfig secret name is specified (CREATE)", func() {
@@ -285,7 +282,7 @@ authorizers:
 					Data:       map[string]string{"config.yaml": validAuthorizationConfiguration},
 				})).To(Succeed())
 				shoot.Spec.Kubernetes.KubeAPIServer.StructuredAuthorization.Kubeconfigs = nil
-				test(admissionv1.Create, nil, shoot, false, statusCodeInvalid, `provided invalid authorization configuration: must provide kubeconfig secret name reference for webhook authorizer "webhook"`, "")
+				test(admissionv1.Create, nil, shoot, false, statusCodeInvalid, `provided invalid authorization configuration: must provide kubeconfig secret name reference for webhook authorizer "webhook"`)
 			})
 
 			It("references ConfigMap with a webhook for which no kubeconfig secret name is specified (UPDATE)", func() {
@@ -295,7 +292,7 @@ authorizers:
 				})).To(Succeed())
 				newShoot := shoot.DeepCopy()
 				newShoot.Spec.Kubernetes.KubeAPIServer.StructuredAuthorization.Kubeconfigs[0].AuthorizerName = "does-not-exist"
-				test(admissionv1.Update, shoot, newShoot, false, statusCodeInvalid, "provided invalid authorization configuration: must provide kubeconfig secret name reference for webhook authorizer \"webhook\" in shoot fake-cm-namespace/fake-shoot-name", "")
+				test(admissionv1.Update, shoot, newShoot, false, statusCodeInvalid, "provided invalid authorization configuration: must provide kubeconfig secret name reference for webhook authorizer \"webhook\" in shoot fake-cm-namespace/fake-shoot-name")
 			})
 
 			It("references authorization configuration which breaks validation rules", func() {
@@ -303,7 +300,7 @@ authorizers:
 					ObjectMeta: metav1.ObjectMeta{Name: configMapName, Namespace: shootNamespace},
 					Data:       map[string]string{"config.yaml": invalidAuthorizationConfiguration},
 				})).To(Succeed())
-				test(admissionv1.Create, nil, shoot, false, statusCodeInvalid, "provided invalid authorization configuration: [authorizers[0].connectionInfo: Forbidden: connectionInfo is not allowed to be set]", "")
+				test(admissionv1.Create, nil, shoot, false, statusCodeInvalid, "provided invalid authorization configuration: [authorizers[0].connectionInfo: Forbidden: connectionInfo is not allowed to be set]")
 			})
 
 			It("references authorization configuration with invalid structure", func() {
@@ -311,7 +308,7 @@ authorizers:
 					ObjectMeta: metav1.ObjectMeta{Name: configMapName, Namespace: shootNamespace},
 					Data:       map[string]string{"config.yaml": missingKeyConfiguration},
 				})).To(Succeed())
-				test(admissionv1.Create, nil, shoot, false, statusCodeInvalid, "provided invalid authorization configuration: [[].authorizers[0].subjectAccessReviewVersion: Required value]", "")
+				test(admissionv1.Create, nil, shoot, false, statusCodeInvalid, "provided invalid authorization configuration: [[].authorizers[0].subjectAccessReviewVersion: Required value]")
 			})
 		})
 	})
@@ -350,12 +347,12 @@ authorizers:
 
 					newCm := configMap.DeepCopy()
 					newCm.Data["config.yaml"] = anotherValidAuthorizationConfiguration
-					test(admissionv1.Update, configMap, newCm, true, statusCodeAllowed, "ConfigMap is not referenced by a Shoot", "")
+					test(admissionv1.Update, configMap, newCm, true, statusCodeAllowed, "ConfigMap is not referenced by a Shoot")
 				})
 
 				It("did not change config.yaml field", func() {
 					Expect(fakeClient.Create(ctx, shoot)).To(Succeed())
-					test(admissionv1.Update, configMap, configMap, true, statusCodeAllowed, "authorization configuration did not change", "")
+					test(admissionv1.Update, configMap, configMap, true, statusCodeAllowed, "authorization configuration did not change")
 				})
 
 				It("should allow if the AuthorizationConfig is changed to something valid", func() {
@@ -364,7 +361,7 @@ authorizers:
 					newCm := configMap.DeepCopy()
 					newCm.Data["config.yaml"] = anotherValidAuthorizationConfiguration
 
-					test(admissionv1.Update, configMap, newCm, true, statusCodeAllowed, "referenced authorization configuration is valid", "")
+					test(admissionv1.Update, configMap, newCm, true, statusCodeAllowed, "referenced authorization configuration is valid")
 				})
 
 				It("should allow if the AuthorizationConfig is changed to something valid even when multiple shoots reference it", func() {
@@ -376,7 +373,7 @@ authorizers:
 					shoot2.ResourceVersion = ""
 					Expect(fakeClient.Create(ctx, shoot2)).To(Succeed())
 
-					test(admissionv1.Update, configMap, newCm, true, statusCodeAllowed, "referenced authorization configuration is valid", "")
+					test(admissionv1.Update, configMap, newCm, true, statusCodeAllowed, "referenced authorization configuration is valid")
 				})
 			})
 
@@ -388,27 +385,27 @@ authorizers:
 				It("has no data key", func() {
 					newCm := configMap.DeepCopy()
 					newCm.Data = nil
-					test(admissionv1.Update, configMap, newCm, false, statusCodeInvalid, "error getting authorization configuration from ConfigMap fake-cm-namespace/fake-cm-name: missing authorization configuration key in config.yaml ConfigMap data", "")
+					test(admissionv1.Update, configMap, newCm, false, statusCodeInvalid, "error getting authorization configuration from ConfigMap fake-cm-namespace/fake-cm-name: missing authorization configuration key in config.yaml ConfigMap data")
 				})
 
 				It("has empty config.yaml", func() {
 					newCm := configMap.DeepCopy()
 					newCm.Data["config.yaml"] = ""
-					test(admissionv1.Update, configMap, newCm, false, statusCodeInvalid, "error getting authorization configuration from ConfigMap fake-cm-namespace/fake-cm-name: authorization configuration in config.yaml key is empty", "")
+					test(admissionv1.Update, configMap, newCm, false, statusCodeInvalid, "error getting authorization configuration from ConfigMap fake-cm-namespace/fake-cm-name: authorization configuration in config.yaml key is empty")
 				})
 
 				It("holds authorization configuration which breaks validation rules", func() {
 					newCm := configMap.DeepCopy()
 					newCm.Data["config.yaml"] = invalidAuthorizationConfiguration
 
-					test(admissionv1.Update, configMap, newCm, false, statusCodeInvalid, "provided invalid authorization configuration: [authorizers[0].connectionInfo: Forbidden: connectionInfo is not allowed to be set]", "")
+					test(admissionv1.Update, configMap, newCm, false, statusCodeInvalid, "provided invalid authorization configuration: [authorizers[0].connectionInfo: Forbidden: connectionInfo is not allowed to be set]")
 				})
 
 				It("holds authorization configuration with invalid YAML structure", func() {
 					newCm := configMap.DeepCopy()
 					newCm.Data["config.yaml"] = missingKeyConfiguration
 
-					test(admissionv1.Update, configMap, newCm, false, statusCodeInvalid, "provided invalid authorization configuration: [[].authorizers[0].subjectAccessReviewVersion: Required value]", "")
+					test(admissionv1.Update, configMap, newCm, false, statusCodeInvalid, "provided invalid authorization configuration: [[].authorizers[0].subjectAccessReviewVersion: Required value]")
 				})
 
 				It("references ConfigMap with a webhook for which no kubeconfig secret name is specified", func() {
@@ -421,7 +418,7 @@ authorizers:
 					shoot2.Spec.Kubernetes.KubeAPIServer.StructuredAuthorization.Kubeconfigs = nil
 					Expect(fakeClient.Create(ctx, shoot2)).To(Succeed())
 
-					test(admissionv1.Update, configMap, newCm, false, statusCodeInvalid, "provided invalid authorization configuration: must provide kubeconfig secret name reference for webhook authorizer \"webhook\" in shoot fake-cm-namespace/shoot2", "")
+					test(admissionv1.Update, configMap, newCm, false, statusCodeInvalid, "provided invalid authorization configuration: must provide kubeconfig secret name reference for webhook authorizer \"webhook\" in shoot fake-cm-namespace/shoot2")
 				})
 			})
 		})

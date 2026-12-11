@@ -69,9 +69,9 @@ var _ = Describe("SeedEventHandler", func() {
 		return spec
 	}
 
-	newGardenlet := func(name string, spec gardencorev1beta1.SeedSpec) *seedmanagementv1alpha1.Gardenlet {
+	newGardenlet := func(spec gardencorev1beta1.SeedSpec) *seedmanagementv1alpha1.Gardenlet {
 		return &seedmanagementv1alpha1.Gardenlet{
-			ObjectMeta: metav1.ObjectMeta{Name: name},
+			ObjectMeta: metav1.ObjectMeta{Name: "seed-a"},
 			Spec:       seedmanagementv1alpha1.GardenletSpec{Config: encodeConfig(spec)},
 		}
 	}
@@ -111,8 +111,8 @@ var _ = Describe("SeedEventHandler", func() {
 
 	Describe("#Update", func() {
 		It("should enqueue both old and new refs on update", func() {
-			old := newGardenlet("seed-a", specWith(refA))
-			updated := newGardenlet("seed-a", specWith(refB))
+			old := newGardenlet(specWith(refA))
+			updated := newGardenlet(specWith(refB))
 
 			hdlr.Update(ctx, event.TypedUpdateEvent[client.Object]{ObjectOld: old, ObjectNew: updated}, queue)
 
@@ -123,8 +123,8 @@ var _ = Describe("SeedEventHandler", func() {
 		})
 
 		It("should not enqueue unchanged refs twice", func() {
-			old := newGardenlet("seed-a", specWith(refA))
-			updated := newGardenlet("seed-a", specWith(refA))
+			old := newGardenlet(specWith(refA))
+			updated := newGardenlet(specWith(refA))
 
 			hdlr.Update(ctx, event.TypedUpdateEvent[client.Object]{ObjectOld: old, ObjectNew: updated}, queue)
 
@@ -134,7 +134,7 @@ var _ = Describe("SeedEventHandler", func() {
 		})
 
 		It("should enqueue old refs when SeedConfig becomes nil", func() {
-			old := newGardenlet("seed-a", specWith(refA, refB))
+			old := newGardenlet(specWith(refA, refB))
 			updated := noSeedConfig("seed-a")
 
 			hdlr.Update(ctx, event.TypedUpdateEvent[client.Object]{ObjectOld: old, ObjectNew: updated}, queue)
@@ -148,7 +148,7 @@ var _ = Describe("SeedEventHandler", func() {
 
 	Describe("#Delete", func() {
 		It("should enqueue all refs on deletion", func() {
-			obj := newGardenlet("seed-a", specWith(refA, refB))
+			obj := newGardenlet(specWith(refA, refB))
 
 			hdlr.Delete(ctx, event.TypedDeleteEvent[client.Object]{Object: obj}, queue)
 

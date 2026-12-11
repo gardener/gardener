@@ -127,8 +127,8 @@ var _ = Describe("handler", func() {
 			}
 		}
 
-		getObjectJSONWithLabelsAnnotations := func(obj *unstructured.Unstructured, resource metav1.GroupVersionResource, labels, annotations map[string]string) []byte {
-			prepareObjectWithLabelsAnnotations(obj, resource, labels, annotations)
+		getObjectJSONWithLabelsAnnotations := func(obj *unstructured.Unstructured, resource metav1.GroupVersionResource, annotations map[string]string) []byte {
+			prepareObjectWithLabelsAnnotations(obj, resource, nil, annotations)
 
 			objJSON, err := json.Marshal(obj)
 			Expect(err).NotTo(HaveOccurred())
@@ -170,7 +170,7 @@ var _ = Describe("handler", func() {
 
 			It("should prevent the deletion because deletion is not confirmed", func() {
 				for _, resource := range resources {
-					objJSON := getObjectJSONWithLabelsAnnotations(obj, resource, nil, nil)
+					objJSON := getObjectJSONWithLabelsAnnotations(obj, resource, nil)
 					request.Name = "foo"
 					request.OldObject = runtime.RawExtension{Raw: objJSON}
 					testDeletionUnconfirmed(ctx, request, resource)
@@ -179,7 +179,7 @@ var _ = Describe("handler", func() {
 
 			It("should admit the deletion because deletion is confirmed", func() {
 				for _, resource := range resources {
-					objJSON := getObjectJSONWithLabelsAnnotations(obj, resource, nil, deletionConfirmedAnnotations)
+					objJSON := getObjectJSONWithLabelsAnnotations(obj, resource, deletionConfirmedAnnotations)
 					request.Name = "foo"
 					request.OldObject = runtime.RawExtension{Raw: objJSON}
 					testDeletionConfirmed(ctx, request, resource)
@@ -206,7 +206,7 @@ var _ = Describe("handler", func() {
 
 			It("should prevent the deletion because deletion is not confirmed", func() {
 				for _, resource := range resources {
-					objJSON := getObjectJSONWithLabelsAnnotations(obj, resource, nil, nil)
+					objJSON := getObjectJSONWithLabelsAnnotations(obj, resource, nil)
 					request.Object = runtime.RawExtension{Raw: objJSON}
 					testDeletionUnconfirmed(ctx, request, resource)
 				}
@@ -214,7 +214,7 @@ var _ = Describe("handler", func() {
 
 			It("should admit the deletion because deletion is confirmed", func() {
 				for _, resource := range resources {
-					objJSON := getObjectJSONWithLabelsAnnotations(obj, resource, nil, deletionConfirmedAnnotations)
+					objJSON := getObjectJSONWithLabelsAnnotations(obj, resource, deletionConfirmedAnnotations)
 					request.Object = runtime.RawExtension{Raw: objJSON}
 					testDeletionConfirmed(ctx, request, resource)
 				}
