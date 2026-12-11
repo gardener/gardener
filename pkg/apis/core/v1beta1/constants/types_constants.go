@@ -1214,6 +1214,10 @@ const (
 	LabelShootEndpointAdvertise = LabelShootEndpointPrefix + "advertise"
 	// LabelShootEndpointApplication is the name of the label which holds the application name for an endpoint.
 	LabelShootEndpointApplication = LabelShootEndpointPrefix + "application"
+	// LabelShootEndpointPriority is the name of the label which holds the priority of an endpoint, a non-negative
+	// integer. Among the endpoints of the same kind (Ingress or VirtualService), the ones with a higher priority
+	// are advertised first. Endpoints without a valid priority are advertised last.
+	LabelShootEndpointPriority = LabelShootEndpointPrefix + "priority"
 
 	// AnnotationStaticManifestsShootSelector is the name of an annotation on Secrets in the garden namespace of seeds
 	// that contains a label selector for shoots. The static manifests will only be propagated for shoots matching the
