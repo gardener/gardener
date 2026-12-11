@@ -22,7 +22,7 @@ jobs:
 
   release-to-github-and-bump:
     if: ${{ github.repository == 'gardener/gardener' && startsWith(github.ref, 'refs/heads/release-v') }}
-    uses: gardener/cc-utils/.github/workflows/release.yaml@00522ef3e8504bc7be46394a239a390f112336f6 # 1.2883.0
+    uses: gardener/cc-utils/.github/workflows/release.yaml@25f19dcc8577d61e66908a492970e090e1aa46ee # 1.2889.0
     needs:
       - build
     secrets: inherit
