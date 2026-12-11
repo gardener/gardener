@@ -1327,10 +1327,6 @@ func (r *Reconciler) newGardenerDashboard(
 		if config.AssetsConfigMapRef != nil {
 			values.AssetsConfigMapName = &config.AssetsConfigMapRef.Name
 		}
-
-		if config.Ingress != nil {
-			values.Ingress.Enabled = ptr.Deref(config.Ingress.Enabled, true)
-		}
 	}
 
 	return gardenerdashboard.New(r.RuntimeClientSet.Client(), r.GardenNamespace, secretsManager, values), nil

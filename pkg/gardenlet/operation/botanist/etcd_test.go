@@ -524,7 +524,7 @@ var _ = Describe("Etcd", func() {
 				botanist.Seed.GetInfo().Spec.Backup = nil
 			})
 
-			It("should remove the peer-ca-rolled-out marker when the CA rotation phase is not `Preparing`", func() {
+			It("should remove the peer-ca-rolled-out marker when the CA rotation phase is `Completing`", func() {
 				botanist.Shoot.GetInfo().Status.Credentials = &gardencorev1beta1.ShootCredentials{
 					Rotation: &gardencorev1beta1.ShootCredentialsRotation{
 						CertificateAuthorities: &gardencorev1beta1.CARotation{
@@ -535,6 +535,21 @@ var _ = Describe("Etcd", func() {
 
 				etcdMain.EXPECT().UnmarkAsPeerCARolloutCompleted(ctx)
 				etcdEvents.EXPECT().UnmarkAsPeerCARolloutCompleted(ctx)
+				etcdMain.EXPECT().Deploy(ctx)
+				etcdEvents.EXPECT().Deploy(ctx)
+
+				Expect(botanist.DeployEtcd(ctx)).To(Succeed())
+			})
+
+			It("should not remove the peer-ca-rolled-out marker when the CA rotation phase is neither `Preparing` nor `Completing`", func() {
+				botanist.Shoot.GetInfo().Status.Credentials = &gardencorev1beta1.ShootCredentials{
+					Rotation: &gardencorev1beta1.ShootCredentialsRotation{
+						CertificateAuthorities: &gardencorev1beta1.CARotation{
+							Phase: gardencorev1beta1.RotationCompleted,
+						},
+					},
+				}
+
 				etcdMain.EXPECT().Deploy(ctx)
 				etcdEvents.EXPECT().Deploy(ctx)
 
