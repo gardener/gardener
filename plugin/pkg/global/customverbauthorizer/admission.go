@@ -22,7 +22,9 @@ import (
 	"k8s.io/apiserver/pkg/authorization/authorizer"
 
 	"github.com/gardener/gardener/pkg/api/core/helper"
+	v1beta1helper "github.com/gardener/gardener/pkg/api/core/v1beta1/helper"
 	"github.com/gardener/gardener/pkg/apis/core"
+	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	admissioninitializer "github.com/gardener/gardener/pkg/apiserver/admission/initializer"
 	gardencoreinformers "github.com/gardener/gardener/pkg/client/core/informers/externalversions"
 	plugin "github.com/gardener/gardener/plugin/pkg"
@@ -49,6 +51,8 @@ const (
 	// CustomVerbShootMarkSelfHosted is a constant for the custom verb that allows setting the
 	// `.spec.provider.workers[].controlPlane` field in the `Shoot` spec which marks it as 'self-hosted shoot cluster'.
 	CustomVerbShootMarkSelfHosted = "mark-self-hosted"
+	// CustomVerbShootForceRestore allows requesting same-Seed control plane recovery.
+	CustomVerbShootForceRestore = "force-restore"
 )
 
 // Register registers a plugin.
@@ -239,7 +243,21 @@ func (c *CustomVerbAuthorizer) admitShoots(ctx context.Context, a admission.Attr
 	}
 
 	if mustCheckIfShootIsSelfHosted(oldObj, obj) {
-		return c.authorize(ctx, a, CustomVerbShootMarkSelfHosted, "modify .spec.provider.workers[].controlPlane")
+		if err := c.authorize(ctx, a, CustomVerbShootMarkSelfHosted, "modify .spec.provider.workers[].controlPlane"); err != nil {
+			return err
+		}
+	}
+
+	// Protect restore requests independently of Seed assignment. Gardenlet must still be able to
+	// resume accepted restores and finish deletion without this permission.
+	retainsRestoreRequest := oldObj.Annotations[v1beta1constants.GardenerOperation] == v1beta1constants.GardenerOperationForceRestore &&
+		obj.Annotations[v1beta1constants.GardenerOperation] == v1beta1constants.GardenerOperationForceRestore &&
+		apiequality.Semantic.DeepEqual(oldObj.Spec, obj.Spec)
+	restoreInProgress := retainsRestoreRequest && oldObj.Status.LastOperation != nil &&
+		oldObj.Status.LastOperation.Type == core.LastOperationTypeRestore && oldObj.Status.LastOperation.State != core.LastOperationStateSucceeded
+	deletionCleanup := retainsRestoreRequest && obj.DeletionTimestamp != nil
+	if a.GetSubresource() != "status" && !restoreInProgress && !deletionCleanup && sets.New(v1beta1helper.GetShootGardenerOperations(obj.Annotations)...).Has(v1beta1constants.GardenerOperationForceRestore) {
+		return c.authorize(ctx, a, CustomVerbShootForceRestore, "request force-restore")
 	}
 
 	return nil

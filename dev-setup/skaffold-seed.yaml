@@ -726,6 +726,15 @@ profiles:
       - op: replace
         path: /deploy/kubectl/hooks/after/0/host/command/2
         value: "KUBECONFIG=$KUBECONFIG_VIRTUAL_GARDEN_CLUSTER hack/usage/wait-for.sh seed local2 GardenletReady SeedSystemComponentsHealthy ExtensionsReady BackupBucketsReady"
+  - name: single-node2-force-restore
+    manifests:
+      kustomize:
+        paths:
+          - dev-setup/gardenlet/overlays/single-node2-force-restore
+    patches:
+      # The E2E specs check readiness, including a fresh reconciliation after Seed recreation.
+      - op: remove
+        path: /deploy/kubectl/hooks/after
   - name: multi-node2
     manifests:
       kustomize:

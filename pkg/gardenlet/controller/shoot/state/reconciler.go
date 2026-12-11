@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/utils/clock"
 	"k8s.io/utils/ptr"
@@ -26,11 +27,13 @@ import (
 
 // Reconciler performs periodic backups of Shoot states.
 type Reconciler struct {
-	GardenClient client.Client
-	SeedClient   client.Client
-	Config       gardenletconfigv1alpha1.ShootStateControllerConfiguration
-	Clock        clock.Clock
-	SeedName     string
+	GardenClient    client.Client
+	GardenAPIReader client.Reader
+	SeedClient      client.Client
+	SeedAPIReader   client.Reader
+	Config          gardenletconfigv1alpha1.ShootStateControllerConfiguration
+	Clock           clock.Clock
+	SeedName        string
 }
 
 var (
@@ -47,7 +50,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 	log := logf.FromContext(ctx)
 
 	shoot := &gardencorev1beta1.Shoot{}
-	if err := r.GardenClient.Get(ctx, request.NamespacedName, shoot); err != nil {
+	// Read recovery guards uncached: stale status must not authorize overwriting saved state.
+	if err := r.GardenAPIReader.Get(ctx, request.NamespacedName, shoot); err != nil {
 		if apierrors.IsNotFound(err) {
 			log.V(1).Info("Object is gone, stop reconciling")
 			return reconcile.Result{}, nil
@@ -69,6 +73,10 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 		log.Info("Requeuing because shoot is currently in migration", "requeueAfter", RequeueWhenShootIsNotReadyForBackup)
 		return reconcile.Result{RequeueAfter: RequeueWhenShootIsNotReadyForBackup}, nil
 	}
+	if shoot.Annotations[v1beta1constants.GardenerOperation] == v1beta1constants.GardenerOperationForceRestore {
+		log.Info("Requeuing because Shoot restoration was requested", "requeueAfter", RequeueWhenShootIsNotReadyForBackup)
+		return reconcile.Result{RequeueAfter: RequeueWhenShootIsNotReadyForBackup}, nil
+	}
 
 	shootState := &gardencorev1beta1.ShootState{}
 	if err := r.GardenClient.Get(ctx, client.ObjectKeyFromObject(shoot), shootState); client.IgnoreNotFound(err) != nil {
@@ -86,6 +94,31 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 	}
 
 	if nextBackupDue := lastBackup.Add(r.Config.SyncPeriod.Duration); nextBackupDue.Before(r.Clock.Now().UTC()) {
+		// Self-hosted Shoots have no hosting Seed resource or Seed emergency stop.
+		if !v1beta1helper.IsShootSelfHosted(shoot.Spec.Provider.Workers) {
+			seed := &gardencorev1beta1.Seed{}
+			if err := r.GardenAPIReader.Get(ctx, client.ObjectKey{Name: r.SeedName}, seed); err != nil {
+				return reconcile.Result{}, fmt.Errorf("failed fetching Seed before ShootState backup: %w", err)
+			}
+			if v1beta1helper.HasShootReconciliationsDisabledAnnotation(seed) {
+				log.Info("Requeuing because Shoot reconciliations on the Seed are stopped", "requeueAfter", RequeueWhenShootIsNotReadyForBackup)
+				return reconcile.Result{RequeueAfter: RequeueWhenShootIsNotReadyForBackup}, nil
+			}
+		}
+
+		// Listing resources in a missing namespace returns empty lists, not NotFound. Never
+		// overwrite the pre-disaster state with such an empty snapshot after Seed recovery.
+		namespace := &corev1.Namespace{}
+		if err := r.SeedAPIReader.Get(ctx, client.ObjectKey{Name: v1beta1helper.ControlPlaneNamespaceForShoot(shoot)}, namespace); err != nil {
+			if apierrors.IsNotFound(err) {
+				return reconcile.Result{RequeueAfter: RequeueWhenShootIsNotReadyForBackup}, nil
+			}
+			return reconcile.Result{}, fmt.Errorf("failed fetching control plane namespace before ShootState backup: %w", err)
+		}
+		if namespace.DeletionTimestamp != nil {
+			return reconcile.Result{RequeueAfter: RequeueWhenShootIsNotReadyForBackup}, nil
+		}
+
 		log.Info("Performing periodic ShootState backup", "lastBackup", lastBackup.Round(time.Minute), "nextBackupDue", nextBackupDue.Round(time.Minute))
 		if err := shootstate.Deploy(ctx, r.Clock, r.GardenClient, r.SeedClient, shoot, v1beta1helper.ControlPlaneNamespaceForShoot(shoot), true); err != nil {
 			return reconcile.Result{}, fmt.Errorf("failed performing periodic ShootState backup: %w", err)

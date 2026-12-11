@@ -6,12 +6,14 @@ package customverbauthorizer_test
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"go.uber.org/mock/gomock"
 	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apiserver/pkg/admission"
@@ -875,6 +877,133 @@ var _ = Describe("customverbauthorizer", func() {
 				attrs = admission.NewAttributesRecord(nil, nil, core.Kind("Foo").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("foos").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, nil)
 				err := admissionHandler.Validate(ctx, attrs, nil)
 				Expect(err).NotTo(HaveOccurred())
+			})
+
+			Context("force-restore", func() {
+				BeforeEach(func() {
+					authorizeAttributes.Verb = CustomVerbShootForceRestore
+				})
+
+				DescribeTable("should require the force-restore verb for restore requests", func(value string, operation admission.Operation, decision authorizer.Decision) {
+					oldShoot := shoot.DeepCopy()
+					shoot.Annotations = map[string]string{"gardener.cloud/operation": value}
+					attrs = admission.NewAttributesRecord(shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", operation, nil, false, userInfo)
+					auth.EXPECT().Authorize(ctx, authorizeAttributes).Return(decision, "", nil)
+					err := admissionHandler.Validate(ctx, attrs, nil)
+					if decision == authorizer.DecisionAllow {
+						Expect(err).To(Succeed())
+					} else {
+						Expect(apierrors.IsForbidden(err)).To(BeTrue())
+						Expect(err).To(MatchError(ContainSubstring("not allowed to request force-restore")))
+					}
+				},
+					Entry("authorized update", "force-restore", admission.Update, authorizer.DecisionAllow),
+					Entry("unauthorized update", "force-restore", admission.Update, authorizer.DecisionDeny),
+					Entry("no authorization opinion", "force-restore", admission.Update, authorizer.DecisionNoOpinion),
+					Entry("unauthorized create", "force-restore", admission.Create, authorizer.DecisionDeny),
+					Entry("combined operations cannot bypass authorization", "reconcile; force-restore", admission.Update, authorizer.DecisionDeny),
+				)
+
+				It("should leave rejection of maintenance force-restore to Shoot validation", func() {
+					oldShoot := shoot.DeepCopy()
+					shoot.Annotations = map[string]string{"maintenance.gardener.cloud/operation": "force-restore"}
+					attrs = admission.NewAttributesRecord(shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, nil, false, userInfo)
+					Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
+				})
+
+				It("should check retained force-restore annotations", func() {
+					shoot.Annotations = map[string]string{"gardener.cloud/operation": "force-restore"}
+					attrs = admission.NewAttributesRecord(shoot, shoot.DeepCopy(), core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, nil, false, userInfo)
+					auth.EXPECT().Authorize(ctx, authorizeAttributes).Return(authorizer.DecisionDeny, "", nil)
+					Expect(apierrors.IsForbidden(admissionHandler.Validate(ctx, attrs, nil))).To(BeTrue())
+				})
+
+				It("should propagate authorization errors", func() {
+					shoot.Annotations = map[string]string{"gardener.cloud/operation": "force-restore"}
+					attrs = admission.NewAttributesRecord(shoot, &core.Shoot{}, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, nil, false, userInfo)
+					auth.EXPECT().Authorize(ctx, authorizeAttributes).Return(authorizer.DecisionNoOpinion, "", fmt.Errorf("authorization unavailable"))
+					Expect(admissionHandler.Validate(ctx, attrs, nil)).To(MatchError("authorization unavailable"))
+				})
+
+				DescribeTable("should allow retaining the annotation during an accepted restore", func(state core.LastOperationState) {
+					shoot.Annotations = map[string]string{"gardener.cloud/operation": "force-restore"}
+					shoot.Status.LastOperation = &core.LastOperation{Type: core.LastOperationTypeRestore, State: state}
+					attrs = admission.NewAttributesRecord(shoot, shoot.DeepCopy(), core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, nil, false, userInfo)
+					Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
+				},
+					Entry("processing", core.LastOperationStateProcessing),
+					Entry("error", core.LastOperationStateError),
+					Entry("failed", core.LastOperationStateFailed),
+				)
+
+				It("should require permission again after a completed restore", func() {
+					shoot.Annotations = map[string]string{"gardener.cloud/operation": "force-restore"}
+					shoot.Status.LastOperation = &core.LastOperation{Type: core.LastOperationTypeRestore, State: core.LastOperationStateSucceeded}
+					attrs = admission.NewAttributesRecord(shoot, shoot.DeepCopy(), core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, nil, false, userInfo)
+					auth.EXPECT().Authorize(ctx, authorizeAttributes).Return(authorizer.DecisionDeny, "", nil)
+					Expect(apierrors.IsForbidden(admissionHandler.Validate(ctx, attrs, nil))).To(BeTrue())
+				})
+
+				It("should require permission when newly adding the annotation during a restore", func() {
+					shoot.Status.LastOperation = &core.LastOperation{Type: core.LastOperationTypeRestore, State: core.LastOperationStateProcessing}
+					oldShoot := shoot.DeepCopy()
+					shoot.Annotations = map[string]string{"gardener.cloud/operation": "force-restore"}
+					attrs = admission.NewAttributesRecord(shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, nil, false, userInfo)
+					auth.EXPECT().Authorize(ctx, authorizeAttributes).Return(authorizer.DecisionDeny, "", nil)
+					Expect(apierrors.IsForbidden(admissionHandler.Validate(ctx, attrs, nil))).To(BeTrue())
+				})
+
+				It("should require permission for spec changes during an accepted restore", func() {
+					shoot.Annotations = map[string]string{"gardener.cloud/operation": "force-restore"}
+					shoot.Status.LastOperation = &core.LastOperation{Type: core.LastOperationTypeRestore, State: core.LastOperationStateProcessing}
+					oldShoot := shoot.DeepCopy()
+					shoot.Spec.Kubernetes.Version = "1.34.0"
+					attrs = admission.NewAttributesRecord(shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, nil, false, userInfo)
+					auth.EXPECT().Authorize(ctx, authorizeAttributes).Return(authorizer.DecisionDeny, "", nil)
+					Expect(apierrors.IsForbidden(admissionHandler.Validate(ctx, attrs, nil))).To(BeTrue())
+				})
+
+				DescribeTable("should not require restore permission for cleanup or status updates", func(subresource string, retainAnnotation bool) {
+					oldShoot := shoot.DeepCopy()
+					oldShoot.Annotations = map[string]string{"gardener.cloud/operation": "force-restore"}
+					if retainAnnotation {
+						shoot.Annotations = oldShoot.Annotations
+					}
+					attrs = admission.NewAttributesRecord(shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), subresource, admission.Update, nil, false, userInfo)
+					Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
+				},
+					Entry("annotation removal", "", false),
+					Entry("status update", "status", true),
+				)
+
+				DescribeTable("should allow deletion cleanup while retaining force-restore", func(operationType core.LastOperationType, state core.LastOperationState) {
+					shoot.Annotations = map[string]string{"gardener.cloud/operation": "force-restore"}
+					shoot.DeletionTimestamp = new(metav1.Now())
+					shoot.Status.LastOperation = &core.LastOperation{Type: operationType, State: state}
+					shoot.Finalizers = []string{core.GardenerName}
+					oldShoot := shoot.DeepCopy()
+					shoot.Finalizers = nil
+					attrs = admission.NewAttributesRecord(shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, nil, false, userInfo)
+					Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
+				},
+					Entry("before restoration starts", core.LastOperationTypeReconcile, core.LastOperationStateSucceeded),
+					Entry("during deletion", core.LastOperationTypeDelete, core.LastOperationStateProcessing),
+					Entry("after deletion succeeds", core.LastOperationTypeDelete, core.LastOperationStateSucceeded),
+				)
+
+				DescribeTable("should protect new requests through every writable metadata endpoint", func(subresource string, deleting bool) {
+					if deleting {
+						shoot.DeletionTimestamp = new(metav1.Now())
+					}
+					oldShoot := shoot.DeepCopy()
+					shoot.Annotations = map[string]string{"gardener.cloud/operation": "force-restore"}
+					attrs = admission.NewAttributesRecord(shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), subresource, admission.Update, nil, false, userInfo)
+					auth.EXPECT().Authorize(ctx, authorizeAttributes).Return(authorizer.DecisionDeny, "", nil)
+					Expect(apierrors.IsForbidden(admissionHandler.Validate(ctx, attrs, nil))).To(BeTrue())
+				},
+					Entry("binding subresource", "binding", false),
+					Entry("new request during deletion", "", true),
+				)
 			})
 
 			Context("mark self-hosted", func() {
