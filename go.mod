@@ -34,7 +34,7 @@ require (
 	github.com/docker/go-connections v0.8.2
 	github.com/elliotchance/orderedmap/v3 v3.2.0
 	github.com/fatih/color v1.19.0
-	github.com/fluent/fluent-operator/v3 v3.7.0
+	github.com/fluent/fluent-operator/v3 v3.11.0
 	github.com/gardener/cert-management/pkg/apis v0.29.0
 	github.com/gardener/dependency-watchdog v1.9.0
 	github.com/gardener/etcd-druid/api v0.39.2
@@ -195,7 +195,7 @@ require (
 	github.com/go-git/go-git/v5 v5.19.2 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/go-logr/zapr v1.3.0 // indirect
-	github.com/go-openapi/errors v0.22.8 // indirect
+	github.com/go-openapi/errors v0.22.9 // indirect
 	github.com/go-openapi/jsonpointer v1.0.2 // indirect
 	github.com/go-openapi/jsonreference v1.0.3 // indirect
 	github.com/go-openapi/swag v0.29.2 // indirect
