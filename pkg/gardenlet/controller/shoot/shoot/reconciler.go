@@ -227,27 +227,45 @@ func (r *Reconciler) liveMigrateShoot(ctx context.Context, log logr.Logger, shoo
 		return reconcile.Result{}, errorsutils.WithSuppressed(err, updateErr)
 	}
 
+	var (
+		abort          = v1beta1helper.HasAbortLiveMigrationAnnotation(shoot.Annotations)
+		runFlow        = r.runLiveMigrateShootFlow
+		finalizingRole = v1beta1helper.LiveMigrationRoleDestination
+	)
+
+	if abort {
+		runFlow = r.runAbortLiveMigrateShootFlow
+		finalizingRole = v1beta1helper.LiveMigrationRoleSource
+	}
+
 	o, result, err := r.prepareOperation(ctx, log, shoot)
 	if err != nil || o == nil {
 		return result, err
 	}
 
-	if flowErr := r.runLiveMigrateShootFlow(ctx, o, role); flowErr != nil {
+	if flowErr := runFlow(ctx, o, role); flowErr != nil {
 		updateErr := r.patchShootStatusOperationError(ctx, log, shoot, flowErr.Description, gardencorev1beta1.LastOperationTypeLiveMigrate, false, flowErr.LastErrors...)
 		return reconcile.Result{}, errorsutils.WithSuppressed(errors.New(flowErr.Description), updateErr)
 	}
 
-	if role == v1beta1helper.LiveMigrationRoleSource {
-		log.Info("Live migration successful from source seed's perspective, destination seed will finalize migration")
+	if role != finalizingRole {
+		log.Info("Live migration flow completed on this seed, peer seed will finalize", "finalizingRole", finalizingRole)
 		return reconcile.Result{}, nil
 	}
 
-	if err := r.finalizeLiveMigration(ctx, shoot); err != nil {
-		return reconcile.Result{}, fmt.Errorf("failed to finalize live migration: %w", err)
+	if abort {
+		if err := r.finalizeAbortLiveMigration(ctx, shoot); err != nil {
+			return reconcile.Result{}, fmt.Errorf("failed to finalize live migration abort: %w", err)
+		}
+		log.Info("Live control plane migration aborted, shoot reverted to source seed")
+	} else {
+		if err := r.finalizeLiveMigration(ctx, shoot); err != nil {
+			return reconcile.Result{}, fmt.Errorf("failed to finalize live migration: %w", err)
+		}
+		r.Recorder.Eventf(shoot, nil, corev1.EventTypeNormal, gardencorev1beta1.EventLiveMigrated, gardencorev1beta1.EventActionLiveMigrate, "Live migrated Shoot cluster")
+		log.Info("Live control plane migration completed")
 	}
 
-	r.Recorder.Eventf(shoot, nil, corev1.EventTypeNormal, gardencorev1beta1.EventLiveMigrated, gardencorev1beta1.EventActionLiveMigrate, "Live migrated Shoot cluster")
-	log.Info("Live control plane migration completed")
 	return reconcile.Result{}, r.patchShootStatusOperationSuccess(ctx, shoot, gardencorev1beta1.LastOperationTypeLiveMigrate)
 }
 

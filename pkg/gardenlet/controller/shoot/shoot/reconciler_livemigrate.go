@@ -44,24 +44,12 @@ var liveMigrationStepOwners = map[gardencorev1beta1.ConditionType]v1beta1helper.
 	gardencorev1beta1.ShootLiveMigrationSourceKubeAPIServerDeleted:                 v1beta1helper.LiveMigrationRoleSource,
 	gardencorev1beta1.ShootLiveMigrationMigrationCompleted:                         v1beta1helper.LiveMigrationRoleDestination,
 	gardencorev1beta1.ShootLiveMigrationSourceSeedFinalTeardown:                    v1beta1helper.LiveMigrationRoleSource,
+	// Abort flow steps
+	gardencorev1beta1.ShootLiveMigrationAbortDestinationCleanup: v1beta1helper.LiveMigrationRoleDestination,
+	gardencorev1beta1.ShootLiveMigrationAbortSourceRevert:       v1beta1helper.LiveMigrationRoleSource,
 }
 
-// liveMigrationConditionOrder is the canonical ordering of live migration conditions, matching the flow step sequence.
-// Conditions are sorted by this order when written to status so they always appear in flow order regardless of which
-// gardenlet set them first.
-var liveMigrationConditionOrder = []gardencorev1beta1.ConditionType{
-	gardencorev1beta1.ShootLiveMigrationSourceEtcdPreparedForPeerJoin,
-	gardencorev1beta1.ShootLiveMigrationDestinationEtcdPeersJoined,
-	gardencorev1beta1.ShootLiveMigrationMigrateExtensionsNeededBeforeKubeAPIServer,
-	gardencorev1beta1.ShootLiveMigrationDestinationKubeAPIServerReady,
-	gardencorev1beta1.ShootLiveMigrationMigrateSourceSeedComponents,
-	gardencorev1beta1.ShootLiveMigrationEtcdMigrationComplete,
-	gardencorev1beta1.ShootLiveMigrationSourceKubeAPIServerDeleted,
-	gardencorev1beta1.ShootLiveMigrationMigrationCompleted,
-	gardencorev1beta1.ShootLiveMigrationSourceSeedFinalTeardown,
-}
-
-func (r *Reconciler) runLiveMigrateShootFlow(ctx context.Context, o *operation.Operation, role v1beta1helper.LiveMigrationRole) *v1beta1helper.WrappedLastErrors {
+func (r *Reconciler) prepareLiveMigrationFlow(ctx context.Context, o *operation.Operation, role v1beta1helper.LiveMigrationRole) (*botanistpkg.Botanist, *errorsutils.ErrorContext, *v1beta1helper.WrappedLastErrors) {
 	var (
 		botanist        *botanistpkg.Botanist
 		err             error
@@ -92,7 +80,7 @@ func (r *Reconciler) runLiveMigrateShootFlow(ctx context.Context, o *operation.O
 			})
 		}),
 	); err != nil {
-		return v1beta1helper.NewWrappedLastErrors(v1beta1helper.FormatLastErrDescription(err), err)
+		return nil, nil, v1beta1helper.NewWrappedLastErrors(v1beta1helper.FormatLastErrDescription(err), err)
 	}
 
 	// Set before the graph runs so IsRestorePhase() is consistent across every task.
@@ -105,9 +93,18 @@ func (r *Reconciler) runLiveMigrateShootFlow(ctx context.Context, o *operation.O
 	if o.Shoot.GetInfo().Spec.Networking != nil && o.Shoot.GetInfo().Spec.Networking.Nodes != nil {
 		networks, err := shoot.ToNetworks(o.Shoot.GetInfo(), o.Shoot.IsWorkerless)
 		if err != nil {
-			return v1beta1helper.NewWrappedLastErrors(v1beta1helper.FormatLastErrDescription(err), err)
+			return nil, nil, v1beta1helper.NewWrappedLastErrors(v1beta1helper.FormatLastErrDescription(err), err)
 		}
 		o.Shoot.Networks = networks
+	}
+
+	return botanist, errorContext, nil
+}
+
+func (r *Reconciler) runLiveMigrateShootFlow(ctx context.Context, o *operation.Operation, role v1beta1helper.LiveMigrationRole) *v1beta1helper.WrappedLastErrors {
+	botanist, errorContext, err := r.prepareLiveMigrationFlow(ctx, o, role)
+	if err != nil {
+		return err
 	}
 
 	var (
@@ -268,7 +265,7 @@ func (r *Reconciler) patchLiveMigrationConditions(ctx context.Context, shoot *ga
 	}
 	merged := v1beta1helper.MergeConditions(shoot.Status.LiveMigration.Conditions, conditions...)
 	slices.SortStableFunc(merged, func(a, b gardencorev1beta1.Condition) int {
-		return cmp.Compare(slices.Index(liveMigrationConditionOrder, a.Type), slices.Index(liveMigrationConditionOrder, b.Type))
+		return cmp.Compare(slices.Index(v1beta1helper.LiveMigrationConditionOrder, a.Type), slices.Index(v1beta1helper.LiveMigrationConditionOrder, b.Type))
 	})
 	shoot.Status.LiveMigration.Conditions = merged
 
@@ -923,6 +920,146 @@ func sourceSeedFinalTeardownTaskGroup(b *botanistpkg.Botanist, o *operation.Oper
 	return g
 }
 
+// runAbortLiveMigrateShootFlow runs the abort flow for an in-progress live control plane migration. The destination
+// gardenlet removes the etcd it added and tears down its migration-specific resources; afterwards the source
+// gardenlet reverts its etcd to a standalone cluster and cleans up its migration-specific resources.
+func (r *Reconciler) runAbortLiveMigrateShootFlow(ctx context.Context, o *operation.Operation, role v1beta1helper.LiveMigrationRole) *v1beta1helper.WrappedLastErrors {
+	botanist, errorContext, err := r.prepareLiveMigrationFlow(ctx, o, role)
+	if err != nil {
+		return err
+	}
+
+	// Destination etcd members that already joined the source cluster must be removed manually before the destination
+	// etcd can be torn down.
+	if role == v1beta1helper.LiveMigrationRoleDestination {
+		if err := botanist.CheckNoDestinationEtcdMemberJoined(ctx); err != nil {
+			return v1beta1helper.NewWrappedLastErrors(v1beta1helper.FormatLastErrDescription(err), err)
+		}
+	}
+
+	var (
+		g = flow.NewGraph("Shoot control plane live migration abort")
+
+		destinationCleanup = g.Add(flow.Task{
+			Name: "Cleaning up destination seed after abort",
+			Fn:   r.executeStepOrWait(botanist, role, gardencorev1beta1.ShootLiveMigrationAbortDestinationCleanup, abortDestinationCleanupTaskGroup(botanist, o)),
+		})
+		_ = g.Add(flow.Task{
+			Name:         "Reverting source seed etcd after abort",
+			Fn:           r.executeStepOrWait(botanist, role, gardencorev1beta1.ShootLiveMigrationAbortSourceRevert, abortSourceRevertTaskGroup(botanist)),
+			Dependencies: flow.NewTaskIDs(destinationCleanup),
+			// The destination gardenlet is done once its cleanup has completed. It must not wait for the source revert.
+			SkipIf: role == v1beta1helper.LiveMigrationRoleDestination,
+		})
+	)
+
+	f := g.Compile()
+	if err := f.Run(ctx, flow.Opts{
+		Log:              botanist.Logger,
+		ProgressReporter: r.newProgressReporter(botanist.ReportShootProgress),
+		ErrorContext:     errorContext,
+		ErrorCleaner:     botanist.CleanShootTaskError,
+	}); err != nil {
+		return v1beta1helper.NewWrappedLastErrors(v1beta1helper.FormatLastErrDescription(err), flow.Errors(err))
+	}
+
+	return nil
+}
+
+// taskGroupAbortDestinationCleanup is a flow.TaskID for a logical flow.TaskGroup.
+const taskGroupAbortDestinationCleanup flow.TaskID = "TaskGroupAbortDestinationCleanup"
+
+// abortDestinationCleanupTaskGroup tears down the destination seed's migration-specific resources when a live
+// migration is aborted.
+func abortDestinationCleanupTaskGroup(b *botanistpkg.Botanist, o *operation.Operation) flow.TaskGroup {
+	var (
+		skipIfAbsent = func(fn flow.TaskFn) flow.TaskFn {
+			return func(ctx context.Context) error {
+				if b.SeedNamespaceObject == nil || b.SeedNamespaceObject.UID == "" {
+					return nil
+				}
+				return fn(ctx)
+			}
+		}
+
+		g = flow.NewTaskGroup(taskGroupAbortDestinationCleanup)
+	)
+
+	checkNamespace := g.Add(flow.Task{
+		Name: "Checking if shoot namespace exists in destination seed",
+		Fn: func(ctx context.Context) error {
+			return checkIfSeedNamespaceExists(ctx, o, b)
+		},
+	})
+	destroyEtcd := g.Add(flow.Task{
+		Name:         "Destroying destination etcd",
+		Fn:           skipIfAbsent(flow.TaskFn(b.DestroyEtcd).RetryUntilTimeout(defaultInterval, defaultTimeout)),
+		Dependencies: flow.NewTaskIDs(checkNamespace),
+	})
+	waitUntilEtcdDeleted := g.Add(flow.Task{
+		Name:         "Waiting until destination etcd has been destroyed",
+		Fn:           skipIfAbsent(flow.TaskFn(b.WaitUntilEtcdsDeleted).RetryUntilTimeout(defaultInterval, defaultTimeout)),
+		Dependencies: flow.NewTaskIDs(destroyEtcd),
+	})
+	destroyEtcdMemberExposure := g.Add(flow.Task{
+		Name:         "Destroying destination etcd member exposure",
+		Fn:           skipIfAbsent(b.DestroyEtcdMemberExposure),
+		Dependencies: flow.NewTaskIDs(waitUntilEtcdDeleted),
+	})
+	destroySourceBackupEntry := g.Add(flow.Task{
+		Name:         "Deleting source backup entry from the destination namespace",
+		Fn:           skipIfAbsent(b.DestroySourceBackupEntry),
+		Dependencies: flow.NewTaskIDs(waitUntilEtcdDeleted),
+	})
+	deleteNamespace := g.Add(flow.Task{
+		Name:         "Deleting shoot namespace in destination Seed",
+		Fn:           skipIfAbsent(flow.TaskFn(b.DeleteSeedNamespace).RetryUntilTimeout(defaultInterval, defaultTimeout)),
+		Dependencies: flow.NewTaskIDs(destroyEtcdMemberExposure, destroySourceBackupEntry),
+	})
+	_ = g.Add(flow.Task{
+		Name:         "Waiting until shoot namespace in destination Seed has been deleted",
+		Fn:           skipIfAbsent(b.WaitUntilSeedNamespaceDeleted),
+		Dependencies: flow.NewTaskIDs(deleteNamespace),
+	})
+	return g
+}
+
+// taskGroupAbortSourceRevert is a flow.TaskID for a logical flow.TaskGroup.
+const taskGroupAbortSourceRevert flow.TaskID = "TaskGroupAbortSourceRevert"
+
+// abortSourceRevertTaskGroup reverts the source seed's etcd to a standalone cluster when a live migration is aborted.
+// It also clears the cross-seed live-migration etcd configuration (peer/client URLs, bootstrap, SAN skip) and redeploys the
+// etcd, removes the source etcd member exposure, and restores the shoot's backup entry ownership to the source seed.
+func abortSourceRevertTaskGroup(b *botanistpkg.Botanist) flow.TaskGroup {
+	g := flow.NewTaskGroup(taskGroupAbortSourceRevert)
+
+	deployEtcdWithoutLiveMigration := g.Add(flow.Task{
+		Name: "Removing live migration configuration from source etcd",
+		Fn: func(ctx context.Context) error {
+			b.Shoot.Components.ControlPlane.EtcdMain.SetLiveMigration(nil)
+			return b.DeployEtcd(ctx)
+		},
+	})
+	waitUntilEtcdReady := g.Add(flow.Task{
+		Name:         "Waiting until source etcd is ready after reverting live migration configuration",
+		Fn:           b.WaitUntilEtcdsReady,
+		Dependencies: flow.NewTaskIDs(deployEtcdWithoutLiveMigration),
+	})
+	_ = g.Add(flow.Task{
+		Name:         "Destroying source etcd member exposure",
+		Fn:           b.DestroyEtcdMemberExposure,
+		Dependencies: flow.NewTaskIDs(waitUntilEtcdReady),
+	})
+	_ = g.Add(flow.Task{
+		Name: "Restoring backup entry ownership to the source seed",
+		Fn: func(ctx context.Context) error {
+			return b.Shoot.Components.BackupEntry.Restore(ctx, nil)
+		},
+		Dependencies: flow.NewTaskIDs(waitUntilEtcdReady),
+	})
+	return g
+}
+
 // checkGardenletVersionParity returns an error when the local and peer gardenlet versions differ or are not reported.
 func (r *Reconciler) checkGardenletVersionParity(ctx context.Context, shoot *gardencorev1beta1.Shoot, role v1beta1helper.LiveMigrationRole) error {
 	if r.Config.SeedConfig == nil {
@@ -976,4 +1113,15 @@ func liveMigratePeer(shoot *gardencorev1beta1.Shoot, ownSeedName string) (seedNa
 	default:
 		return "", v1beta1helper.LiveMigrationRoleNone
 	}
+}
+
+// finalizeAbortLiveMigration reverts spec.seedName back to the source seed (status.seedName) and removes the
+// live-migrate and abort-live-migrate annotations, returning the shoot to normal reconciliation on the source seed.
+func (r *Reconciler) finalizeAbortLiveMigration(ctx context.Context, shoot *gardencorev1beta1.Shoot) error {
+	patch := client.MergeFrom(shoot.DeepCopy())
+	// Revert spec.seedName to the source seed so the shoot is no longer considered to be migrating.
+	shoot.Spec.SeedName = shoot.Status.SeedName
+	delete(shoot.Annotations, v1beta1constants.AnnotationMigrationLiveMigrate)
+	delete(shoot.Annotations, v1beta1constants.AnnotationMigrationAbortLiveMigrate)
+	return r.GardenClient.Patch(ctx, shoot, patch)
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	druidcorev1alpha1 "github.com/gardener/etcd-druid/api/core/v1alpha1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -359,6 +360,26 @@ func (b *Botanist) IsSourceMembersAlreadyRemoved(ctx context.Context) (bool, err
 		return false, nil
 	}
 	return !druidcorev1alpha1.HasBootstrapMembersToDecommission(etcdCR), nil
+}
+
+// CheckNoDestinationEtcdMemberJoined returns an error if any member of the destination etcd has already joined the
+// source etcd cluster, i.e. the etcd resource reports a member ID for it or the BootstrappedWithExistingCluster
+// condition is True.
+func (b *Botanist) CheckNoDestinationEtcdMemberJoined(ctx context.Context) error {
+	etcdCR, err := b.Shoot.Components.ControlPlane.EtcdMain.Get(ctx)
+	if err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+		return fmt.Errorf("failed to get destination etcd: %w", err)
+	}
+
+	cond := druidcorev1alpha1.GetCondition(etcdCR, druidcorev1alpha1.ConditionTypeBootstrappedWithExistingCluster)
+	if len(etcdCR.Status.Members) == 0 && (cond == nil || cond.Status != druidcorev1alpha1.ConditionTrue) {
+		return nil
+	}
+
+	return fmt.Errorf("destination etcd members have already joined the source etcd cluster remove them manually from the etcd cluster to proceed with the abort")
 }
 
 // RemoveSourceEtcdMembers clears bootstrapWithExistingCluster on the etcd-main CR and triggers
