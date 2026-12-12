@@ -2329,6 +2329,103 @@ var _ = Describe("Shoot Validation Tests", func() {
 				})
 			})
 
+			Context("kubeAPIServerExposure", func() {
+				It("should allow L7 load-balancing for a regular shoot", func() {
+					shoot.Spec.Kubernetes.KubeAPIServerExposure = &core.KubeAPIServerExposure{LoadBalancingMode: new(core.LoadBalancingL7)}
+
+					Expect(ValidateShoot(shoot)).To(BeEmpty())
+				})
+
+				It("should allow L4 load-balancing for a regular shoot", func() {
+					shoot.Spec.Kubernetes.KubeAPIServerExposure = &core.KubeAPIServerExposure{LoadBalancingMode: new(core.LoadBalancingL4)}
+
+					Expect(ValidateShoot(shoot)).To(BeEmpty())
+				})
+
+				DescribeTable("should forbid unsupported load-balancing modes",
+					func(mode core.LoadBalancingMode) {
+						shoot.Spec.Kubernetes.KubeAPIServerExposure = &core.KubeAPIServerExposure{LoadBalancingMode: &mode}
+
+						Expect(ValidateShoot(shoot)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+							"Type":     Equal(field.ErrorTypeNotSupported),
+							"Field":    Equal("spec.kubernetes.kubeAPIServerExposure.loadBalancingMode"),
+							"BadValue": Equal(mode),
+						}))))
+					},
+					Entry("empty", core.LoadBalancingMode("")),
+					Entry("upper case", core.LoadBalancingMode("L7")),
+					Entry("unknown", core.LoadBalancingMode("foo")),
+				)
+
+				It("should allow an unset kubeAPIServerExposure", func() {
+					shoot.Spec.Kubernetes.KubeAPIServerExposure = nil
+
+					Expect(ValidateShoot(shoot)).To(BeEmpty())
+				})
+
+				It("should allow an unset load-balancing mode", func() {
+					shoot.Spec.Kubernetes.KubeAPIServerExposure = &core.KubeAPIServerExposure{}
+
+					Expect(ValidateShoot(shoot)).To(BeEmpty())
+				})
+
+				It("should forbid L7 load-balancing for self-hosted shoots", func() {
+					shoot.Spec.Provider.Workers[0].ControlPlane = &core.WorkerControlPlane{}
+					shoot.Spec.Kubernetes.KubeAPIServerExposure = &core.KubeAPIServerExposure{LoadBalancingMode: new(core.LoadBalancingL7)}
+
+					Expect(ValidateShoot(shoot)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
+						"Type":   Equal(field.ErrorTypeInvalid),
+						"Field":  Equal("spec.kubernetes.kubeAPIServerExposure.loadBalancingMode"),
+						"Detail": ContainSubstring("self-hosted shoots support L4 load-balancing only"),
+					}))))
+				})
+
+				It("should allow L4 load-balancing for self-hosted shoots", func() {
+					shoot.Spec.Provider.Workers[0].ControlPlane = &core.WorkerControlPlane{}
+					shoot.Spec.Kubernetes.KubeAPIServerExposure = &core.KubeAPIServerExposure{LoadBalancingMode: new(core.LoadBalancingL4)}
+
+					Expect(ValidateShoot(shoot)).NotTo(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
+						"Field": Equal("spec.kubernetes.kubeAPIServerExposure.loadBalancingMode"),
+					}))))
+				})
+
+				It("should forbid L7 load-balancing when the disable-istio-tls-termination annotation is true", func() {
+					metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, v1beta1constants.ShootDisableIstioTLSTermination, "true")
+					shoot.Spec.Kubernetes.KubeAPIServerExposure = &core.KubeAPIServerExposure{LoadBalancingMode: new(core.LoadBalancingL7)}
+
+					Expect(ValidateShoot(shoot)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
+						"Type":   Equal(field.ErrorTypeInvalid),
+						"Field":  Equal("spec.kubernetes.kubeAPIServerExposure.loadBalancingMode"),
+						"Detail": ContainSubstring("must not be set to \"true\" when loadBalancingMode is \"l7\""),
+					}))))
+				})
+
+				It("should allow L4 load-balancing when the disable-istio-tls-termination annotation is true", func() {
+					metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, v1beta1constants.ShootDisableIstioTLSTermination, "true")
+					shoot.Spec.Kubernetes.KubeAPIServerExposure = &core.KubeAPIServerExposure{LoadBalancingMode: new(core.LoadBalancingL4)}
+
+					Expect(ValidateShoot(shoot)).To(BeEmpty())
+				})
+
+				It("should forbid L4 load-balancing when the disable-istio-tls-termination annotation is false", func() {
+					metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, v1beta1constants.ShootDisableIstioTLSTermination, "false")
+					shoot.Spec.Kubernetes.KubeAPIServerExposure = &core.KubeAPIServerExposure{LoadBalancingMode: new(core.LoadBalancingL4)}
+
+					Expect(ValidateShoot(shoot)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
+						"Type":   Equal(field.ErrorTypeInvalid),
+						"Field":  Equal("spec.kubernetes.kubeAPIServerExposure.loadBalancingMode"),
+						"Detail": ContainSubstring("must not be set to \"false\" when loadBalancingMode is \"l4\""),
+					}))))
+				})
+
+				It("should allow L7 load-balancing when the disable-istio-tls-termination annotation is false", func() {
+					metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, v1beta1constants.ShootDisableIstioTLSTermination, "false")
+					shoot.Spec.Kubernetes.KubeAPIServerExposure = &core.KubeAPIServerExposure{LoadBalancingMode: new(core.LoadBalancingL7)}
+
+					Expect(ValidateShoot(shoot)).To(BeEmpty())
+				})
+			})
+
 			Describe("ClusterAutoscaler options validation", func() {
 				var (
 					negativeDuration = metav1.Duration{Duration: -time.Second}
