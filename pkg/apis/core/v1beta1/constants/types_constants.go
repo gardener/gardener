@@ -361,6 +361,9 @@ const (
 	ShootNoCleanup = "shoot.gardener.cloud/no-cleanup"
 	// ShootDisableIstioTLSTermination is a constant for an annotation on a Shoot stating that the Istio TLS termination
 	// for its kube-apiserver shall be disabled.
+	//
+	// Deprecated: This annotation will be removed in a future release. Use `spec.kubernetes.kubeAPIServerExposure.loadBalancingMode` instead.
+	// TODO(oliver-goetz): remove this annotation when Gardener v1.170 has been released
 	ShootDisableIstioTLSTermination = "shoot.gardener.cloud/disable-istio-tls-termination"
 	// ShootIsSelfHosted is a constant for a label on a Shoot indicating that it is self-hosted.
 	ShootIsSelfHosted = "shoot.gardener.cloud/self-hosted"
