@@ -7,6 +7,7 @@ package v1beta1
 import (
 	"math"
 	"slices"
+	"strconv"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -78,6 +79,32 @@ func SetDefaults_Shoot(obj *Shoot) {
 
 		if unmanagedSelfHosted && worker.UpdateStrategy == nil {
 			obj.Spec.Provider.Workers[i].UpdateStrategy = new(AutoInPlaceUpdate)
+		}
+	}
+
+	if obj.Spec.Kubernetes.KubeAPIServerExposure == nil {
+		obj.Spec.Kubernetes.KubeAPIServerExposure = &KubeAPIServerExposure{}
+	}
+
+	if obj.Spec.Kubernetes.KubeAPIServerExposure.LoadBalancingMode == nil {
+		isSelfHosted := slices.ContainsFunc(obj.Spec.Provider.Workers, func(worker Worker) bool {
+			return worker.ControlPlane != nil
+		})
+
+		// TODO(oliver-goetz): remove migration after Gardener v1.170 has been released
+		tlsTerminationDisabled := false
+		if value, ok := obj.Annotations[v1beta1constants.ShootDisableIstioTLSTermination]; ok {
+			tlsTerminationDisabled, _ = strconv.ParseBool(value)
+		}
+
+		switch {
+		case isSelfHosted:
+			// Self-hosted Shoots support L4 load-balancing only
+			obj.Spec.Kubernetes.KubeAPIServerExposure.LoadBalancingMode = new(LoadBalancingL4)
+		case tlsTerminationDisabled:
+			obj.Spec.Kubernetes.KubeAPIServerExposure.LoadBalancingMode = new(LoadBalancingL4)
+		default:
+			obj.Spec.Kubernetes.KubeAPIServerExposure.LoadBalancingMode = new(LoadBalancingL7)
 		}
 	}
 
