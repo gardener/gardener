@@ -1041,6 +1041,7 @@ var _ = DescribeTableSubtree("Shoot Maintenance controller tests", func(isCapabi
 			selfHostedShoot.ResourceVersion = ""
 			selfHostedShoot.Namespace = v1beta1constants.GardenNamespace
 			selfHostedShoot.Spec.CredentialsBindingName = nil
+			selfHostedShoot.Spec.Kubernetes.KubeAPIServerExposure.LoadBalancingMode = new(gardencorev1beta1.LoadBalancingL4)
 			selfHostedShoot.Spec.Provider.Workers = []gardencorev1beta1.Worker{
 				{
 					Name:         "worker",

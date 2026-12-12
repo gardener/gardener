@@ -44,7 +44,7 @@ func (b *Botanist) DefaultAPIServerProxy() (apiserverproxy.Interface, error) {
 		SidecarImage:        sidecarImage.String(),
 		ProxySeedServerHost: b.outOfClusterAPIServerFQDN(),
 		DNSLookupFamily:     dnsLookupFamily,
-		IstioTLSTermination: b.ShootUsesIstioTLSTermination(),
+		IstioTLSTermination: b.ShootUsesL7LoadBalancing(),
 	}
 
 	return apiserverproxy.New(b.SeedClientSet.Client(), b.Shoot.ControlPlaneNamespace, b.SecretsManager, values), nil
