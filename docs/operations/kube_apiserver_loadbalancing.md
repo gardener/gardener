@@ -1,23 +1,57 @@
 # Kube API server load balancing
 
-Load balancing for shoot and garden Kube API servers leverages the [Gardener Istio deployment](istio.md).
+Load balancing for shoot and garden kube-apiservers leverages the [Gardener Istio deployment](istio.md).
+Istio supports two load-balancing modes for kube-apiservers:
 
-In default mode Istio performs L4 load balancing. Istio distributes connections to Kube API servers preferably in the
-same zone ([Topology-Aware Traffic Routing](topology_aware_routing.md#topology-aware-services-in-the-seed-cluster)).
-Requests are not taken into account for a load balancing decisions. TLS is terminated by Kube API server instances.  
+- **L4 load balancing**: Istio routes connections based on SNI without terminating TLS (TLS passthrough) and distributes
+  them to the kube-apiserver instances, preferably in the same zone
+  ([Topology-Aware Traffic Routing](topology_aware_routing.md#topology-aware-services-in-the-seed-cluster)). Individual
+  requests are not taken into account for the load-balancing decision, i.e., all requests of a connection are processed
+  by the same instance. TLS is terminated by the kube-apiserver instances.
+- **L7 load balancing**: Istio distributes individual requests among the kube-apiserver instances. Each request is
+  routed to the instance with the fewest outstanding requests (Envoy's `LEAST_REQUEST` policy). It does not use
+  [Topology-Aware Traffic Routing](topology_aware_routing.md) since this would contradict the load-balancing goal. TLS is
+  terminated in Istio. However, Istio creates a TLS connection to the kube-apiservers, too, so the traffic within the
+  cluster remains encrypted.
 
-There is a second mode which can be activated via `IstioTLSTermination` feature gate in `gardenlet` and `gardener-operator`.
-This mode introduces L7 load balancing and distributes requests among the Kube API server instances.
-It does not use [Topology-Aware Traffic Routing](topology_aware_routing.md) since it contradicts the load balancing goal.
-In this mode TLS is terminated in Istio. However, Istio creates a TLS connection to Kube API servers, too, so the
-traffic within the cluster remains encrypted.
+The following illustrations show how requests of two clients are processed in both modes.
 
-This document is focused on the second mode.
+![L4 load-balancing request processing](./images/l4-request-processing.svg)
 
-On seeds where the feature gate is activated L7 load balancing can still be deactivated for single shoots by annotating
-them with `shoot.gardener.cloud/disable-istio-tls-termination: "true"`.
+![L7 load-balancing request processing](./images/l7-request-processing.svg)
+
+> [!NOTE]
+> L7 load balancing used to be guarded by the `IstioTLSTermination` feature gate in `gardenlet` and `gardener-operator`.
+> The feature gate has graduated to GA and is always enabled, so it does not need to be set anymore.
+
+## Virtual Garden
+
+The virtual garden kube-apiserver always uses L7 load balancing.
+
+## Shoots
+
+The load-balancing mode of a shoot kube-apiserver is configured via `spec.kubernetes.kubeAPIServerExposure.loadBalancingMode`:
+
+```yaml
+spec:
+  kubernetes:
+    kubeAPIServerExposure:
+      loadBalancingMode: l7 # or l4
+```
+
+If the mode is not set explicitly, it is defaulted as follows:
+
+- `l4` for self-hosted shoots (they support L4 load balancing only),
+- `l4` for shoots carrying the deprecated `shoot.gardener.cloud/disable-istio-tls-termination: "true"` annotation,
+- `l7` otherwise.
+
+> [!WARNING]
+> The `shoot.gardener.cloud/disable-istio-tls-termination` annotation is deprecated and will be removed in a future
+> release. Use `spec.kubernetes.kubeAPIServerExposure.loadBalancingMode: l4` instead.
 
 ## How it works
+
+The following sections describe how L7 load balancing works.
 
 L7 load balancing works for the externally resolvable Kube API server endpoints, for connections which use
 `apiserver-proxy` like endpoint `kubernetes.default.svc.cluster.local` and for control plane components running in shoot
