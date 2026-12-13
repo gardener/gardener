@@ -107,7 +107,7 @@ type SNIValues struct {
 	Hosts                 []string
 	APIServerProxy        *APIServerProxy
 	IstioIngressGateway   IstioIngressGateway
-	IstioTLSTermination   bool
+	L7LoadBalancing       bool
 	WildcardConfiguration *WildcardConfiguration
 	TLSMinVersion         *string
 }
@@ -240,7 +240,7 @@ func (s *sni) Deploy(ctx context.Context) error {
 
 	registry := managedresources.NewRegistry(kubernetes.SeedScheme, kubernetes.SeedCodec, kubernetes.SeedSerializer)
 
-	if values.APIServerProxy != nil && values.IstioTLSTermination {
+	if values.APIServerProxy != nil && values.L7LoadBalancing {
 		envoyFilter := s.emptyEnvoyFilterAPIServerProxy()
 
 		apiServerClusterIPPrefixLen, err := netutils.GetBitLen(values.APIServerProxy.APIServerClusterIP)
@@ -248,10 +248,7 @@ func (s *sni) Deploy(ctx context.Context) error {
 			return err
 		}
 
-		targetClusterAPIServerProxy := fmt.Sprintf("outbound|%d||%s", kubeapiserverconstants.Port, hostName)
-		if values.IstioTLSTermination {
-			targetClusterAPIServerProxy = GetAPIServerProxyTargetClusterName(s.namespace)
-		}
+		targetClusterAPIServerProxy := GetAPIServerProxyTargetClusterName(s.namespace)
 
 		var envoyFilterAPIServerProxy bytes.Buffer
 
@@ -292,7 +289,7 @@ func (s *sni) Deploy(ctx context.Context) error {
 		return err
 	}
 
-	if values.IstioTLSTermination {
+	if values.L7LoadBalancing {
 		for _, configuration := range istioGatewayConfigurations {
 			var (
 				routeConfigurationName         = fmt.Sprintf("https.%d.%s.%s.%s", kubeapiserverconstants.Port, portNameTLS, configuration.gateway.Name, configuration.gateway.Namespace)
@@ -355,7 +352,7 @@ func (s *sni) Deploy(ctx context.Context) error {
 	}
 
 	destinationMutateFn := istio.DestinationRuleWithLocalityPreference(destinationRule, getLabels(), exportTo, hostName)
-	if values.IstioTLSTermination {
+	if values.L7LoadBalancing {
 		destinationMutateFn = istio.DestinationRuleWithTLSTermination(destinationRule, getLabels(), exportTo, hostName, sniHost, s.namespace+istioMTLSSecretSuffix, istioapinetworkingv1beta1.ClientTLSSettings_SIMPLE)
 	}
 
@@ -363,7 +360,7 @@ func (s *sni) Deploy(ctx context.Context) error {
 		return err
 	}
 
-	if values.IstioTLSTermination {
+	if values.L7LoadBalancing {
 		destinationMTLSMutateFn := istio.DestinationRuleWithTLSTermination(mTLSDestinationRule, getLabels(), exportTo, mTLSHostName, sniHost, s.namespace+istioMTLSSecretSuffix, istioapinetworkingv1beta1.ClientTLSSettings_MUTUAL)
 		if _, err := controllerutils.GetAndCreateOrMergePatch(ctx, s.client, mTLSDestinationRule, destinationMTLSMutateFn); err != nil {
 			return err
@@ -386,7 +383,7 @@ func (s *sni) Deploy(ctx context.Context) error {
 		}
 
 		gatewayMutateFn := istio.GatewayWithTLSPassthrough(configuration.gateway, getLabels(), configuration.istioIngressGateway.Labels, allHosts)
-		if values.IstioTLSTermination {
+		if values.L7LoadBalancing {
 			minProtocolVersion := tlsVersionToIstioProtocolVersion(values.TLSMinVersion)
 			var serverConfigs []istio.ServerConfig
 			if len(configuration.hosts) > 0 {
@@ -413,7 +410,7 @@ func (s *sni) Deploy(ctx context.Context) error {
 		}
 
 		virtualServiceMutateFn := istio.VirtualServiceWithSNIMatch(configuration.virtualService, getLabels(), exportTo, allHosts, configuration.gateway.Name, kubeapiserverconstants.Port, hostName)
-		if values.IstioTLSTermination {
+		if values.L7LoadBalancing {
 			virtualServiceMutateFn = istio.VirtualServiceForTLSTermination(configuration.virtualService, getLabels(), exportTo, allHosts, configuration.gateway.Name, kubeapiserverconstants.Port, hostName, connectionUpgradeHostName, connectionUpgradeRouteName)
 		}
 
@@ -459,7 +456,7 @@ func (s *sni) Wait(ctx context.Context) error {
 	timeoutCtx, cancel := context.WithTimeout(ctx, timeoutForManagedResource)
 	defer cancel()
 
-	if s.valuesFunc().IstioTLSTermination {
+	if s.valuesFunc().L7LoadBalancing {
 		if err := managedresources.WaitUntilHealthy(timeoutCtx, s.client, s.namespace, managedResourceName); err != nil {
 			return err
 		}
@@ -541,7 +538,7 @@ func (s *sni) emptyIstioWildcardTLSSecret() *corev1.Secret {
 }
 
 func (s *sni) reconcileIstioTLSSecrets(ctx context.Context, ownerNamespace *corev1.Namespace) error {
-	if !s.valuesFunc().IstioTLSTermination {
+	if !s.valuesFunc().L7LoadBalancing {
 		return managedresources.DeleteForSeed(ctx, s.client, s.namespace, managedResourceNameIstioTLSSecrets)
 	}
 

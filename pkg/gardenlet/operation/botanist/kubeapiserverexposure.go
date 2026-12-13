@@ -143,7 +143,7 @@ func (b *Botanist) DefaultKubeAPIServerSNI() component.DeployWaiter {
 					Namespace: b.IstioNamespace(),
 					Labels:    b.IstioLabels(),
 				},
-				IstioTLSTermination:   b.ShootUsesL7LoadBalancing(),
+				L7LoadBalancing:       b.ShootUsesL7LoadBalancing(),
 				WildcardConfiguration: wildcardConfiguration,
 				TLSMinVersion:         b.shootKubeAPIServerTLSMinVersion(),
 			}
@@ -210,7 +210,7 @@ func (b *Botanist) setAPIServerServiceClusterIPs(clusterIPs []string) {
 					Namespace: b.IstioNamespace(),
 					Labels:    b.IstioLabels(),
 				},
-				IstioTLSTermination:   b.ShootUsesL7LoadBalancing(),
+				L7LoadBalancing:       b.ShootUsesL7LoadBalancing(),
 				WildcardConfiguration: wildcardConfiguration,
 				TLSMinVersion:         b.shootKubeAPIServerTLSMinVersion(),
 			}

@@ -55,7 +55,7 @@ var _ = Describe("#SNI", func() {
 		istioWildcardLabels         map[string]string
 		istioNamespace              string
 		istioWildcardNamespace      string
-		istioTLSTermination         bool
+		l7LoadBalancing             bool
 		tlsMinVersion               *string
 		hosts                       []string
 		hostName                    string
@@ -98,7 +98,7 @@ var _ = Describe("#SNI", func() {
 		istioNamespace = "istio-foo"
 		istioWildcardLabels = map[string]string{"bar": "foo"}
 		istioWildcardNamespace = "istio-bar"
-		istioTLSTermination = false
+		l7LoadBalancing = false
 		tlsMinVersion = nil
 		hosts = []string{"foo.bar"}
 		hostName = "kube-apiserver." + namespace + ".svc.cluster.local"
@@ -345,7 +345,7 @@ var _ = Describe("#SNI", func() {
 					Namespace: istioNamespace,
 					Labels:    istioLabels,
 				},
-				IstioTLSTermination:   istioTLSTermination,
+				L7LoadBalancing:       l7LoadBalancing,
 				WildcardConfiguration: wildcardConfiguration,
 				TLSMinVersion:         tlsMinVersion,
 			}
@@ -370,7 +370,7 @@ var _ = Describe("#SNI", func() {
 			Expect(actualVirtualService).To(BeComparableTo(expectedVirtualService, comptest.CmpOptsForVirtualService()))
 
 			managedResourceIstioTLS := &resourcesv1alpha1.ManagedResource{ObjectMeta: metav1.ObjectMeta{Name: "istio-tls-secrets", Namespace: namespace}}
-			if istioTLSTermination {
+			if l7LoadBalancing {
 				Expect(c.Get(ctx, client.ObjectKeyFromObject(managedResourceIstioTLS), managedResourceIstioTLS)).To(Succeed())
 			} else {
 				Expect(c.Get(ctx, client.ObjectKeyFromObject(managedResourceIstioTLS), managedResourceIstioTLS)).To(BeNotFoundError())
@@ -383,7 +383,7 @@ var _ = Describe("#SNI", func() {
 				},
 			}
 
-			if istioTLSTermination {
+			if l7LoadBalancing {
 				mrData := validateManagedResourceAndGetData(ctx, c, expectedManagedResourceSNI)
 
 				var envoyFilterObjectsMetas []metav1.ObjectMeta
@@ -436,7 +436,7 @@ var _ = Describe("#SNI", func() {
 				Expect(c.Get(ctx, client.ObjectKeyFromObject(managedResource), managedResource)).To(BeNotFoundError(), "should delete EnvoyFilter for apiserver-proxy")
 			}
 
-			if istioTLSTermination {
+			if l7LoadBalancing {
 				mrData := validateManagedResourceAndGetData(ctx, c, expectedManagedResourceTLSSecrets)
 
 				var secretObjectsMetas []metav1.ObjectMeta
@@ -529,9 +529,9 @@ var _ = Describe("#SNI", func() {
 			})
 		})
 
-		Context("when IstioTLSTermination is true", func() {
+		Context("when L7 load-balancing is true", func() {
 			BeforeEach(func() {
-				istioTLSTermination = true
+				l7LoadBalancing = true
 
 				expectedDestinationRule.Spec.TrafficPolicy.ConnectionPool.Http = &istioapinetworkingv1beta1.ConnectionPoolSettings_HTTPSettings{
 					UseClientProtocol: true,
@@ -594,9 +594,9 @@ var _ = Describe("#SNI", func() {
 			})
 		})
 
-		Context("when IstioTLSTermination is true and TLSMinVersion is VersionTLS12", func() {
+		Context("when L7 load-balancing is true and TLSMinVersion is VersionTLS12", func() {
 			BeforeEach(func() {
-				istioTLSTermination = true
+				l7LoadBalancing = true
 				tlsMinVersion = new("VersionTLS12")
 
 				expectedDestinationRule.Spec.TrafficPolicy.ConnectionPool.Http = &istioapinetworkingv1beta1.ConnectionPoolSettings_HTTPSettings{
@@ -660,9 +660,9 @@ var _ = Describe("#SNI", func() {
 			})
 		})
 
-		Context("when IstioTLSTermination is true and TLSMinVersion is VersionTLS13", func() {
+		Context("when L7 load-balancing is true and TLSMinVersion is VersionTLS13", func() {
 			BeforeEach(func() {
-				istioTLSTermination = true
+				l7LoadBalancing = true
 				tlsMinVersion = new("VersionTLS13")
 
 				expectedDestinationRule.Spec.TrafficPolicy.ConnectionPool.Http = &istioapinetworkingv1beta1.ConnectionPoolSettings_HTTPSettings{
@@ -726,9 +726,9 @@ var _ = Describe("#SNI", func() {
 			})
 		})
 
-		Context("when IstioTLSTermination is true and wildcard certificate is configured", func() {
+		Context("when L7 load-balancing is true and wildcard certificate is configured", func() {
 			BeforeEach(func() {
-				istioTLSTermination = true
+				l7LoadBalancing = true
 				wildcardConfiguration = &WildcardConfiguration{
 					TLSSecret: wildcardTLSSecret,
 					Hosts:     wildcardHosts,
@@ -809,9 +809,9 @@ var _ = Describe("#SNI", func() {
 			})
 		})
 
-		Context("when IstioTLSTermination is true and wildcard certificate with a dedicated gateway is configured", func() {
+		Context("when L7 load-balancing is true and wildcard certificate with a dedicated gateway is configured", func() {
 			BeforeEach(func() {
-				istioTLSTermination = true
+				l7LoadBalancing = true
 				wildcardConfiguration = &WildcardConfiguration{
 					IstioIngressGateway: wildcardIstioIngressGateway,
 					TLSSecret:           wildcardTLSSecret,
@@ -922,7 +922,7 @@ var _ = Describe("#SNI", func() {
 	})
 
 	It("should succeed destroying", func() {
-		istioTLSTermination = true
+		l7LoadBalancing = true
 
 		Expect(defaultDepWaiter.Deploy(ctx)).To(Succeed())
 
@@ -991,9 +991,9 @@ var _ = Describe("#SNI", func() {
 		})
 
 		Describe("#Wait", func() {
-			Context("when IstioTLSTermination is disabled", func() {
+			Context("when L7 load-balancing is disabled", func() {
 				BeforeEach(func() {
-					istioTLSTermination = false
+					l7LoadBalancing = false
 				})
 
 				It("should succeed immediately", func() {
@@ -1001,9 +1001,9 @@ var _ = Describe("#SNI", func() {
 				})
 			})
 
-			Context("when IstioTLSTermination is enabled", func() {
+			Context("when L7 load-balancing is enabled", func() {
 				BeforeEach(func() {
-					istioTLSTermination = true
+					l7LoadBalancing = true
 				})
 
 				It("should fail because reading the ManagedResource fails", func() {

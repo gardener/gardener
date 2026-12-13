@@ -1009,7 +1009,7 @@ func (r *Reconciler) newSNI(ctx context.Context, garden *operatorv1alpha1.Garden
 					Namespace: ingressGatewayValues[0].Namespace,
 					Labels:    ingressGatewayValues[0].Labels,
 				},
-				IstioTLSTermination:   true,
+				L7LoadBalancing:       true,
 				WildcardConfiguration: wildcardConfiguration,
 			}
 		},
