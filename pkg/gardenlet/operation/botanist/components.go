@@ -60,7 +60,7 @@ func (b *Botanist) instantiateComponentsExtensions(ctx context.Context) (err err
 	b.Shoot.Components.Extensions.Worker = b.DefaultWorker()
 
 	if b.Seed != nil && v1beta1helper.GetLiveMigrationRole(b.Shoot.GetInfo(), b.Seed.GetInfo().Name) == v1beta1helper.LiveMigrationRoleDestination {
-		b.Shoot.Components.Extensions.LiveMigrationVPNDNSRecord = b.DefaultLiveMigrationVPNDNSRecord()
+		b.Shoot.Components.Extensions.LiveMigrationVPNDNSRecord = b.DefaultLiveMigrationVPNRecord()
 	}
 
 	return nil

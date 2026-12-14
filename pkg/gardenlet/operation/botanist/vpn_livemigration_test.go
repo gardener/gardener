@@ -34,9 +34,9 @@ import (
 )
 
 var _ = Describe("VPN LiveMigration", func() {
-	Describe("#LiveMigrationTemporaryVPNDNSName", func() {
+	Describe("#LiveMigrationTemporaryVPNHostname", func() {
 		It("should prepend vpn-migration. to the internal cluster domain", func() {
-			Expect(LiveMigrationTemporaryVPNDNSName("foo.bar.internal.example.com")).
+			Expect(LiveMigrationTemporaryVPNHostname("foo.bar.internal.example.com")).
 				To(Equal("vpn-migration.foo.bar.internal.example.com"))
 		})
 	})
@@ -115,9 +115,9 @@ var _ = Describe("VPN LiveMigration", func() {
 			ctrl.Finish()
 		})
 
-		Describe("#DefaultLiveMigrationVPNDNSRecord", func() {
+		Describe("#DefaultLiveMigrationVPNRecord", func() {
 			It("should build a component with the correct values when internal DNS is available", func() {
-				r := b.DefaultLiveMigrationVPNDNSRecord()
+				r := b.DefaultLiveMigrationVPNRecord()
 
 				vals := r.GetValues()
 				Expect(vals.Name).To(Equal(shootNameS + "-vpn-shoot-temp"))
@@ -149,7 +149,7 @@ var _ = Describe("VPN LiveMigration", func() {
 				shoot.Spec.DNS = &gardencorev1beta1.DNS{Domain: new("example.com")}
 				b.Shoot.SetInfo(shoot)
 
-				vals := b.DefaultLiveMigrationVPNDNSRecord().GetValues()
+				vals := b.DefaultLiveMigrationVPNRecord().GetValues()
 				Expect(vals.Type).To(Equal("external-provider"))
 				Expect(vals.Zone).To(Equal(new("external-zone")))
 				Expect(vals.DNSName).To(Equal("vpn-migration." + externalDomainS))
@@ -158,11 +158,11 @@ var _ = Describe("VPN LiveMigration", func() {
 			It("should return nil when shoot is workerless", func() {
 				b.Shoot.IsWorkerless = true
 
-				Expect(b.DefaultLiveMigrationVPNDNSRecord()).To(BeNil())
+				Expect(b.DefaultLiveMigrationVPNRecord()).To(BeNil())
 			})
 		})
 
-		Describe("#DeployLiveMigrationVPNDNSRecord / #DestroyLiveMigrationVPNDNSRecord", func() {
+		Describe("#DeployLiveMigrationVPNRecord / #DestroyLiveMigrationVPNRecord", func() {
 			var mockDNS *mockdnsrecord.MockInterface
 
 			BeforeEach(func() {
@@ -179,7 +179,7 @@ var _ = Describe("VPN LiveMigration", func() {
 				mockDNS.EXPECT().SetRecordType(gomock.Any())
 				mockDNS.EXPECT().SetValues([]string{"1.2.3.4"})
 				mockDNS.EXPECT().Deploy(ctx)
-				Expect(b.DeployLiveMigrationVPNDNSRecord(ctx)).To(Succeed())
+				Expect(b.DeployLiveMigrationVPNRecord(ctx)).To(Succeed())
 			})
 
 			It("should return deploy error", func() {
@@ -187,19 +187,19 @@ var _ = Describe("VPN LiveMigration", func() {
 				mockDNS.EXPECT().SetRecordType(gomock.Any())
 				mockDNS.EXPECT().SetValues([]string{"1.2.3.4"})
 				mockDNS.EXPECT().Deploy(ctx).Return(fakeErr)
-				Expect(b.DeployLiveMigrationVPNDNSRecord(ctx)).To(MatchError(fakeErr))
+				Expect(b.DeployLiveMigrationVPNRecord(ctx)).To(MatchError(fakeErr))
 			})
 
 			It("should destroy and wait for cleanup", func() {
 				mockDNS.EXPECT().Destroy(ctx)
 				mockDNS.EXPECT().WaitCleanup(ctx)
-				Expect(b.DestroyLiveMigrationVPNDNSRecord(ctx)).To(Succeed())
+				Expect(b.DestroyLiveMigrationVPNRecord(ctx)).To(Succeed())
 			})
 
 			It("should return destroy error without calling WaitCleanup", func() {
 				fakeErr := errors.New("destroy-failed")
 				mockDNS.EXPECT().Destroy(ctx).Return(fakeErr)
-				Expect(b.DestroyLiveMigrationVPNDNSRecord(ctx)).To(MatchError(fakeErr))
+				Expect(b.DestroyLiveMigrationVPNRecord(ctx)).To(MatchError(fakeErr))
 			})
 		})
 

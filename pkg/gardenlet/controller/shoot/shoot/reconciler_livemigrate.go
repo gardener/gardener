@@ -473,7 +473,7 @@ func destinationKubeAPIServerReadyTaskGroup(b *botanistpkg.Botanist) flow.TaskGr
 	// applied into the shoot by the gardener-resource-manager. Not needed for workerless shoots.
 	deployLiveMigrationVPNDNSRecord := g.Add(flow.Task{
 		Name:         "Deploying temporary VPN DNS record",
-		Fn:           b.DeployLiveMigrationVPNDNSRecord,
+		Fn:           b.DeployLiveMigrationVPNRecord,
 		SkipIf:       b.Shoot.IsWorkerless,
 		Dependencies: flow.NewTaskIDs(waitUntilKubeAPIServerServiceIsReady),
 	})
@@ -817,7 +817,7 @@ func destinationCompletionTaskGroup(b *botanistpkg.Botanist) flow.TaskGroup {
 	})
 	_ = g.Add(flow.Task{
 		Name:         "Destroying temporary VPN DNS record",
-		Fn:           b.DestroyLiveMigrationVPNDNSRecord,
+		Fn:           b.DestroyLiveMigrationVPNRecord,
 		SkipIf:       b.Shoot.IsWorkerless,
 		Dependencies: flow.NewTaskIDs(destroyTemporaryVPNShoot),
 	})

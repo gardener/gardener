@@ -18,9 +18,9 @@ import (
 
 const dnsRecordLiveMigrationVPNName = "vpn-shoot-temp"
 
-// LiveMigrationTemporaryVPNDNSName returns the hostname for the temporary VPN DNS record created during live
+// LiveMigrationTemporaryVPNHostname returns the hostname for the temporary VPN DNS record created during live
 // control plane migration.
-func LiveMigrationTemporaryVPNDNSName(clusterDomain string) string {
+func LiveMigrationTemporaryVPNHostname(clusterDomain string) string {
 	return "vpn-migration." + clusterDomain
 }
 
@@ -34,10 +34,10 @@ func (b *Botanist) temporaryVPNDomain() (*gardenerutils.Domain, string) {
 	return b.Shoot.ExternalDomain, *b.Shoot.ExternalClusterDomain
 }
 
-// DefaultLiveMigrationVPNDNSRecord returns a DNSRecord deployer for the temporary VPN endpoint
+// DefaultLiveMigrationVPNRecord returns a DNSRecord deployer for the temporary VPN endpoint
 // (vpn-migration.<clusterDomain>). It is built analogously to DefaultInternalDNSRecord but prefers the internal domain and
 // falls back to the external domain when no managed internal domain is available.
-func (b *Botanist) DefaultLiveMigrationVPNDNSRecord() extensionsdnsrecord.Interface {
+func (b *Botanist) DefaultLiveMigrationVPNRecord() extensionsdnsrecord.Interface {
 	if b.Shoot.IsWorkerless || b.Shoot.IsSelfHosted() {
 		return nil
 	}
@@ -48,7 +48,7 @@ func (b *Botanist) DefaultLiveMigrationVPNDNSRecord() extensionsdnsrecord.Interf
 		Name:              b.Shoot.GetInfo().Name + "-" + dnsRecordLiveMigrationVPNName,
 		SecretName:        DNSRecordSecretPrefix + "-" + b.Shoot.GetInfo().Name + "-" + dnsRecordLiveMigrationVPNName,
 		Namespace:         b.Shoot.ControlPlaneNamespace,
-		DNSName:           LiveMigrationTemporaryVPNDNSName(clusterDomain),
+		DNSName:           LiveMigrationTemporaryVPNHostname(clusterDomain),
 		Type:              domain.Provider,
 		TTL:               b.dnsRecordTTLSeconds(),
 		AnnotateOperation: true,
@@ -73,16 +73,16 @@ func (b *Botanist) DefaultLiveMigrationVPNDNSRecord() extensionsdnsrecord.Interf
 	)
 }
 
-// DeployLiveMigrationVPNDNSRecord sets the record type and value from the destination seed's Istio LB address
+// DeployLiveMigrationVPNRecord sets the record type and value from the destination seed's Istio LB address
 // (b.APIServerAddress) and deploys the DNS record.
-func (b *Botanist) DeployLiveMigrationVPNDNSRecord(ctx context.Context) error {
+func (b *Botanist) DeployLiveMigrationVPNRecord(ctx context.Context) error {
 	b.Shoot.Components.Extensions.LiveMigrationVPNDNSRecord.SetRecordType(extensionsv1alpha1helper.GetDNSRecordType(b.APIServerAddress))
 	b.Shoot.Components.Extensions.LiveMigrationVPNDNSRecord.SetValues([]string{b.APIServerAddress})
 	return b.Shoot.Components.Extensions.LiveMigrationVPNDNSRecord.Deploy(ctx)
 }
 
-// DestroyLiveMigrationVPNDNSRecord destroys the vpn-migration DNS record and waits for cleanup.
-func (b *Botanist) DestroyLiveMigrationVPNDNSRecord(ctx context.Context) error {
+// DestroyLiveMigrationVPNRecord destroys the vpn-migration DNS record and waits for cleanup.
+func (b *Botanist) DestroyLiveMigrationVPNRecord(ctx context.Context) error {
 	if err := b.Shoot.Components.Extensions.LiveMigrationVPNDNSRecord.Destroy(ctx); err != nil {
 		return err
 	}
@@ -99,7 +99,7 @@ func (b *Botanist) DefaultTemporaryVPNShoot() (vpnshoot.Interface, error) {
 	}
 
 	_, clusterDomain := b.temporaryVPNDomain()
-	endpoint := LiveMigrationTemporaryVPNDNSName(clusterDomain)
+	endpoint := LiveMigrationTemporaryVPNHostname(clusterDomain)
 
 	return shared.NewVPNShoot(
 		b.SeedClientSet.Client(),
