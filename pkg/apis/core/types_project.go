@@ -120,6 +120,9 @@ type DualApprovalForDeletion struct {
 }
 
 const (
+	// CustomVerbProjectManageMembers allows managing human users or groups in Project membership.
+	CustomVerbProjectManageMembers = "manage-members"
+
 	// ProjectMemberAdmin is a const for a role that provides full admin access.
 	ProjectMemberAdmin = "admin"
 	// ProjectMemberOwner is a const for a role that provides full owner access.
