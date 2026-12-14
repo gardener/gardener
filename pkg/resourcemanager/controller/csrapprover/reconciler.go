@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	machinev1alpha1 "github.com/gardener/machine-controller-manager/pkg/apis/machine/v1alpha1"
+	"github.com/go-logr/logr"
 	certificatesv1 "k8s.io/api/certificates/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -233,7 +234,7 @@ func (r *Reconciler) mustApproveKubeletServing(ctx context.Context, csr *certifi
 		if err := r.TargetClient.List(ctx, nodeList); err != nil {
 			return "", false, fmt.Errorf("failed to list node objects for IP collision check: %w", err)
 		}
-		if reason := findNodeIPCollision(ctx, nodeName, ipAddressesInCSR, nodeList.Items); reason != "" {
+		if reason := findNodeIPCollision(logf.FromContext(ctx), nodeName, ipAddressesInCSR, nodeList.Items); reason != "" {
 			return reason, false, nil
 		}
 	}
@@ -242,9 +243,7 @@ func (r *Reconciler) mustApproveKubeletServing(ctx context.Context, csr *certifi
 }
 
 // findNodeIPCollision returns a denial reason if another node reports one of the requested IPs, or "" otherwise.
-func findNodeIPCollision(ctx context.Context, nodeName string, requestedIPs []netip.Addr, nodes []corev1.Node) string {
-	log := logf.FromContext(ctx)
-
+func findNodeIPCollision(log logr.Logger, nodeName string, requestedIPs []netip.Addr, nodes []corev1.Node) string {
 	requested := sets.New[netip.Addr]()
 	for _, ip := range requestedIPs {
 		requested.Insert(ip.Unmap())
