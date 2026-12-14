@@ -18,6 +18,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/apiserver/pkg/admission"
 	"k8s.io/apiserver/pkg/authentication/serviceaccount"
+	"k8s.io/apiserver/pkg/authentication/user"
 	"k8s.io/apiserver/pkg/authorization/authorizer"
 
 	"github.com/gardener/gardener/pkg/api/core/helper"
@@ -77,7 +78,7 @@ var (
 // New creates a new CustomVerbAuthorizer admission plugin.
 func New() *CustomVerbAuthorizer {
 	return &CustomVerbAuthorizer{
-		Handler: admission.NewHandler(admission.Create, admission.Update),
+		Handler: admission.NewHandler(admission.Create, admission.Update, admission.Delete),
 	}
 }
 
@@ -123,6 +124,13 @@ func (c *CustomVerbAuthorizer) Validate(ctx context.Context, a admission.Attribu
 		return admission.NewForbidden(a, errors.New("not yet ready to handle request"))
 	}
 
+	if a.GetOperation() == admission.Delete {
+		// Without this check, project admins could become owner by deleting and recreating the project.
+		if a.GetKind().GroupKind() == core.Kind("Project") && a.GetSubresource() == "" {
+			return c.authorize(ctx, a, CustomVerbProjectManageMembers, "delete the project (requires permission to manage members)")
+		}
+		return nil
+	}
 	switch a.GetKind().GroupKind() {
 	case core.Kind("NamespacedCloudProfile"):
 		return c.admitNamespacedCloudProfiles(ctx, a)
@@ -142,10 +150,11 @@ func (c *CustomVerbAuthorizer) admitProjects(ctx context.Context, a admission.At
 	}
 
 	var (
-		oldObjRef = &core.Project{}
-		oldObj    = &core.Project{}
-		obj       *core.Project
-		ok        bool
+		oldObjRef               = &core.Project{}
+		oldObj                  = &core.Project{}
+		obj                     *core.Project
+		ok                      bool
+		manageMembersAuthorized = false
 	)
 
 	obj, ok = a.GetObject().(*core.Project)
@@ -177,15 +186,88 @@ func (c *CustomVerbAuthorizer) admitProjects(ctx context.Context, a admission.At
 		if err := c.authorize(ctx, a, CustomVerbProjectManageMembers, "manage owner in .spec.owner"); err != nil {
 			return err
 		}
+		manageMembersAuthorized = true
 	}
 
-	if mustCheckProjectMembers(oldObj.Spec.Members, obj.Spec.Members) {
+	if !manageMembersAuthorized && mustCheckProjectMembers(oldObj.Spec.Members, obj.Spec.Members) {
 		if err := c.authorize(ctx, a, CustomVerbProjectManageMembers, "manage human users or groups in .spec.members"); err != nil {
+			return err
+		}
+		manageMembersAuthorized = true
+	}
+
+	if !manageMembersAuthorized && mustCheckAddedRoles(oldObj.Spec.Members, obj.Spec.Members, a.GetUserInfo()) {
+		if err := c.authorize(ctx, a, CustomVerbProjectManageMembers, "add roles beyond their own assigned ones in .spec.members"); err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+func memberSliceToMap(members []core.ProjectMember) map[rbacv1.Subject]sets.Set[string] {
+	membersMap := make(map[rbacv1.Subject]sets.Set[string], len(members))
+	for _, member := range members {
+		membersMap[helper.CanonicalizeSubject(member.Subject)] = sets.New(member.Roles...)
+	}
+	return membersMap
+}
+
+func mustCheckAddedRoles(oldMembers, newMembers []core.ProjectMember, userInfo user.Info) bool {
+	if apiequality.Semantic.DeepEqual(oldMembers, newMembers) {
+		return false
+	}
+
+	oldMembersMap := memberSliceToMap(oldMembers)
+	newMembersMap := memberSliceToMap(newMembers)
+	requesterRoles := sets.New[string]()
+	for oldMemberKey, oldMemberRoles := range oldMembersMap {
+		if subjectMatchesUser(oldMemberKey, userInfo) {
+			requesterRoles = requesterRoles.Union(oldMemberRoles)
+		}
+	}
+
+	// admins are allowed to assign viewer to ServiceAccounts
+	if requesterRoles.Has(core.ProjectMemberAdmin) {
+		requesterRoles.Insert(core.ProjectMemberViewer)
+	}
+
+	for oldMemberKey, oldMemberRoles := range oldMembersMap {
+		newMemberRoles, found := newMembersMap[oldMemberKey]
+		if !found {
+			continue
+		}
+		addedRolesWhichTheRequesterDoesNotHave := newMemberRoles.Difference(oldMemberRoles).Difference(requesterRoles)
+		if len(addedRolesWhichTheRequesterDoesNotHave) > 0 {
+			return true
+		}
+	}
+
+	for newMemberKey, newMemberRoles := range newMembersMap {
+		_, found := oldMembersMap[newMemberKey]
+		if found {
+			continue
+		}
+		addedRolesWhichTheRequesterDoesNotHave := newMemberRoles.Difference(requesterRoles)
+		if len(addedRolesWhichTheRequesterDoesNotHave) > 0 {
+			return true
+		}
+	}
+
+	return false
+}
+
+func subjectMatchesUser(subject rbacv1.Subject, userInfo user.Info) bool {
+	switch subject.Kind {
+	case rbacv1.UserKind:
+		return subject.Name == userInfo.GetName()
+	case rbacv1.GroupKind:
+		return sets.New(userInfo.GetGroups()...).Has(subject.Name)
+	case rbacv1.ServiceAccountKind:
+		return serviceaccount.MatchesUsername(subject.Namespace, subject.Name, userInfo.GetName())
+	default:
+		return false
+	}
 }
 
 func (c *CustomVerbAuthorizer) admitNamespacedCloudProfiles(ctx context.Context, a admission.Attributes) error {

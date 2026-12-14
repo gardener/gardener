@@ -77,10 +77,12 @@ This prevents misconfiguration by the Gardener administrator/operator.
 
 **Type**: Validating. **Enabled by default**: Yes.
 
-This admission controller reacts on `CREATE` and `UPDATE` operations for `Project`s and `NamespacedCloudProfile`s.
+This admission controller reacts on `CREATE` and `UPDATE` operations for `Project`s, `NamespacedCloudProfile`s, and `Shoot`s, and on `DELETE` operations for `Project`s.
 
 For `Project`s it validates whether the user is bound to an RBAC role with the `modify-spec-tolerations-whitelist` verb in case the user tries to change the `.spec.tolerations.whitelist` field of the respective `Project` resource.
 Usually, regular project members are not bound to this custom verb, allowing the Gardener administrator to manage certain toleration whitelists on `Project` basis.
+The `manage-members` verb is required to manage human members, to add roles the user does not have themselves, and to delete the `Project`.
+Please see [this document](../usage/project/projects.md#user-access-management) for more information.
 
 For `NamespacedCloudProfile`s, the modification of specific fields also require the user to be bound to an RBAC role with custom verbs.
 Please see [this document](../usage/project/namespaced-cloud-profiles.md#field-modification-restrictions) for more information.
