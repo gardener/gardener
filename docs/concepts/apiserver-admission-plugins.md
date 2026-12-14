@@ -81,7 +81,7 @@ This admission controller reacts on `CREATE` and `UPDATE` operations for `Projec
 
 For `Project`s it validates whether the user is bound to an RBAC role with the `modify-spec-tolerations-whitelist` verb in case the user tries to change the `.spec.tolerations.whitelist` field of the respective `Project` resource.
 Usually, regular project members are not bound to this custom verb, allowing the Gardener administrator to manage certain toleration whitelists on `Project` basis.
-The `manage-members` verb is required to manage human members, to add roles the user does not have themselves, and to delete the `Project`.
+The `manage-members` verb is required to manage human members, to add roles the user does not have themselves, and to delete the `Project`. The `modify-self` verb is required for users to change their own roles.
 Please see [this document](../usage/project/projects.md#user-access-management) for more information.
 
 For `NamespacedCloudProfile`s, the modification of specific fields also require the user to be bound to an RBAC role with custom verbs.

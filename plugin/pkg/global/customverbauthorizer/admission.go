@@ -36,6 +36,11 @@ const (
 	// groups subjects in the `.spec.members` field in `Project` resources.
 	CustomVerbProjectManageMembers = "manage-members"
 
+	// CustomVerbProjectSelfModify is a constant for the custom verb that allows changing roles assigned to the requesting user,
+	// their groups, or their ServiceAccount in .spec.members, or making them owner via .spec.owner.
+	// Other authorization checks still apply, especially manage-members.
+	CustomVerbProjectSelfModify = "modify-self"
+
 	// CustomVerbNamespacedCloudProfileModifyKubernetes is a constant for the custom verb that allows modifying the
 	// `.spec.kubernetes` field in `NamespacedCloudProfile` resources.
 	CustomVerbNamespacedCloudProfileModifyKubernetes = "modify-spec-kubernetes"
@@ -202,6 +207,12 @@ func (c *CustomVerbAuthorizer) admitProjects(ctx context.Context, a admission.At
 		}
 	}
 
+	if mustCheckOwnRoleChange(oldObj.Spec.Members, obj.Spec.Members, oldObj.Spec.Owner, obj.Spec.Owner, a.GetUserInfo()) {
+		if err := c.authorize(ctx, a, CustomVerbProjectSelfModify, "change their own roles"); err != nil {
+			return err
+		}
+	}
+
 	return nil
 }
 
@@ -250,6 +261,46 @@ func mustCheckAddedRoles(oldMembers, newMembers []core.ProjectMember, userInfo u
 		}
 		addedRolesWhichTheRequesterDoesNotHave := newMemberRoles.Difference(requesterRoles)
 		if len(addedRolesWhichTheRequesterDoesNotHave) > 0 {
+			return true
+		}
+	}
+
+	return false
+}
+
+func mustCheckOwnRoleChange(oldMembers, newMembers []core.ProjectMember, oldOwner, newOwner *rbacv1.Subject, userInfo user.Info) bool {
+	if newOwner != nil && (oldOwner == nil || !helper.SubjectsEqual(*oldOwner, *newOwner)) && subjectMatchesUser(*newOwner, userInfo) {
+		return true
+	}
+
+	if apiequality.Semantic.DeepEqual(oldMembers, newMembers) {
+		return false
+	}
+
+	oldMembersMap := memberSliceToMap(oldMembers)
+	newMembersMap := memberSliceToMap(newMembers)
+
+	for oldMemberKey, oldMemberRoles := range oldMembersMap {
+		var changedRoles sets.Set[string]
+		newMemberRoles, found := newMembersMap[oldMemberKey]
+		if !found {
+			changedRoles = oldMemberRoles
+		} else {
+			changedRoles = oldMemberRoles.SymmetricDifference(newMemberRoles)
+		}
+		if len(changedRoles) > 0 {
+			if subjectMatchesUser(oldMemberKey, userInfo) {
+				return true
+			}
+		}
+	}
+
+	for newMemberKey, newMemberRoles := range newMembersMap {
+		_, found := oldMembersMap[newMemberKey]
+		if found || len(newMemberRoles) == 0 {
+			continue
+		}
+		if subjectMatchesUser(newMemberKey, userInfo) {
 			return true
 		}
 	}
