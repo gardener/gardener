@@ -84,9 +84,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 
 	switch csr.Spec.SignerName {
 	case certificatesv1.KubeletServingSignerName:
-		err = r.handleKubeletServing(ctx, csr, x509cr)
+		err = r.handleKubeletServing(ctx, log, csr, x509cr)
 	case certificatesv1.KubeAPIServerClientSignerName:
-		err = r.handleKubeAPIServerClient(ctx, csr, x509cr)
+		err = r.handleKubeAPIServerClient(ctx, log, csr, x509cr)
 	default:
 		log.Info("Unknown signerName", "signerName", csr.Spec.SignerName)
 	}
@@ -94,10 +94,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 	return reconcile.Result{}, err
 }
 
-func (r *Reconciler) handleKubeletServing(ctx context.Context, csr *certificatesv1.CertificateSigningRequest, x509cr *x509.CertificateRequest) error {
-	log := logf.FromContext(ctx)
-
-	reason, allowed, err := r.mustApproveKubeletServing(ctx, csr, x509cr)
+func (r *Reconciler) handleKubeletServing(ctx context.Context, log logr.Logger, csr *certificatesv1.CertificateSigningRequest, x509cr *x509.CertificateRequest) error {
+	reason, allowed, err := r.mustApproveKubeletServing(ctx, log, csr, x509cr)
 	if err != nil {
 		return fmt.Errorf("failed when checking for approval conditions: %w", err)
 	}
@@ -124,9 +122,7 @@ func (r *Reconciler) handleKubeletServing(ctx context.Context, csr *certificates
 	return err
 }
 
-func (r *Reconciler) handleKubeAPIServerClient(ctx context.Context, csr *certificatesv1.CertificateSigningRequest, x509cr *x509.CertificateRequest) error {
-	log := logf.FromContext(ctx)
-
+func (r *Reconciler) handleKubeAPIServerClient(ctx context.Context, log logr.Logger, csr *certificatesv1.CertificateSigningRequest, x509cr *x509.CertificateRequest) error {
 	reason, decision, err := r.mustApproveKubeAPIServerClient(ctx, csr, x509cr)
 	if err != nil {
 		return fmt.Errorf("failed when checking for approval conditions: %w", err)
@@ -158,7 +154,7 @@ func (r *Reconciler) handleKubeAPIServerClient(ctx context.Context, csr *certifi
 	return err
 }
 
-func (r *Reconciler) mustApproveKubeletServing(ctx context.Context, csr *certificatesv1.CertificateSigningRequest, x509cr *x509.CertificateRequest) (string, bool, error) {
+func (r *Reconciler) mustApproveKubeletServing(ctx context.Context, log logr.Logger, csr *certificatesv1.CertificateSigningRequest, x509cr *x509.CertificateRequest) (string, bool, error) {
 	if prefix := "system:node:"; !strings.HasPrefix(csr.Spec.Username, prefix) {
 		return fmt.Sprintf("username %q is not prefixed with %q", csr.Spec.Username, prefix), false, nil
 	}
@@ -234,7 +230,7 @@ func (r *Reconciler) mustApproveKubeletServing(ctx context.Context, csr *certifi
 		if err := r.TargetClient.List(ctx, nodeList); err != nil {
 			return "", false, fmt.Errorf("failed to list node objects for IP collision check: %w", err)
 		}
-		if reason := findNodeIPCollision(logf.FromContext(ctx), nodeName, ipAddressesInCSR, nodeList.Items); reason != "" {
+		if reason := findNodeIPCollision(log, nodeName, ipAddressesInCSR, nodeList.Items); reason != "" {
 			return reason, false, nil
 		}
 	}
