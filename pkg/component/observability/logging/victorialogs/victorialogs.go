@@ -590,6 +590,7 @@ func (v *victoriaLogs) istioResources(ctx context.Context) ([]client.Object, err
 	// - /select/logsql/streams
 	// - /select/logsql/stream_field_names
 	// - /select/logsql/stream_field_values
+	// - /select/vmui
 	// Everything else returns 403.
 	virtualService.Spec.Http = []*istioapinetworkingv1beta1.HTTPRoute{
 		{
@@ -634,6 +635,13 @@ func (v *victoriaLogs) istioResources(ctx context.Context) ([]client.Object, err
 					Uri: &istioapinetworkingv1beta1.StringMatch{
 						MatchType: &istioapinetworkingv1beta1.StringMatch_Prefix{
 							Prefix: "/select/logsql/stream_field_values",
+						},
+					},
+				},
+				{
+					Uri: &istioapinetworkingv1beta1.StringMatch{
+						MatchType: &istioapinetworkingv1beta1.StringMatch_Prefix{
+							Prefix: "/select/vmui",
 						},
 					},
 				},
