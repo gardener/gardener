@@ -273,8 +273,8 @@ github.com/gardener/dependency-watchdog v1.9.0 h1:RXUgu3j3hSx4X/U3jBz4fRkTdRnNmo
 github.com/gardener/dependency-watchdog v1.9.0/go.mod h1:X+zBNiczDhSvwFS177WK0S9ZzpHNA1Zt+1mussW4EQk=
 github.com/gardener/etcd-druid/api v0.39.2 h1:zP4WQdrhh09YGjamoBqss8gmjyT6c1BGwN2wXCvkKJY=
 github.com/gardener/etcd-druid/api v0.39.2/go.mod h1:HsqEM/h4XuxPC4cFDm20V9TPAUqv0tjtnzds/nZ5p7Y=
-github.com/gardener/machine-controller-manager v0.63.1 h1:OUlDDARMAqwIH2zyEvMmGTFqc/VgFc0bH1LskhLoGk8=
-github.com/gardener/machine-controller-manager v0.63.1/go.mod h1:MU2Cyrwvh+jYYvRUGxUMx8LNmFUvGog01YHlpsCiRrM=
+github.com/gardener/machine-controller-manager v0.63.2 h1:KEuXZnoMZFcji+6u7/NEQUiYTE+rInL3mRBDKcpaenw=
+github.com/gardener/machine-controller-manager v0.63.2/go.mod h1:MU2Cyrwvh+jYYvRUGxUMx8LNmFUvGog01YHlpsCiRrM=
 github.com/gardener/pvc-autoscaler v0.3.3 h1:lmTseqHOZnvyb3O0plv5Yv9idhgJG473Ba4IwvWxhqI=
 github.com/gardener/pvc-autoscaler v0.3.3/go.mod h1:GVA7q8qiMi2UD/vcCBVbHEUijZvxVqZ1SGqiwKGHTE4=
 github.com/gardener/terminal-controller-manager v0.40.0 h1:SKFzoVCFbX53LCq5RzqPhK5SLe+Jw1YtfH2cvltPhUY=
