@@ -169,7 +169,7 @@ var _ = Describe("CertificateSigningRequest Approver Controller tests", func() {
 
 			runTest()
 
-			Context("another node reports no colliding IP address", func() {
+			When("another node reports no colliding IP address", func() {
 				BeforeEach(func() {
 					peer := &corev1.Node{
 						ObjectMeta: metav1.ObjectMeta{
@@ -306,7 +306,7 @@ var _ = Describe("CertificateSigningRequest Approver Controller tests", func() {
 				runTest("IP addresses in CSR do not match addresses of type 'InternalIP' or 'ExternalIP' in node object")
 			})
 
-			Context("IP address is also reported by another node", func() {
+			When("IP address is also reported by another node", func() {
 				var peer *corev1.Node
 
 				BeforeEach(func() {
