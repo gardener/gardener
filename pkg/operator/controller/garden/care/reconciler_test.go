@@ -11,7 +11,6 @@ import (
 	"github.com/go-logr/logr"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	. "github.com/onsi/gomega/gstruct"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/clock"
@@ -200,7 +199,7 @@ var _ = Describe("Garden Care Control", func() {
 		})
 
 		Describe("kstatus condition preservation", func() {
-			// The garden care controller must not touch Reconciling or Stalled conditions because those are owned by the garden reconciler.
+			// The garden care controller must not touch kstatus conditions because those are owned by the garden reconciler.
 			It("preserves Reconciling=True added during a care reconcile", func() {
 				reconcilingCondition := gardencorev1beta1.Condition{
 					Type:               gardencorev1beta1.ConditionReconciling,
@@ -238,36 +237,6 @@ var _ = Describe("Garden Care Control", func() {
 				Expect(runtimeClient.Get(ctx, client.ObjectKey{Name: gardenName}, updated)).To(Succeed())
 				Expect(updated.Status.Conditions).To(ContainElement(healthCondition))
 				Expect(updated.Status.Conditions).To(ContainElement(reconcilingCondition), "care controller must preserve Reconciling condition set by the reconciler")
-			})
-
-			It("preserves Stalled=True through a care reconcile", func() {
-				patch := client.MergeFrom(garden.DeepCopy())
-				garden.Status.Conditions = []gardencorev1beta1.Condition{
-					{
-						Type:               gardencorev1beta1.ConditionStalled,
-						Status:             gardencorev1beta1.ConditionTrue,
-						Reason:             "Error",
-						Message:            "reconcile error",
-						LastTransitionTime: metav1.NewTime(fakeClock.Now()),
-						LastUpdateTime:     metav1.NewTime(fakeClock.Now()),
-					},
-				}
-				Expect(runtimeClient.Status().Patch(ctx, garden, patch)).To(Succeed())
-
-				DeferCleanup(test.WithVars(&NewHealthCheck,
-					healthCheckFunc(func(cond GardenConditions) []gardencorev1beta1.Condition {
-						return cond.ConvertToSlice()
-					}),
-				))
-
-				Expect(reconciler.Reconcile(ctx, req)).To(Equal(reconcile.Result{RequeueAfter: careSyncPeriod}))
-
-				updated := &operatorv1alpha1.Garden{}
-				Expect(runtimeClient.Get(ctx, client.ObjectKey{Name: gardenName}, updated)).To(Succeed())
-				Expect(updated.Status.Conditions).To(ContainElement(MatchFields(IgnoreExtras, Fields{
-					"Type":   Equal(gardencorev1beta1.ConditionStalled),
-					"Status": Equal(gardencorev1beta1.ConditionTrue),
-				})), "care controller must preserve Stalled condition set by the reconciler")
 			})
 
 			It("returns a conflict when conditions change between the latest read and the patch", func() {
