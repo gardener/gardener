@@ -961,6 +961,15 @@ func GetShootEncryptedResourcesInStatus(shootStatus gardencorev1beta1.ShootStatu
 	return nil
 }
 
+// GetShootEncryptedResourcesInSpec returns the resources configured for encryption in the shoot spec.
+func GetShootEncryptedResourcesInSpec(shootSpec gardencorev1beta1.ShootSpec) []string {
+	if shootSpec.Kubernetes.KubeAPIServer != nil && shootSpec.Kubernetes.KubeAPIServer.EncryptionConfig != nil {
+		return shootSpec.Kubernetes.KubeAPIServer.EncryptionConfig.Resources
+	}
+
+	return nil
+}
+
 // GetShootGardenerOperations returns the Shoot's gardener operations specified in the operation annotation.
 func GetShootGardenerOperations(annotations map[string]string) []string {
 	return utils.SplitAndTrimString(annotations[v1beta1constants.GardenerOperation], v1beta1constants.GardenerOperationsSeparator)
