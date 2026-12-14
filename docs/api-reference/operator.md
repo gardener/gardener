@@ -825,44 +825,6 @@ string
 </table>
 
 
-<h3 id="dashboardingress">DashboardIngress
-</h3>
-
-
-<p>
-(<em>Appears on:</em><a href="#gardenerdashboardconfig">GardenerDashboardConfig</a>)
-</p>
-
-<p>
-DashboardIngress contains configuration for the dashboard ingress resource.
-</p>
-
-<table>
-<thead>
-<tr>
-<th>Field</th>
-<th>Description</th>
-</tr>
-</thead>
-<tbody>
-
-<tr>
-<td>
-<code>enabled</code></br>
-<em>
-boolean
-</em>
-</td>
-<td>
-<em>(Optional)</em>
-<p>Enabled controls whether the Dashboard Ingress resource will be deployed to the cluster.<br />Deprecated: use the GardenerDashboardConfig.Domain field for customizing the ingress domain instead.</p>
-</td>
-</tr>
-
-</tbody>
-</table>
-
-
 <h3 id="dashboardoidc">DashboardOIDC
 </h3>
 
@@ -2544,18 +2506,6 @@ string
 <td>
 <em>(Optional)</em>
 <p>TLSSecretName is the name of a secret (in the garden namespace) containing<br />a trusted TLS certificate for the domains. If not configured, Gardener falls<br />back to a secret labelled with 'gardener.cloud/role=garden-cert', if in turn not<br />configured it generates a self-signed certificate.</p>
-</td>
-</tr>
-<tr>
-<td>
-<code>ingress</code></br>
-<em>
-<a href="#dashboardingress">DashboardIngress</a>
-</em>
-</td>
-<td>
-<em>(Optional)</em>
-<p>Ingress contains configuration for the ingress settings.<br />Deprecated: This field is deprecated and will be removed in a future version. Use the Domain field for<br />customizing the ingress domain instead.</p>
 </td>
 </tr>
 <tr>
