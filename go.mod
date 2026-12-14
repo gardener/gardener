@@ -39,7 +39,7 @@ require (
 	github.com/gardener/dependency-watchdog v1.9.0
 	github.com/gardener/etcd-druid/api v0.39.2
 	github.com/gardener/gardener/pkg/apis v1.154.0
-	github.com/gardener/machine-controller-manager v0.63.1
+	github.com/gardener/machine-controller-manager v0.63.2
 	github.com/gardener/pvc-autoscaler v0.3.3
 	github.com/gardener/terminal-controller-manager v0.40.0
 	github.com/go-jose/go-jose/v4 v4.1.9
