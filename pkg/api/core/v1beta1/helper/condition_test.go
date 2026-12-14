@@ -440,8 +440,8 @@ var _ = Describe("Condition", func() {
 			condFoo = gardencorev1beta1.Condition{Type: typeFoo, Status: gardencorev1beta1.ConditionTrue}
 		)
 
-		It("should add Reconciling=True when reconciling without stalled information", func() {
-			result := MergeConditionsKStatus(fakeClock, nil, true, "", "")
+		It("should add Reconciling=True when reconciling and it's not stalled", func() {
+			result := MergeConditionsKStatus(fakeClock, nil, true, false)
 
 			Expect(result).To(Equal([]gardencorev1beta1.Condition{
 				{
@@ -455,74 +455,21 @@ var _ = Describe("Condition", func() {
 			}))
 		})
 
-		It("should not add Reconciling or Stalled when not reconciling without stalled information", func() {
-			result := MergeConditionsKStatus(fakeClock, nil, false, "", "")
+		It("should not add Reconciling or Stalled when not reconciling or stalled", func() {
+			result := MergeConditionsKStatus(fakeClock, nil, false, false)
 
 			Expect(result).To(BeEmpty())
 		})
 
-		It("should add Stalled=True with message and reason when stalled and not reconciling", func() {
-			result := MergeConditionsKStatus(fakeClock, nil, false, "StalledReason", "stalled message")
+		It("should add Stalled=True with generic message and reason when reconcilliation is stalled", func() {
+			result := MergeConditionsKStatus(fakeClock, nil, false, true)
 
 			Expect(result).To(Equal([]gardencorev1beta1.Condition{
 				{
 					Type:               gardencorev1beta1.ConditionStalled,
 					Status:             gardencorev1beta1.ConditionTrue,
-					Reason:             "StalledReason",
-					Message:            "stalled message",
-					LastTransitionTime: metav1.Time{Time: fakeClock.Now()},
-					LastUpdateTime:     metav1.Time{Time: fakeClock.Now()},
-				},
-			}))
-		})
-
-		It("should set Stalled=True when only stalledMessage is provided", func() {
-			result := MergeConditionsKStatus(fakeClock, nil, false, "", "stalled message")
-
-			Expect(result).To(Equal([]gardencorev1beta1.Condition{
-				{
-					Type:               gardencorev1beta1.ConditionStalled,
-					Status:             gardencorev1beta1.ConditionTrue,
-					Reason:             "Unspecified",
-					Message:            "stalled message",
-					LastTransitionTime: metav1.Time{Time: fakeClock.Now()},
-					LastUpdateTime:     metav1.Time{Time: fakeClock.Now()},
-				},
-			}))
-		})
-
-		It("should set Stalled=True when only stalledReason is provided", func() {
-			result := MergeConditionsKStatus(fakeClock, nil, false, "StalledReason", "")
-
-			Expect(result).To(Equal([]gardencorev1beta1.Condition{
-				{
-					Type:               gardencorev1beta1.ConditionStalled,
-					Status:             gardencorev1beta1.ConditionTrue,
-					Reason:             "StalledReason",
-					Message:            "No message given.",
-					LastTransitionTime: metav1.Time{Time: fakeClock.Now()},
-					LastUpdateTime:     metav1.Time{Time: fakeClock.Now()},
-				},
-			}))
-		})
-
-		It("should add both Reconciling=True and Stalled=True when reconciling and stalled", func() {
-			result := MergeConditionsKStatus(fakeClock, nil, true, "StalledReason", "stalled message")
-
-			Expect(result).To(Equal([]gardencorev1beta1.Condition{
-				{
-					Type:               gardencorev1beta1.ConditionReconciling,
-					Status:             gardencorev1beta1.ConditionTrue,
-					Reason:             "ReconcileInProgress",
-					Message:            "The resource is currently being reconciled.",
-					LastTransitionTime: metav1.Time{Time: fakeClock.Now()},
-					LastUpdateTime:     metav1.Time{Time: fakeClock.Now()},
-				},
-				{
-					Type:               gardencorev1beta1.ConditionStalled,
-					Status:             gardencorev1beta1.ConditionTrue,
-					Reason:             "StalledReason",
-					Message:            "stalled message",
+					Reason:             "ReconcileStalled",
+					Message:            "Last Operation on the resource resulted in Failed state and will not be retried.",
 					LastTransitionTime: metav1.Time{Time: fakeClock.Now()},
 					LastUpdateTime:     metav1.Time{Time: fakeClock.Now()},
 				},
@@ -532,7 +479,7 @@ var _ = Describe("Condition", func() {
 		It("should preserve existing unrelated conditions and append kstatus conditions", func() {
 			conditions := []gardencorev1beta1.Condition{condFoo}
 
-			result := MergeConditionsKStatus(fakeClock, conditions, true, "", "")
+			result := MergeConditionsKStatus(fakeClock, conditions, true, false)
 
 			Expect(result).To(Equal([]gardencorev1beta1.Condition{
 				condFoo,
@@ -552,19 +499,19 @@ var _ = Describe("Condition", func() {
 			existingStalled := gardencorev1beta1.Condition{Type: gardencorev1beta1.ConditionStalled, Status: gardencorev1beta1.ConditionTrue, Message: "oldMsg", Reason: "oldReason"}
 			conditions := []gardencorev1beta1.Condition{existingReconciling, condFoo, existingStalled}
 
-			result := MergeConditionsKStatus(fakeClock, conditions, false, "", "")
+			result := MergeConditionsKStatus(fakeClock, conditions, false, false)
 
 			Expect(result).To(Equal([]gardencorev1beta1.Condition{
 				condFoo,
 			}))
 		})
 
-		It("should update existing Reconciling and Stalled conditions in-place", func() {
+		It("should update existing kstatus conditions in-place", func() {
 			existingReconciling := gardencorev1beta1.Condition{Type: gardencorev1beta1.ConditionReconciling, Status: gardencorev1beta1.ConditionFalse}
-			existingStalled := gardencorev1beta1.Condition{Type: gardencorev1beta1.ConditionStalled, Status: gardencorev1beta1.ConditionFalse, Message: "oldMsg", Reason: "oldReason"}
+			existingStalled := gardencorev1beta1.Condition{Type: gardencorev1beta1.ConditionStalled, Status: gardencorev1beta1.ConditionTrue, Message: "oldMsg", Reason: "oldReason"}
 			conditions := []gardencorev1beta1.Condition{existingReconciling, condFoo, existingStalled}
 
-			result := MergeConditionsKStatus(fakeClock, conditions, true, "StalledReason", "stalled message")
+			result := MergeConditionsKStatus(fakeClock, conditions, true, false)
 
 			Expect(result).To(Equal([]gardencorev1beta1.Condition{
 				{
@@ -576,14 +523,6 @@ var _ = Describe("Condition", func() {
 					LastUpdateTime:     metav1.Time{Time: fakeClock.Now()},
 				},
 				condFoo,
-				{
-					Type:               gardencorev1beta1.ConditionStalled,
-					Status:             gardencorev1beta1.ConditionTrue,
-					Reason:             "StalledReason",
-					Message:            "stalled message",
-					LastTransitionTime: metav1.Time{Time: fakeClock.Now()},
-					LastUpdateTime:     metav1.Time{Time: fakeClock.Now()},
-				},
 			}))
 		})
 
@@ -598,7 +537,7 @@ var _ = Describe("Condition", func() {
 			}
 			fakeClock.Step(time.Minute)
 
-			result := MergeConditionsKStatus(fakeClock, []gardencorev1beta1.Condition{existingReconciling}, true, "", "")
+			result := MergeConditionsKStatus(fakeClock, []gardencorev1beta1.Condition{existingReconciling}, true, false)
 
 			Expect(result).To(ConsistOf(existingReconciling))
 		})

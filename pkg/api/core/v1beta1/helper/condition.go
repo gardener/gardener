@@ -198,7 +198,7 @@ func NewConditionOrError(clock clock.Clock, oldCondition gardencorev1beta1.Condi
 }
 
 // MergeConditionsKStatus sets kstatus-compatible Reconciling and Stalled status conditions.
-func MergeConditionsKStatus(clock clock.Clock, conditions []gardencorev1beta1.Condition, isReconciling bool, stalledReason, stalledMessage string) []gardencorev1beta1.Condition {
+func MergeConditionsKStatus(clock clock.Clock, conditions []gardencorev1beta1.Condition, isReconciling, isStalled bool) []gardencorev1beta1.Condition {
 	var (
 		conditionsToAdd    []gardencorev1beta1.Condition
 		conditionsToRemove []gardencorev1beta1.ConditionType
@@ -217,13 +217,13 @@ func MergeConditionsKStatus(clock clock.Clock, conditions []gardencorev1beta1.Co
 		conditionsToRemove = append(conditionsToRemove, gardencorev1beta1.ConditionReconciling)
 	}
 
-	if stalledMessage != "" || stalledReason != "" {
+	if isStalled {
 		conditionStalled := UpdatedConditionWithClock(
 			clock,
 			GetOrInitConditionWithClock(clock, conditions, gardencorev1beta1.ConditionStalled),
 			gardencorev1beta1.ConditionTrue,
-			stalledReason,
-			stalledMessage,
+			"ReconcileStalled",
+			"Last Operation on the resource resulted in Failed state and will not be retried.",
 		)
 		conditionsToAdd = append(conditionsToAdd, conditionStalled)
 	} else {
