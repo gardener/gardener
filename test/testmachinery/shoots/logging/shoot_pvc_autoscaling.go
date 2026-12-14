@@ -30,6 +30,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"uuid"
 
 	victoriametricsv1 "github.com/VictoriaMetrics/operator/api/operator/v1"
 	. "github.com/onsi/ginkgo/v2"
@@ -39,7 +40,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/util/uuid"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
@@ -83,7 +83,7 @@ var _ = Describe("Shoot PVC autoscaling for logging testing", func() {
 			seedClient := shootFramework.SeedClient.Client()
 			shootNamespace := shootFramework.ShootSeedNamespace()
 
-			debugContainerName = debugContainerNamePrefix + "-" + utils.ComputeSHA256Hex([]byte(uuid.NewUUID()))[:5]
+			debugContainerName = debugContainerNamePrefix + "-" + utils.ComputeSHA256Hex([]byte(uuid.New().String()))[:5]
 
 			By(fmt.Sprintf("Check whether %s is deployed", backend.name))
 			deployed, err := backend.isDeployed(ctx, seedClient, shootNamespace)

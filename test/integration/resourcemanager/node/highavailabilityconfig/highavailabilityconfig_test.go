@@ -5,12 +5,13 @@
 package highavailabilityconfig_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/util/uuid"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	resourcesv1alpha1 "github.com/gardener/gardener/pkg/apis/resources/v1alpha1"
@@ -26,7 +27,7 @@ var _ = Describe("Node HighAvailabilityConfig controller", func() {
 	BeforeEach(func() {
 		namespace = &corev1.Namespace{
 			ObjectMeta: metav1.ObjectMeta{
-				Name: testIDPrefix + "-" + utils.ComputeSHA256Hex([]byte(uuid.NewUUID()))[:8],
+				Name: testIDPrefix + "-" + utils.ComputeSHA256Hex([]byte(uuid.New().String()))[:8],
 				Labels: map[string]string{
 					resourcesv1alpha1.HighAvailabilityConfigConsider: "true",
 				},
@@ -50,7 +51,7 @@ var _ = Describe("Node HighAvailabilityConfig controller", func() {
 
 	test := func(obj client.Object, getTSC func() []corev1.TopologySpreadConstraint) {
 		By("Create first node")
-		node1 := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: testIDPrefix + "-node-1-" + utils.ComputeSHA256Hex([]byte(uuid.NewUUID()))[:8]}}
+		node1 := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: testIDPrefix + "-node-1-" + utils.ComputeSHA256Hex([]byte(uuid.New().String()))[:8]}}
 		Expect(testClient.Create(ctx, node1)).To(Succeed())
 		DeferCleanup(func() {
 			Expect(testClient.Delete(ctx, node1)).To(Succeed())
@@ -65,7 +66,7 @@ var _ = Describe("Node HighAvailabilityConfig controller", func() {
 		Expect(getTSC()).To(ContainElement(HaveField("WhenUnsatisfiable", corev1.ScheduleAnyway)))
 
 		By("Create second node (controller should patch, webhook switches to DoNotSchedule)")
-		node2 := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: testIDPrefix + "-node-2-" + utils.ComputeSHA256Hex([]byte(uuid.NewUUID()))[:8]}}
+		node2 := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: testIDPrefix + "-node-2-" + utils.ComputeSHA256Hex([]byte(uuid.New().String()))[:8]}}
 		Expect(testClient.Create(ctx, node2)).To(Succeed())
 		DeferCleanup(func() {
 			Expect(client.IgnoreNotFound(testClient.Delete(ctx, node2))).To(Succeed())
@@ -86,7 +87,7 @@ var _ = Describe("Node HighAvailabilityConfig controller", func() {
 	It("should update topology spread constraints for Deployments when node count crosses the single-node threshold", func() {
 		deployment := &appsv1.Deployment{
 			ObjectMeta: metav1.ObjectMeta{
-				Name:      "deploy-" + utils.ComputeSHA256Hex([]byte(uuid.NewUUID()))[:8],
+				Name:      "deploy-" + utils.ComputeSHA256Hex([]byte(uuid.New().String()))[:8],
 				Namespace: namespace.Name,
 				Labels: map[string]string{
 					resourcesv1alpha1.HighAvailabilityConfigType: resourcesv1alpha1.HighAvailabilityConfigTypeServer,
@@ -117,7 +118,7 @@ var _ = Describe("Node HighAvailabilityConfig controller", func() {
 	It("should update topology spread constraints for StatefulSets when node count crosses the single-node threshold", func() {
 		statefulSet := &appsv1.StatefulSet{
 			ObjectMeta: metav1.ObjectMeta{
-				Name:      "sts-" + utils.ComputeSHA256Hex([]byte(uuid.NewUUID()))[:8],
+				Name:      "sts-" + utils.ComputeSHA256Hex([]byte(uuid.New().String()))[:8],
 				Namespace: namespace.Name,
 				Labels: map[string]string{
 					resourcesv1alpha1.HighAvailabilityConfigType: resourcesv1alpha1.HighAvailabilityConfigTypeServer,
@@ -147,7 +148,7 @@ var _ = Describe("Node HighAvailabilityConfig controller", func() {
 
 	It("should not patch Deployments without topology spread constraints", func() {
 		By("Create first node")
-		node1 := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: testIDPrefix + "-node-1-" + utils.ComputeSHA256Hex([]byte(uuid.NewUUID()))[:8]}}
+		node1 := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: testIDPrefix + "-node-1-" + utils.ComputeSHA256Hex([]byte(uuid.New().String()))[:8]}}
 		Expect(testClient.Create(ctx, node1)).To(Succeed())
 		DeferCleanup(func() {
 			Expect(testClient.Delete(ctx, node1)).To(Succeed())
@@ -157,7 +158,7 @@ var _ = Describe("Node HighAvailabilityConfig controller", func() {
 		noTSCLabels := map[string]string{"app": "test-no-tsc"}
 		noTSCDeployment := &appsv1.Deployment{
 			ObjectMeta: metav1.ObjectMeta{
-				Name:      "deploy-no-tsc-" + utils.ComputeSHA256Hex([]byte(uuid.NewUUID()))[:8],
+				Name:      "deploy-no-tsc-" + utils.ComputeSHA256Hex([]byte(uuid.New().String()))[:8],
 				Namespace: namespace.Name,
 			},
 			Spec: appsv1.DeploymentSpec{
@@ -183,7 +184,7 @@ var _ = Describe("Node HighAvailabilityConfig controller", func() {
 		multiReplicaLabels := map[string]string{"app": "test-multi"}
 		multiReplicaDeployment := &appsv1.Deployment{
 			ObjectMeta: metav1.ObjectMeta{
-				Name:      "deploy-multi-" + utils.ComputeSHA256Hex([]byte(uuid.NewUUID()))[:8],
+				Name:      "deploy-multi-" + utils.ComputeSHA256Hex([]byte(uuid.New().String()))[:8],
 				Namespace: namespace.Name,
 				Labels: map[string]string{
 					resourcesv1alpha1.HighAvailabilityConfigType: resourcesv1alpha1.HighAvailabilityConfigTypeServer,
@@ -213,7 +214,7 @@ var _ = Describe("Node HighAvailabilityConfig controller", func() {
 		resourceVersionBefore := noTSCDeployment.ResourceVersion
 
 		By("Create second node (controller should only patch multi-replica Deployment)")
-		node2 := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: testIDPrefix + "-node-2-" + utils.ComputeSHA256Hex([]byte(uuid.NewUUID()))[:8]}}
+		node2 := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: testIDPrefix + "-node-2-" + utils.ComputeSHA256Hex([]byte(uuid.New().String()))[:8]}}
 		Expect(testClient.Create(ctx, node2)).To(Succeed())
 		DeferCleanup(func() {
 			Expect(testClient.Delete(ctx, node2)).To(Succeed())
@@ -242,7 +243,7 @@ var _ = Describe("Node HighAvailabilityConfig controller", func() {
 		It("should add the zone spread constraint once a second zone becomes available", func() {
 			By("Create first node in zone a")
 			node1 := &corev1.Node{ObjectMeta: metav1.ObjectMeta{
-				Name: testIDPrefix + "-node-1-" + utils.ComputeSHA256Hex([]byte(uuid.NewUUID()))[:8],
+				Name: testIDPrefix + "-node-1-" + utils.ComputeSHA256Hex([]byte(uuid.New().String()))[:8],
 				Labels: map[string]string{
 					"worker.gardener.cloud/system-components": "true",
 					"topology.kubernetes.io/zone":             "a",
@@ -255,7 +256,7 @@ var _ = Describe("Node HighAvailabilityConfig controller", func() {
 
 			deployment := &appsv1.Deployment{
 				ObjectMeta: metav1.ObjectMeta{
-					Name:      "deploy-" + utils.ComputeSHA256Hex([]byte(uuid.NewUUID()))[:8],
+					Name:      "deploy-" + utils.ComputeSHA256Hex([]byte(uuid.New().String()))[:8],
 					Namespace: namespace.Name,
 					Labels: map[string]string{
 						resourcesv1alpha1.HighAvailabilityConfigType: resourcesv1alpha1.HighAvailabilityConfigTypeServer,
@@ -292,7 +293,7 @@ var _ = Describe("Node HighAvailabilityConfig controller", func() {
 
 			By("Create second node in zone b (controller should patch, webhook adds the zone spread constraint)")
 			node2 := &corev1.Node{ObjectMeta: metav1.ObjectMeta{
-				Name: testIDPrefix + "-node-2-" + utils.ComputeSHA256Hex([]byte(uuid.NewUUID()))[:8],
+				Name: testIDPrefix + "-node-2-" + utils.ComputeSHA256Hex([]byte(uuid.New().String()))[:8],
 				Labels: map[string]string{
 					"worker.gardener.cloud/system-components": "true",
 					"topology.kubernetes.io/zone":             "b",

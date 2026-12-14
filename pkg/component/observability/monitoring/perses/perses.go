@@ -5,6 +5,8 @@
 package perses
 
 import (
+	"maps"
+
 	persesv1alpha2 "github.com/perses/perses-operator/api/v1alpha2"
 	persesconfig "github.com/perses/perses/pkg/model/api/config"
 	istioapiannotation "istio.io/api/annotation"
@@ -138,16 +140,12 @@ func (p *perses) getPodLabels() map[string]string {
 		labels[gardenerutils.NetworkPolicyLabel("prometheus-garden", 9090)] = v1beta1constants.LabelNetworkPolicyAllowed
 		labels[gardenerutils.NetworkPolicyLabel("prometheus-longterm", 9091)] = v1beta1constants.LabelNetworkPolicyAllowed
 		// If the garden is also a seed, allow access to seed-specific Prometheus instances.
-		for k, v := range seedSpecificLabels {
-			labels[k] = v
-		}
+		maps.Copy(labels, seedSpecificLabels)
 		return labels
 	}
 
 	if p.values.ClusterType == component.ClusterTypeSeed {
-		for k, v := range seedSpecificLabels {
-			labels[k] = v
-		}
+		maps.Copy(labels, seedSpecificLabels)
 	}
 
 	return labels
