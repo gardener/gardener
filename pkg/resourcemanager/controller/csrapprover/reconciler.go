@@ -233,7 +233,7 @@ func (r *Reconciler) mustApproveKubeletServing(ctx context.Context, csr *certifi
 		if err := r.TargetClient.List(ctx, nodeList); err != nil {
 			return "", false, fmt.Errorf("failed to list node objects for IP collision check: %w", err)
 		}
-		if reason := findNodeIPCollision(nodeName, ipAddressesInCSR, nodeList.Items); reason != "" {
+		if reason := findNodeIPCollision(ctx, nodeName, ipAddressesInCSR, nodeList.Items); reason != "" {
 			return reason, false, nil
 		}
 	}
@@ -242,7 +242,9 @@ func (r *Reconciler) mustApproveKubeletServing(ctx context.Context, csr *certifi
 }
 
 // findNodeIPCollision returns a denial reason if another node reports one of the requested IPs, or "" otherwise.
-func findNodeIPCollision(nodeName string, requestedIPs []netip.Addr, nodes []corev1.Node) string {
+func findNodeIPCollision(ctx context.Context, nodeName string, requestedIPs []netip.Addr, nodes []corev1.Node) string {
+	log := logf.FromContext(ctx)
+
 	requested := sets.New[netip.Addr]()
 	for _, ip := range requestedIPs {
 		requested.Insert(ip.Unmap())
@@ -258,6 +260,7 @@ func findNodeIPCollision(nodeName string, requestedIPs []netip.Addr, nodes []cor
 			}
 			ip, err := netip.ParseAddr(address.Address)
 			if err != nil {
+				log.Info("Ignoring IP address for collision check, as it is invalid", "node", client.ObjectKeyFromObject(&node), "address", address.Address, "error", err)
 				continue
 			}
 			if ip = ip.Unmap(); requested.Has(ip) {
