@@ -467,9 +467,8 @@ func (r *Reconciler) runReconcileSeedFlow(
 			Dependencies: flow.NewTaskIDs(syncPointReadyForSystemComponents),
 			SkipIf:       seedIsGarden,
 		})
-		_ = g.AddGroup(reconcileFluentTaskGroup(c, gardenlethelper.IsLoggingEnabled(&r.Config)).
-			WithDependencies(syncPointReadyForSystemComponents).
-			SkipIf(seedIsGarden))
+		_ = g.AddGroup(reconcileFluentTaskGroup(c, gardenlethelper.IsLoggingEnabled(&r.Config), seedIsGarden).
+			WithDependencies(syncPointReadyForSystemComponents))
 		deployPlutono = g.Add(flow.Task{
 			Name:         "Deploying Plutono",
 			Fn:           c.plutono.Deploy,
@@ -797,18 +796,20 @@ func (r *Reconciler) destroyReferencedResources(ctx context.Context, seed *seedp
 
 // reconcileFluentTaskGroup returns the flow.TaskGroup for reconciling the Fluent Operator, Fluent Bit and the Fluent
 // Operator custom resources. They are deployed if the logging stack is enabled and destroyed otherwise.
-func reconcileFluentTaskGroup(c components, loggingEnabled bool) flow.TaskGroup {
+func reconcileFluentTaskGroup(c components, loggingEnabled bool, seedIsGarden bool) flow.TaskGroup {
 	group := flow.NewTaskGroup("TaskGroupReconcileFluent")
 
 	if loggingEnabled {
 		deployFluentOperator := group.Add(flow.Task{
-			Name: "Deploying Fluent Operator",
-			Fn:   c.fluentOperator.Deploy,
+			Name:   "Deploying Fluent Operator",
+			Fn:     c.fluentOperator.Deploy,
+			SkipIf: seedIsGarden,
 		})
 		group.Add(flow.Task{
 			Name:         "Deploying Fluent Bit",
 			Fn:           c.fluentBit.Deploy,
 			Dependencies: flow.NewTaskIDs(deployFluentOperator),
+			SkipIf:       seedIsGarden,
 		})
 		group.Add(flow.Task{
 			Name:         "Deploying Fluent Operator custom resources",
@@ -819,8 +820,9 @@ func reconcileFluentTaskGroup(c components, loggingEnabled bool) flow.TaskGroup 
 	}
 
 	destroyFluentBit := group.Add(flow.Task{
-		Name: "Destroying Fluent Bit",
-		Fn:   component.OpDestroyAndWait(c.fluentBit).Destroy,
+		Name:   "Destroying Fluent Bit",
+		Fn:     component.OpDestroyAndWait(c.fluentBit).Destroy,
+		SkipIf: seedIsGarden,
 	})
 	destroyFluentOperatorCustomResources := group.Add(flow.Task{
 		Name: "Destroying Fluent Operator custom resources",
@@ -831,6 +833,7 @@ func reconcileFluentTaskGroup(c components, loggingEnabled bool) flow.TaskGroup 
 		Fn:   component.OpDestroyAndWait(c.fluentOperator).Destroy,
 		// The Fluent Operator is needed to cleanup potentially existing custom resources, hence it must only be destroyed after they are gone.
 		Dependencies: flow.NewTaskIDs(destroyFluentBit, destroyFluentOperatorCustomResources),
+		SkipIf:       seedIsGarden,
 	})
 	return group
 }
