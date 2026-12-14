@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	machinev1alpha1 "github.com/gardener/machine-controller-manager/pkg/apis/machine/v1alpha1"
+	"github.com/go-logr/logr"
 	certificatesv1 "k8s.io/api/certificates/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -83,9 +84,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 
 	switch csr.Spec.SignerName {
 	case certificatesv1.KubeletServingSignerName:
-		err = r.handleKubeletServing(ctx, csr, x509cr)
+		err = r.handleKubeletServing(ctx, log, csr, x509cr)
 	case certificatesv1.KubeAPIServerClientSignerName:
-		err = r.handleKubeAPIServerClient(ctx, csr, x509cr)
+		err = r.handleKubeAPIServerClient(ctx, log, csr, x509cr)
 	default:
 		log.Info("Unknown signerName", "signerName", csr.Spec.SignerName)
 	}
@@ -93,10 +94,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 	return reconcile.Result{}, err
 }
 
-func (r *Reconciler) handleKubeletServing(ctx context.Context, csr *certificatesv1.CertificateSigningRequest, x509cr *x509.CertificateRequest) error {
-	log := logf.FromContext(ctx)
-
-	reason, allowed, err := r.mustApproveKubeletServing(ctx, csr, x509cr)
+func (r *Reconciler) handleKubeletServing(ctx context.Context, log logr.Logger, csr *certificatesv1.CertificateSigningRequest, x509cr *x509.CertificateRequest) error {
+	reason, allowed, err := r.mustApproveKubeletServing(ctx, log, csr, x509cr)
 	if err != nil {
 		return fmt.Errorf("failed when checking for approval conditions: %w", err)
 	}
@@ -123,9 +122,7 @@ func (r *Reconciler) handleKubeletServing(ctx context.Context, csr *certificates
 	return err
 }
 
-func (r *Reconciler) handleKubeAPIServerClient(ctx context.Context, csr *certificatesv1.CertificateSigningRequest, x509cr *x509.CertificateRequest) error {
-	log := logf.FromContext(ctx)
-
+func (r *Reconciler) handleKubeAPIServerClient(ctx context.Context, log logr.Logger, csr *certificatesv1.CertificateSigningRequest, x509cr *x509.CertificateRequest) error {
 	reason, decision, err := r.mustApproveKubeAPIServerClient(ctx, csr, x509cr)
 	if err != nil {
 		return fmt.Errorf("failed when checking for approval conditions: %w", err)
@@ -157,7 +154,7 @@ func (r *Reconciler) handleKubeAPIServerClient(ctx context.Context, csr *certifi
 	return err
 }
 
-func (r *Reconciler) mustApproveKubeletServing(ctx context.Context, csr *certificatesv1.CertificateSigningRequest, x509cr *x509.CertificateRequest) (string, bool, error) {
+func (r *Reconciler) mustApproveKubeletServing(ctx context.Context, log logr.Logger, csr *certificatesv1.CertificateSigningRequest, x509cr *x509.CertificateRequest) (string, bool, error) {
 	if prefix := "system:node:"; !strings.HasPrefix(csr.Spec.Username, prefix) {
 		return fmt.Sprintf("username %q is not prefixed with %q", csr.Spec.Username, prefix), false, nil
 	}
@@ -228,7 +225,45 @@ func (r *Reconciler) mustApproveKubeletServing(ctx context.Context, csr *certifi
 		return "IP addresses in CSR do not match addresses of type 'InternalIP' or 'ExternalIP' in node object", false, nil
 	}
 
+	if len(ipAddressesInCSR) > 0 {
+		nodeList := &corev1.NodeList{}
+		if err := r.TargetClient.List(ctx, nodeList); err != nil {
+			return "", false, fmt.Errorf("failed to list node objects for IP collision check: %w", err)
+		}
+		if reason := findNodeIPCollision(log, nodeName, ipAddressesInCSR, nodeList.Items); reason != "" {
+			return reason, false, nil
+		}
+	}
+
 	return "all checks passed", true, nil
+}
+
+// findNodeIPCollision returns a denial reason if another node reports one of the requested IPs, or "" otherwise.
+func findNodeIPCollision(log logr.Logger, nodeName string, requestedIPs []netip.Addr, nodes []corev1.Node) string {
+	requested := sets.New[netip.Addr]()
+	for _, ip := range requestedIPs {
+		requested.Insert(ip.Unmap())
+	}
+
+	for _, node := range nodes {
+		if node.Name == nodeName {
+			continue
+		}
+		for _, address := range node.Status.Addresses {
+			if address.Type != corev1.NodeInternalIP && address.Type != corev1.NodeExternalIP {
+				continue
+			}
+			ip, err := netip.ParseAddr(address.Address)
+			if err != nil {
+				log.Info("Ignoring IP address for collision check, as it is invalid", "node", client.ObjectKeyFromObject(&node), "address", address.Address, "error", err)
+				continue
+			}
+			if ip = ip.Unmap(); requested.Has(ip) {
+				return fmt.Sprintf("IP address %q requested by node %q is also reported by node %q", ip, nodeName, node.Name)
+			}
+		}
+	}
+	return ""
 }
 
 func (r *Reconciler) mustApproveKubeAPIServerClient(ctx context.Context, csr *certificatesv1.CertificateSigningRequest, x509cr *x509.CertificateRequest) (string, decision, error) {
