@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"slices"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/gardener/gardener/pkg/api"
 	authenticationvalidation "github.com/gardener/gardener/pkg/api/authentication/validation"
+	"github.com/gardener/gardener/pkg/api/core/helper"
 	authenticationapi "github.com/gardener/gardener/pkg/apis/authentication"
 	"github.com/gardener/gardener/pkg/apis/core"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
@@ -104,18 +106,7 @@ func (r *KubeconfigREST) Create(ctx context.Context, name string, obj runtime.Ob
 		return nil, apierrors.NewInternalError(fmt.Errorf("cannot convert to *core.Shoot object - got type %T", shootObj))
 	}
 
-	// filter only addresses that actually advertise the kube-apiserver
-	// it is possible that the list of addresses also include URLs like the shoot's issuer URL
-	var kubeAPIServerAddresses []core.ShootAdvertisedAddress
-	for _, addr := range shoot.Status.AdvertisedAddresses {
-		if addr.Name == v1beta1constants.AdvertisedAddressExternal ||
-			addr.Name == v1beta1constants.AdvertisedAddressPriorExternal ||
-			addr.Name == v1beta1constants.AdvertisedAddressInternal ||
-			addr.Name == v1beta1constants.AdvertisedAddressWildcardTLSSeedBound ||
-			addr.Name == v1beta1constants.AdvertisedAddressUnmanaged {
-			kubeAPIServerAddresses = append(kubeAPIServerAddresses, addr)
-		}
-	}
+	kubeAPIServerAddresses := filterKubeAPIServerAddresses(shoot.Status.AdvertisedAddresses, helper.GetShootCARotationPhase(shoot.Status.Credentials))
 	if len(kubeAPIServerAddresses) == 0 {
 		fieldErr := field.Invalid(field.NewPath("status", "status"), shoot.Status.AdvertisedAddresses, "no suitable advertised address for kube-apiserver found in .status.advertisedAddresses")
 		return nil, apierrors.NewInvalid(r.gvk.GroupKind(), shoot.Name, field.ErrorList{fieldErr})
@@ -213,4 +204,34 @@ func (r *KubeconfigREST) GroupVersionKind(schema.GroupVersion) schema.GroupVersi
 
 type getter interface {
 	Get(ctx context.Context, name string, options *metav1.GetOptions) (runtime.Object, error)
+}
+
+func filterKubeAPIServerAddresses(addresses []core.ShootAdvertisedAddress, caRotationPhase core.CredentialsRotationPhase) []core.ShootAdvertisedAddress {
+	hasAddress := func(name string) bool {
+		return slices.ContainsFunc(addresses, func(address core.ShootAdvertisedAddress) bool { return address.Name == name })
+	}
+	internalDomainMigration := hasAddress(v1beta1constants.AdvertisedAddressPriorInternal) || hasAddress(v1beta1constants.AdvertisedAddressPriorServiceAccountIssuer)
+	useInternal := !internalDomainMigration || (caRotationPhase == core.RotationPrepared && hasAddress(v1beta1constants.AdvertisedAddressInternal))
+
+	// filter only addresses that actually advertise the kube-apiserver
+	// it is possible that the list of addresses also include URLs like the shoot's issuer URL
+	var result []core.ShootAdvertisedAddress
+	for _, address := range addresses {
+		switch address.Name {
+		case v1beta1constants.AdvertisedAddressExternal,
+			v1beta1constants.AdvertisedAddressPriorExternal,
+			v1beta1constants.AdvertisedAddressWildcardTLSSeedBound,
+			v1beta1constants.AdvertisedAddressUnmanaged:
+			result = append(result, address)
+		case v1beta1constants.AdvertisedAddressInternal:
+			if useInternal {
+				result = append(result, address)
+			}
+		case v1beta1constants.AdvertisedAddressPriorInternal:
+			if !useInternal {
+				result = append(result, core.ShootAdvertisedAddress{Name: v1beta1constants.AdvertisedAddressInternal, URL: address.URL})
+			}
+		}
+	}
+	return result
 }

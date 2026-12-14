@@ -191,6 +191,10 @@ func (r *Reconciler) DetermineSeed(
 	if err != nil {
 		return nil, err
 	}
+	filteredSeeds, err = filterSeedsProvidingDomainForShootWithoutManagedDomain(filteredSeeds, shoot)
+	if err != nil {
+		return nil, err
+	}
 	filteredSeeds, err = filterSeedsWithDisabledShootReconciliations(filteredSeeds)
 	if err != nil {
 		return nil, err
@@ -433,6 +437,26 @@ func filterSeedsMatchingDomain(seedList []gardencorev1beta1.Seed, shoot *gardenc
 	// we have not matched a gardener managed domain
 	// all seeds are eligible
 	return seedList, nil
+}
+
+func filterSeedsProvidingDomainForShootWithoutManagedDomain(seedList []gardencorev1beta1.Seed, shoot *gardencorev1beta1.Shoot) ([]gardencorev1beta1.Seed, error) {
+	if v1beta1helper.ShootHasManagedExternalDomain(shoot) {
+		return seedList, nil
+	}
+
+	shootGetsDefaultDomain := !v1beta1helper.ShootUsesUnmanagedDNS(shoot)
+
+	var seedsProvidingDomain []gardencorev1beta1.Seed
+	for _, seed := range seedList {
+		if v1beta1helper.SeedInternalDomainEnabled(seed.Spec.DNS) || (shootGetsDefaultDomain && len(seed.Spec.DNS.Defaults) > 0) {
+			seedsProvidingDomain = append(seedsProvidingDomain, seed)
+		}
+	}
+
+	if len(seedsProvidingDomain) == 0 {
+		return nil, fmt.Errorf("none of the %d seeds has an internal domain or a default domain for new shoots, thus the shoot needs a domain in spec.dns.domain whose DNS provider is not unmanaged", len(seedList))
+	}
+	return seedsProvidingDomain, nil
 }
 
 func applyStrategy(log logr.Logger, shoot *gardencorev1beta1.Shoot, seedList []gardencorev1beta1.Seed, strategy schedulerconfigv1alpha1.CandidateDeterminationStrategy, regionConfig *corev1.ConfigMap) ([]gardencorev1beta1.Seed, error) {
