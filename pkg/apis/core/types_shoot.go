@@ -1388,8 +1388,9 @@ type Worker struct {
 	Zones []string
 	// MachineControllerManagerSettings contains configurations for different worker-pools. Eg. MachineDrainTimeout, MachineHealthTimeout.
 	MachineControllerManagerSettings *MachineControllerManagerSettings
-	// Sysctls is a map of kernel settings to apply on all machines in this worker pool. If set, it fully
+	// Sysctls is a map of kernel settings to apply on all machines in this worker pool. If non-empty, it fully
 	// overrides the global `.spec.provider.workersSettings.sysctls` for this pool; the two maps are not merged.
+	// To opt out of the global sysctls without setting any per-pool sysctls, set InheritWorkerSettingsSysctls to false.
 	Sysctls map[string]string
 	// ClusterAutoscaler contains the cluster autoscaler configurations for the worker pool.
 	ClusterAutoscaler *ClusterAutoscalerOptions
@@ -1400,6 +1401,10 @@ type Worker struct {
 	// ControlPlane specifies that the shoot cluster control plane components should be running in this worker pool.
 	// This is only relevant for self-hosted shoot clusters.
 	ControlPlane *WorkerControlPlane
+	// InheritWorkerSettingsSysctls controls whether this worker pool inherits `.spec.provider.workersSettings.sysctls`
+	// when its own sysctls map is empty. If false, only the per-pool sysctls are applied.
+	// Defaults to true.
+	InheritWorkerSettingsSysctls *bool
 }
 
 // WorkerControlPlane specifies that the shoot cluster control plane components should be running in this worker pool.

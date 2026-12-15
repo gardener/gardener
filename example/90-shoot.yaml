@@ -155,6 +155,7 @@ spec:
     # sysctls: # optional, allows to specify kernel settings to override defaults
     #   net.ipv4.tcp_wmem: "4096 131072 16777216"
     #   net.ipv4.tcp_rmem: "4096 131072 16777216"
+    # inheritWorkerSettingsSysctls: false # optional, defaults to true; set to false to opt out of global sysctls
     # controlPlane: # mark the shoot as "self-hosted shoot cluster", see GEP-0028
     #   backup:
     #     provider: <provider-name> # e.g., aws, azure, gcp, ...
