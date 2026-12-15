@@ -47,8 +47,6 @@ import (
 )
 
 const (
-	labelValue = "vpn-shoot"
-
 	managedResourceName = "shoot-core-vpn-shoot"
 	deploymentName      = "vpn-shoot"
 	containerName       = "vpn-shoot"
@@ -121,9 +119,23 @@ type Values struct {
 	HighAvailabilityNumberOfSeedServers int
 	// HighAvailabilityNumberOfShootClients is the number of VPN shoot clients used for HA.
 	HighAvailabilityNumberOfShootClients int
+	// ClientIndexOffset is added to a client's pod ordinal to pick its VPN overlay IP, keeping the cert identity on the
+	// raw ordinal. The temporary vpn-shoot sets it to N so its clients don't collide with the permanent ones (0..N-1)
+	// on the shared vpn-seed-server during live migration.
+	ClientIndexOffset int
 	// AutoMTU enables automatic MTU configuration for the VPN connection.
 	// When nil, the OPENVPN_AUTO_MTU environment variable is not set.
 	AutoMTU *bool
+	// NameSuffix, when non-empty, is appended with a dash to every resource name produced by this component.
+	// Set to "temp" for the temporary VPN shoot client during live migration.
+	NameSuffix string
+}
+
+func (v *vpnShoot) suffixedName(base string) string {
+	if v.values.NameSuffix == "" {
+		return base
+	}
+	return base + "-" + v.values.NameSuffix
 }
 
 // Interface contains functions for a VPNShoot deployer.
@@ -164,131 +176,135 @@ type vpnSecret struct {
 }
 
 func (v *vpnShoot) Deploy(ctx context.Context) error {
-	scrapeConfig := v.emptyScrapeConfig()
-	if _, err := controllerutils.GetAndCreateOrMergePatch(ctx, v.client, scrapeConfig, func() error {
-		metav1.SetMetaDataLabel(&scrapeConfig.ObjectMeta, "prometheus", shoot.Label)
-		scrapeConfig.Spec = monitoringv1alpha1.ScrapeConfigSpec{
-			HonorLabels: new(false),
-			MetricsPath: new("/probe"),
-			Params:      map[string][]string{"module": {"http_apiserver"}},
-			KubernetesSDConfigs: []monitoringv1alpha1.KubernetesSDConfig{{
-				Role:       monitoringv1alpha1.KubernetesRolePod,
-				APIServer:  new("https://" + v1beta1constants.DeploymentNameKubeAPIServer),
-				Namespaces: &monitoringv1alpha1.NamespaceDiscovery{Names: []string{metav1.NamespaceSystem}},
-				Authorization: &monitoringv1.SafeAuthorization{Credentials: &corev1.SecretKeySelector{
-					LocalObjectReference: corev1.LocalObjectReference{Name: shoot.AccessSecretName},
-					Key:                  resourcesv1alpha1.DataKeyToken,
-				}},
-				// This is needed because we do not fetch the correct cluster CA bundle right now
-				TLSConfig: &monitoringv1.SafeTLSConfig{InsecureSkipVerify: new(true)},
-			}},
-			RelabelConfigs: []monitoringv1.RelabelConfig{
-				{
-					TargetLabel: "type",
-					Replacement: new("seed"),
-				},
-				{
-					SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_name", "__meta_kubernetes_pod_container_name"},
-					Action:       "keep",
-					Regex:        `vpn-shoot-(0|.+-.+);vpn-shoot-init`,
-				},
-				{
-					SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_name", "__meta_kubernetes_pod_container_name"},
-					TargetLabel:  "__param_target",
-					Regex:        `(.+);(.+)`,
-					Replacement:  new("https://" + v1beta1constants.DeploymentNameKubeAPIServer + ":" + strconv.Itoa(kubeapiserverconstants.Port) + `/api/v1/namespaces/kube-system/pods/${1}/log?container=${2}&tailLines=1`),
-					Action:       "replace",
-				},
-				{
-					SourceLabels: []monitoringv1.LabelName{"__param_target"},
-					TargetLabel:  "instance",
-					Action:       "replace",
-				},
-				{
-					TargetLabel: "__address__",
-					Replacement: new("blackbox-exporter:9115"),
-					Action:      "replace",
-				},
-				{
-					Action:      "replace",
-					Replacement: new("tunnel-probe-apiserver-proxy"),
-					TargetLabel: "job",
-				},
-			},
-			MetricRelabelConfigs: monitoringutils.StandardMetricRelabelConfig(
-				"probe_http_status_code",
-				"probe_success",
-			),
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
+	if v.values.NameSuffix == "" {
+		scrapeConfig := v.emptyScrapeConfig()
+		jobName := v.suffixedName("tunnel-probe-apiserver-proxy")
 
-	prometheusRule := v.emptyPrometheusRule()
-	if _, err := controllerutils.GetAndCreateOrMergePatch(ctx, v.client, prometheusRule, func() error {
-		metav1.SetMetaDataLabel(&prometheusRule.ObjectMeta, "prometheus", shoot.Label)
-		prometheusRule.Spec = monitoringv1.PrometheusRuleSpec{
-			Groups: []monitoringv1.RuleGroup{{
-				Name: "vpn.rules",
-				Rules: []monitoringv1.Rule{
+		if _, err := controllerutils.GetAndCreateOrMergePatch(ctx, v.client, scrapeConfig, func() error {
+			metav1.SetMetaDataLabel(&scrapeConfig.ObjectMeta, "prometheus", shoot.Label)
+			scrapeConfig.Spec = monitoringv1alpha1.ScrapeConfigSpec{
+				HonorLabels: new(false),
+				MetricsPath: new("/probe"),
+				Params:      map[string][]string{"module": {"http_apiserver"}},
+				KubernetesSDConfigs: []monitoringv1alpha1.KubernetesSDConfig{{
+					Role:       monitoringv1alpha1.KubernetesRolePod,
+					APIServer:  new("https://" + v1beta1constants.DeploymentNameKubeAPIServer),
+					Namespaces: &monitoringv1alpha1.NamespaceDiscovery{Names: []string{metav1.NamespaceSystem}},
+					Authorization: &monitoringv1.SafeAuthorization{Credentials: &corev1.SecretKeySelector{
+						LocalObjectReference: corev1.LocalObjectReference{Name: shoot.AccessSecretName},
+						Key:                  resourcesv1alpha1.DataKeyToken,
+					}},
+					// This is needed because we do not fetch the correct cluster CA bundle right now
+					TLSConfig: &monitoringv1.SafeTLSConfig{InsecureSkipVerify: new(true)},
+				}},
+				RelabelConfigs: []monitoringv1.RelabelConfig{
 					{
-						Alert: "VPNShootNoPods",
-						Expr:  intstr.FromString(`kube_deployment_status_replicas_available{deployment="` + deploymentName + `"} == 0`),
-						For:   new(monitoringv1.Duration("30m")),
-						Labels: map[string]string{
-							"service":    "vpn",
-							"severity":   "critical",
-							"type":       "shoot",
-							"visibility": "operator",
-						},
-						Annotations: map[string]string{
-							"description": "vpn-shoot deployment in Shoot cluster has 0 available pods. VPN won't work.",
-							"summary":     "VPN Shoot deployment no pods",
-						},
+						TargetLabel: "type",
+						Replacement: new("seed"),
 					},
 					{
-						Alert: "VPNHAShootNoPods",
-						Expr:  intstr.FromString(`kube_statefulset_status_replicas_ready{statefulset="` + deploymentName + `"} == 0`),
-						For:   new(monitoringv1.Duration("30m")),
-						Labels: map[string]string{
-							"service":    "vpn",
-							"severity":   "critical",
-							"type":       "shoot",
-							"visibility": "operator",
-						},
-						Annotations: map[string]string{
-							"description": "vpn-shoot statefulset in HA Shoot cluster has 0 available pods. VPN won't work.",
-							"summary":     "VPN HA Shoot statefulset no pods",
-						},
+						SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_name", "__meta_kubernetes_pod_container_name"},
+						Action:       "keep",
+						Regex:        v.suffixedName(deploymentName) + `-(0|.+-.+);` + initContainerName,
 					},
 					{
-						Alert: "VPNProbeAPIServerProxyFailed",
-						Expr:  intstr.FromString(`absent(probe_success{job="tunnel-probe-apiserver-proxy"}) == 1 or probe_success{job="tunnel-probe-apiserver-proxy"} == 0 or probe_http_status_code{job="tunnel-probe-apiserver-proxy"} != 200`),
-						For:   new(monitoringv1.Duration("30m")),
-						Labels: map[string]string{
-							"service":    "vpn-test",
-							"severity":   "critical",
-							"type":       "shoot",
-							"visibility": "all",
-						},
-						Annotations: map[string]string{
-							"description": "The API Server proxy functionality is not working. Probably the vpn connection from an API Server pod to the vpn-shoot endpoint on the Shoot workers does not work.",
-							"summary":     "API Server Proxy not usable",
-						},
+						SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_name", "__meta_kubernetes_pod_container_name"},
+						TargetLabel:  "__param_target",
+						Regex:        `(.+);(.+)`,
+						Replacement:  new("https://" + v1beta1constants.DeploymentNameKubeAPIServer + ":" + strconv.Itoa(kubeapiserverconstants.Port) + `/api/v1/namespaces/kube-system/pods/${1}/log?container=${2}&tailLines=1`),
+						Action:       "replace",
+					},
+					{
+						SourceLabels: []monitoringv1.LabelName{"__param_target"},
+						TargetLabel:  "instance",
+						Action:       "replace",
+					},
+					{
+						TargetLabel: "__address__",
+						Replacement: new("blackbox-exporter:9115"),
+						Action:      "replace",
+					},
+					{
+						Action:      "replace",
+						Replacement: new(jobName),
+						TargetLabel: "job",
 					},
 				},
-			}},
+				MetricRelabelConfigs: monitoringutils.StandardMetricRelabelConfig(
+					"probe_http_status_code",
+					"probe_success",
+				),
+			}
+			return nil
+		}); err != nil {
+			return err
 		}
-		return nil
-	}); err != nil {
-		return err
+
+		prometheusRule := v.emptyPrometheusRule()
+		if _, err := controllerutils.GetAndCreateOrMergePatch(ctx, v.client, prometheusRule, func() error {
+			metav1.SetMetaDataLabel(&prometheusRule.ObjectMeta, "prometheus", shoot.Label)
+			prometheusRule.Spec = monitoringv1.PrometheusRuleSpec{
+				Groups: []monitoringv1.RuleGroup{{
+					Name: "vpn.rules",
+					Rules: []monitoringv1.Rule{
+						{
+							Alert: "VPNShootNoPods",
+							Expr:  intstr.FromString(`kube_deployment_status_replicas_available{deployment="` + v.suffixedName(deploymentName) + `"} == 0`),
+							For:   new(monitoringv1.Duration("30m")),
+							Labels: map[string]string{
+								"service":    "vpn",
+								"severity":   "critical",
+								"type":       "shoot",
+								"visibility": "operator",
+							},
+							Annotations: map[string]string{
+								"description": "vpn-shoot deployment in Shoot cluster has 0 available pods. VPN won't work.",
+								"summary":     "VPN Shoot deployment no pods",
+							},
+						},
+						{
+							Alert: "VPNHAShootNoPods",
+							Expr:  intstr.FromString(`kube_statefulset_status_replicas_ready{statefulset="` + v.suffixedName(deploymentName) + `"} == 0`),
+							For:   new(monitoringv1.Duration("30m")),
+							Labels: map[string]string{
+								"service":    "vpn",
+								"severity":   "critical",
+								"type":       "shoot",
+								"visibility": "operator",
+							},
+							Annotations: map[string]string{
+								"description": "vpn-shoot statefulset in HA Shoot cluster has 0 available pods. VPN won't work.",
+								"summary":     "VPN HA Shoot statefulset no pods",
+							},
+						},
+						{
+							Alert: "VPNProbeAPIServerProxyFailed",
+							Expr:  intstr.FromString(`absent(probe_success{job="` + jobName + `"}) == 1 or probe_success{job="` + jobName + `"} == 0 or probe_http_status_code{job="` + jobName + `"} != 200`),
+							For:   new(monitoringv1.Duration("30m")),
+							Labels: map[string]string{
+								"service":    "vpn-test",
+								"severity":   "critical",
+								"type":       "shoot",
+								"visibility": "all",
+							},
+							Annotations: map[string]string{
+								"description": "The API Server proxy functionality is not working. Probably the vpn connection from an API Server pod to the vpn-shoot endpoint on the Shoot workers does not work.",
+								"summary":     "API Server Proxy not usable",
+							},
+						},
+					},
+				}},
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
 	}
 
 	var (
 		config = &secretsutils.CertificateSecretConfig{
-			Name:                        ClientCommonName,
-			CommonName:                  ClientCommonName,
+			Name:                        v.suffixedName("vpn-shoot-client"),
+			CommonName:                  v.suffixedName("vpn-shoot-client"),
 			CertType:                    secretsutils.ClientCert,
 			SkipPublishingCACertificate: true,
 		}
@@ -315,7 +331,7 @@ func (v *vpnShoot) Deploy(ctx context.Context) error {
 		})
 	} else {
 		for i := 0; i < v.values.HighAvailabilityNumberOfShootClients; i++ {
-			config.Name = ClientCommonNameForIndex("", i)
+			config.Name = fmt.Sprintf("%s-%d", v.suffixedName("vpn-shoot-client"), i)
 			config.CommonName = config.Name
 			secret, err := v.secretsManager.Generate(ctx, config, secretsmanager.SignedByCA(signingCA), secretsmanager.Rotate(secretsmanager.InPlace))
 			if err != nil {
@@ -335,7 +351,7 @@ func (v *vpnShoot) Deploy(ctx context.Context) error {
 		return err
 	}
 
-	return managedresources.CreateForShoot(ctx, v.client, v.namespace, managedResourceName, managedresources.LabelValueGardener, false, data)
+	return managedresources.CreateForShoot(ctx, v.client, v.namespace, v.managedResourceName(), managedresources.LabelValueGardener, false, data)
 }
 
 func (v *vpnShoot) Destroy(ctx context.Context) error {
@@ -346,7 +362,7 @@ func (v *vpnShoot) Destroy(ctx context.Context) error {
 		return err
 	}
 
-	return managedresources.DeleteForShoot(ctx, v.client, v.namespace, managedResourceName)
+	return managedresources.DeleteForShoot(ctx, v.client, v.namespace, v.managedResourceName())
 }
 
 func (v *vpnShoot) SetNodeNetworkCIDRs(nodes []net.IPNet) {
@@ -369,22 +385,22 @@ func (v *vpnShoot) Wait(ctx context.Context) error {
 	timeoutCtx, cancel := context.WithTimeout(ctx, TimeoutWaitForManagedResource)
 	defer cancel()
 
-	return managedresources.WaitUntilHealthyAndNotProgressing(timeoutCtx, v.client, v.namespace, managedResourceName)
+	return managedresources.WaitUntilHealthyAndNotProgressing(timeoutCtx, v.client, v.namespace, v.managedResourceName())
 }
 
 func (v *vpnShoot) WaitCleanup(ctx context.Context) error {
 	timeoutCtx, cancel := context.WithTimeout(ctx, TimeoutWaitForManagedResource)
 	defer cancel()
 
-	return managedresources.WaitUntilDeleted(timeoutCtx, v.client, v.namespace, managedResourceName)
+	return managedresources.WaitUntilDeleted(timeoutCtx, v.client, v.namespace, v.managedResourceName())
 }
 
 func (v *vpnShoot) emptyScrapeConfig() *monitoringv1alpha1.ScrapeConfig {
-	return &monitoringv1alpha1.ScrapeConfig{ObjectMeta: monitoringutils.ConfigObjectMeta("tunnel-probe-apiserver-proxy", v.namespace, shoot.Label)}
+	return &monitoringv1alpha1.ScrapeConfig{ObjectMeta: monitoringutils.ConfigObjectMeta(v.suffixedName("tunnel-probe-apiserver-proxy"), v.namespace, shoot.Label)}
 }
 
 func (v *vpnShoot) emptyPrometheusRule() *monitoringv1.PrometheusRule {
-	return &monitoringv1.PrometheusRule{ObjectMeta: monitoringutils.ConfigObjectMeta("tunnel-probe-apiserver-proxy", v.namespace, shoot.Label)}
+	return &monitoringv1.PrometheusRule{ObjectMeta: monitoringutils.ConfigObjectMeta(v.suffixedName("tunnel-probe-apiserver-proxy"), v.namespace, shoot.Label)}
 }
 
 func (v *vpnShoot) computeResourcesData(secretCAVPN *corev1.Secret, secretsVPNShoot []vpnSecret) (map[string][]byte, error) {
@@ -403,7 +419,7 @@ func (v *vpnShoot) computeResourcesData(secretCAVPN *corev1.Secret, secretsVPNSh
 
 		secretCA = &corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{
-				Name:      "vpn-shoot-ca",
+				Name:      v.suffixedName("vpn-shoot-ca"),
 				Namespace: metav1.NamespaceSystem,
 			},
 			Type: corev1.SecretTypeOpaque,
@@ -411,7 +427,7 @@ func (v *vpnShoot) computeResourcesData(secretCAVPN *corev1.Secret, secretsVPNSh
 		}
 		secretTLSAuth = &corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{
-				Name:      "vpn-shoot-tlsauth",
+				Name:      v.suffixedName("vpn-shoot-tlsauth"),
 				Namespace: metav1.NamespaceSystem,
 			},
 			Type: corev1.SecretTypeOpaque,
@@ -427,7 +443,7 @@ func (v *vpnShoot) computeResourcesData(secretCAVPN *corev1.Secret, secretsVPNSh
 	for i, item := range secretsVPNShoot {
 		secret := &corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{
-				Name:      item.name,
+				Name:      v.suffixedName(item.name),
 				Namespace: metav1.NamespaceSystem,
 			},
 			Type: corev1.SecretTypeOpaque,
@@ -442,16 +458,16 @@ func (v *vpnShoot) computeResourcesData(secretCAVPN *corev1.Secret, secretsVPNSh
 
 		serviceAccount = &corev1.ServiceAccount{
 			ObjectMeta: metav1.ObjectMeta{
-				Name:      serviceName,
+				Name:      v.suffixedName(deploymentName),
 				Namespace: metav1.NamespaceSystem,
-				Labels:    getLabels(),
+				Labels:    v.getLabels(),
 			},
 			AutomountServiceAccountToken: new(false),
 		}
 
 		networkPolicy = &networkingv1.NetworkPolicy{
 			ObjectMeta: metav1.ObjectMeta{
-				Name:      "gardener.cloud--allow-vpn",
+				Name:      v.suffixedName("gardener.cloud--allow-vpn"),
 				Namespace: metav1.NamespaceSystem,
 				Annotations: map[string]string{
 					v1beta1constants.GardenerDescription: "Allows the VPN to communicate with shoot components and makes " +
@@ -460,7 +476,7 @@ func (v *vpnShoot) computeResourcesData(secretCAVPN *corev1.Secret, secretsVPNSh
 			},
 			Spec: networkingv1.NetworkPolicySpec{
 				PodSelector: metav1.LabelSelector{
-					MatchLabels: getLabels(),
+					MatchLabels: v.getLabels(),
 				},
 				Egress:      []networkingv1.NetworkPolicyEgressRule{{}},
 				Ingress:     []networkingv1.NetworkPolicyIngressRule{{}},
@@ -470,14 +486,14 @@ func (v *vpnShoot) computeResourcesData(secretCAVPN *corev1.Secret, secretsVPNSh
 
 		labels = map[string]string{
 			v1beta1constants.GardenRole:     v1beta1constants.GardenRoleSystemComponent,
-			v1beta1constants.LabelApp:       labelValue,
+			v1beta1constants.LabelApp:       v.suffixedName(deploymentName),
 			managedresources.LabelKeyOrigin: managedresources.LabelValueGardener,
 		}
 		template = v.podTemplate(serviceAccount, secretsVPNShoot, secretCA, secretTLSAuth)
 
 		networkPolicyFromSeed = &networkingv1.NetworkPolicy{
 			ObjectMeta: metav1.ObjectMeta{
-				Name:      "gardener.cloud--allow-from-seed",
+				Name:      v.suffixedName("gardener.cloud--allow-from-seed"),
 				Namespace: metav1.NamespaceSystem,
 				Annotations: map[string]string{
 					v1beta1constants.GardenerDescription: fmt.Sprintf("Allows Ingress from the control plane to "+
@@ -540,7 +556,7 @@ func (v *vpnShoot) computeResourcesData(secretCAVPN *corev1.Secret, secretsVPNSh
 		})
 		vpa = &vpaautoscalingv1.VerticalPodAutoscaler{
 			ObjectMeta: metav1.ObjectMeta{
-				Name:      "vpn-shoot",
+				Name:      v.suffixedName(deploymentName),
 				Namespace: metav1.NamespaceSystem,
 			},
 			Spec: vpaautoscalingv1.VerticalPodAutoscalerSpec{
@@ -586,13 +602,13 @@ func (v *vpnShoot) computeResourcesData(secretCAVPN *corev1.Secret, secretsVPNSh
 func (v *vpnShoot) podDisruptionBudget() client.Object {
 	pdb := &policyv1.PodDisruptionBudget{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      deploymentName,
+			Name:      v.suffixedName(deploymentName),
 			Namespace: metav1.NamespaceSystem,
-			Labels:    getLabels(),
+			Labels:    v.getLabels(),
 		},
 		Spec: policyv1.PodDisruptionBudgetSpec{
 			MaxUnavailable:             new(intstr.FromInt32(1)),
-			Selector:                   &metav1.LabelSelector{MatchLabels: getLabels()},
+			Selector:                   &metav1.LabelSelector{MatchLabels: v.getLabels()},
 			UnhealthyPodEvictionPolicy: new(policyv1.AlwaysAllow),
 		},
 	}
@@ -605,7 +621,7 @@ func (v *vpnShoot) podTemplate(serviceAccount *corev1.ServiceAccount, secrets []
 		ObjectMeta: metav1.ObjectMeta{
 			Labels: map[string]string{
 				v1beta1constants.GardenRole:     v1beta1constants.GardenRoleSystemComponent,
-				v1beta1constants.LabelApp:       labelValue,
+				v1beta1constants.LabelApp:       v.suffixedName(deploymentName),
 				managedresources.LabelKeyOrigin: managedresources.LabelValueGardener,
 				"type":                          "tunnel",
 			},
@@ -726,7 +742,7 @@ func (v *vpnShoot) deployment(labels map[string]string, template *corev1.PodTemp
 
 	return &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      deploymentName,
+			Name:      v.suffixedName(deploymentName),
 			Namespace: metav1.NamespaceSystem,
 			Labels:    labels,
 		},
@@ -741,7 +757,7 @@ func (v *vpnShoot) deployment(labels map[string]string, template *corev1.PodTemp
 				},
 			},
 			Selector: &metav1.LabelSelector{
-				MatchLabels: getLabels(),
+				MatchLabels: v.getLabels(),
 			},
 			Template: *template,
 		},
@@ -752,7 +768,7 @@ func (v *vpnShoot) statefulSet(labels map[string]string, template *corev1.PodTem
 	replicas := v.values.HighAvailabilityNumberOfShootClients
 	return &appsv1.StatefulSet{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      deploymentName,
+			Name:      v.suffixedName(deploymentName),
 			Namespace: metav1.NamespaceSystem,
 			Labels:    labels,
 		},
@@ -764,15 +780,19 @@ func (v *vpnShoot) statefulSet(labels map[string]string, template *corev1.PodTem
 				Type: appsv1.RollingUpdateStatefulSetStrategyType,
 			},
 			Selector: &metav1.LabelSelector{
-				MatchLabels: getLabels(),
+				MatchLabels: v.getLabels(),
 			},
 			Template: *template,
 		},
 	}
 }
 
-func getLabels() map[string]string {
-	return map[string]string{v1beta1constants.LabelApp: labelValue}
+func (v *vpnShoot) getLabels() map[string]string {
+	return map[string]string{v1beta1constants.LabelApp: v.suffixedName(deploymentName)}
+}
+
+func (v *vpnShoot) managedResourceName() string {
+	return v.suffixedName(managedResourceName)
 }
 
 func (v *vpnShoot) indexedReversedHeader(index *int) string {
@@ -1003,6 +1023,10 @@ func (v *vpnShoot) getInitContainers() []corev1.Container {
 			{
 				Name:  "HA_VPN_CLIENTS",
 				Value: strconv.Itoa(v.values.HighAvailabilityNumberOfShootClients),
+			},
+			{
+				Name:  "VPN_CLIENT_INDEX_OFFSET",
+				Value: strconv.Itoa(v.values.ClientIndexOffset),
 			},
 		}...)
 		if features.DefaultFeatureGate.Enabled(features.VPNBondingModeRoundRobin) {
