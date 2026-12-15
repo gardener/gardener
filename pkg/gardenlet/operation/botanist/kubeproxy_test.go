@@ -341,11 +341,13 @@ users:
 				Expect(botanist.DeployKubeProxy(ctx)).To(Succeed())
 			})
 
-			It("with control plane nodes identified by node label", func() {
+			It("does not treat manually labeled nodes as control plane nodes", func() {
+				// A shoot owner can set node-role.kubernetes.io/control-plane on any node.
+				// ControlPlane must be derived from the worker spec, not the node label.
 				for _, node := range []*corev1.Node{
 					{
 						ObjectMeta: metav1.ObjectMeta{
-							Name: "cp-node",
+							Name: "manually-labeled-node",
 							Labels: map[string]string{
 								"worker.gardener.cloud/pool":               poolName1,
 								"worker.gardener.cloud/kubernetes-version": kubernetesVersionControlPlane.String(),
@@ -372,7 +374,7 @@ users:
 							Name:              poolName1,
 							KubernetesVersion: kubernetesVersionControlPlane,
 							Image:             repositoryKubeProxyImage + ":v" + kubernetesVersionControlPlane.String(),
-							ControlPlane:      true,
+							ControlPlane:      false,
 						},
 						{
 							Name:              poolName2,
@@ -384,6 +386,81 @@ users:
 							Name:              poolName3,
 							KubernetesVersion: kubernetesVersionPool3,
 							Image:             repositoryKubeProxyImage + ":v" + kubernetesVersionPool3.String(),
+						},
+					})
+				})
+				kubeProxy.EXPECT().Deploy(ctx)
+
+				Expect(botanist.DeployKubeProxy(ctx)).To(Succeed())
+			})
+
+			It("preserves ControlPlane for a control plane pool during rolling kubernetes upgrade", func() {
+				botanist.Shoot.SetInfo(&gardencorev1beta1.Shoot{
+					Spec: gardencorev1beta1.ShootSpec{
+						Kubernetes: gardencorev1beta1.Kubernetes{
+							Version: kubernetesVersionControlPlane.String(),
+						},
+						Provider: gardencorev1beta1.Provider{
+							Workers: []gardencorev1beta1.Worker{
+								{
+									Name:         poolName1,
+									ControlPlane: &gardencorev1beta1.WorkerControlPlane{},
+								},
+								{
+									Name: poolName2,
+									Kubernetes: &gardencorev1beta1.WorkerKubernetes{
+										Version: new(kubernetesVersionPool2.String()),
+									},
+								},
+							},
+						},
+					},
+				})
+
+				// A node in the control plane pool at a newer version (rolling upgrade scenario).
+				newVersion := semver.MustParse("1.36.0")
+				for _, node := range []*corev1.Node{
+					{
+						ObjectMeta: metav1.ObjectMeta{
+							Name: "cp-node-new-version",
+							Labels: map[string]string{
+								"worker.gardener.cloud/pool":               poolName1,
+								"worker.gardener.cloud/kubernetes-version": newVersion.String(),
+							},
+						},
+					},
+					{
+						ObjectMeta: metav1.ObjectMeta{
+							Name: "worker-node",
+							Labels: map[string]string{
+								"worker.gardener.cloud/pool":               poolName2,
+								"worker.gardener.cloud/kubernetes-version": kubernetesVersionPool2.String(),
+							},
+						},
+					},
+				} {
+					Expect(fakeShootClient.Create(ctx, node)).To(Succeed())
+				}
+
+				kubeProxy.EXPECT().SetWorkerPools(gomock.AssignableToTypeOf([]kubeproxy.WorkerPool{})).DoAndReturn(func(actual []kubeproxy.WorkerPool) {
+					verifyWorkerPools(actual, []kubeproxy.WorkerPool{
+						{
+							Name:              poolName1,
+							KubernetesVersion: kubernetesVersionControlPlane,
+							Image:             repositoryKubeProxyImage + ":v" + kubernetesVersionControlPlane.String(),
+							ControlPlane:      true,
+						},
+						{
+							Name:              poolName1,
+							KubernetesVersion: newVersion,
+							Image:             repositoryKubeProxyImage + ":v" + newVersion.String(),
+							ControlPlane:      true,
+						},
+						{
+							Name:              poolName2,
+							KubernetesVersion: kubernetesVersionPool2,
+							Image:             repositoryKubeProxyImage + ":v" + kubernetesVersionPool2.String(),
+							ControlPlane:      false,
 						},
 					})
 				})
