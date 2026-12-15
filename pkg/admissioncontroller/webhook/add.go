@@ -19,6 +19,7 @@ import (
 	"github.com/gardener/gardener/pkg/admissioncontroller/webhook/admission/namespacedeletion"
 	"github.com/gardener/gardener/pkg/admissioncontroller/webhook/admission/providersecretlabels"
 	"github.com/gardener/gardener/pkg/admissioncontroller/webhook/admission/resourcesize"
+	"github.com/gardener/gardener/pkg/admissioncontroller/webhook/admission/rolebindingrestriction"
 	"github.com/gardener/gardener/pkg/admissioncontroller/webhook/admission/seedrestriction"
 	"github.com/gardener/gardener/pkg/admissioncontroller/webhook/admission/shootkubeconfigsecretref"
 	"github.com/gardener/gardener/pkg/admissioncontroller/webhook/admission/shootrestriction"
@@ -55,6 +56,10 @@ func AddToManager(
 
 	if err := finalizerrestriction.AddToManager(mgr); err != nil {
 		return fmt.Errorf("failed adding %s webhook handler: %w", finalizerrestriction.HandlerName, err)
+	}
+
+	if err := rolebindingrestriction.AddToManager(mgr); err != nil {
+		return fmt.Errorf("failed adding %s webhook handler: %w", rolebindingrestriction.HandlerName, err)
 	}
 
 	if err := (&kubeconfigsecret.Handler{
