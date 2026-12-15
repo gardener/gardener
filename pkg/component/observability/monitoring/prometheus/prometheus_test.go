@@ -409,7 +409,7 @@ honor_labels: true`
 						Port:      intstr.FromString("metrics"),
 						AlertRelabelConfigs: []monitoringv1.RelabelConfig{{
 							SourceLabels: []monitoringv1.LabelName{"ignoreAlerts"},
-							Regex:        `true`,
+							Regex:        new(`true`),
 							Action:       "drop",
 						}},
 					})
@@ -1133,7 +1133,7 @@ tls_config:
 					BeforeEach(func() {
 						values.AdditionalAlertRelabelConfigs = []monitoringv1.RelabelConfig{{
 							SourceLabels: []monitoringv1.LabelName{"project", "name"},
-							Regex:        "(.+);(.+)",
+							Regex:        new("(.+);(.+)"),
 							Action:       "replace",
 							Replacement:  new("https://dashboard.ingress.gardener.cloud/namespace/garden-$1/shoots/$2"),
 							TargetLabel:  "shoot_dashboard_url",
@@ -1332,7 +1332,7 @@ query_range:
 						WriteRelabelConfigs: []monitoringv1.RelabelConfig{{
 							SourceLabels: []monitoringv1.LabelName{"__name__"},
 							Action:       "keep",
-							Regex:        `^(1|2)$`,
+							Regex:        new(`^(1|2)$`),
 						}},
 					}}
 
@@ -1372,7 +1372,7 @@ query_range:
 							WriteRelabelConfigs: []monitoringv1.RelabelConfig{{
 								SourceLabels: []monitoringv1.LabelName{"__name__"},
 								Action:       "keep",
-								Regex:        `^(1|2)$`,
+								Regex:        new(`^(1|2)$`),
 							}},
 							BasicAuth: &monitoringv1.BasicAuth{
 								Username: corev1.SecretKeySelector{

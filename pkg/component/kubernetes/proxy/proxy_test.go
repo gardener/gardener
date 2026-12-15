@@ -154,11 +154,11 @@ var _ = Describe("KubeProxy", func() {
 					{
 						SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_service_name", "__meta_kubernetes_endpoint_port_name"},
 						Action:       "keep",
-						Regex:        "kube-proxy;metrics",
+						Regex:        new("kube-proxy;metrics"),
 					},
 					{
 						Action: "labelmap",
-						Regex:  `__meta_kubernetes_service_label_(.+)`,
+						Regex:  new(`__meta_kubernetes_service_label_(.+)`),
 					},
 					{
 						SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_name"},
@@ -174,7 +174,7 @@ var _ = Describe("KubeProxy", func() {
 					},
 					{
 						SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_name", "__meta_kubernetes_pod_container_port_number"},
-						Regex:        `(.+);(.+)`,
+						Regex:        new(`(.+);(.+)`),
 						TargetLabel:  "__metrics_path__",
 						Replacement:  new("/api/v1/namespaces/kube-system/pods/${1}:${2}/proxy/metrics"),
 					},
@@ -182,7 +182,7 @@ var _ = Describe("KubeProxy", func() {
 				MetricRelabelConfigs: []monitoringv1.RelabelConfig{{
 					SourceLabels: []monitoringv1.LabelName{"__name__"},
 					Action:       "keep",
-					Regex:        `^(kubeproxy_network_programming_duration_seconds_bucket|kubeproxy_network_programming_duration_seconds_count|kubeproxy_network_programming_duration_seconds_sum|kubeproxy_sync_proxy_rules_duration_seconds_bucket|kubeproxy_sync_proxy_rules_duration_seconds_count|kubeproxy_sync_proxy_rules_duration_seconds_sum)$`,
+					Regex:        new(`^(kubeproxy_network_programming_duration_seconds_bucket|kubeproxy_network_programming_duration_seconds_count|kubeproxy_network_programming_duration_seconds_sum|kubeproxy_sync_proxy_rules_duration_seconds_bucket|kubeproxy_sync_proxy_rules_duration_seconds_count|kubeproxy_sync_proxy_rules_duration_seconds_sum)$`),
 				}},
 			},
 		}

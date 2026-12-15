@@ -76,7 +76,7 @@ var _ = Describe("PrometheusRules", func() {
 									"__meta_kubernetes_service_name",
 									"__meta_kubernetes_service_port_name",
 								},
-								Regex:  "prometheus-garden;web",
+								Regex:  new("prometheus-garden;web"),
 								Action: "keep",
 							},
 							{

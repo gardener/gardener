@@ -205,12 +205,12 @@ func (v *vpnShoot) Deploy(ctx context.Context) error {
 					{
 						SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_name", "__meta_kubernetes_pod_container_name"},
 						Action:       "keep",
-						Regex:        v.suffixedName(deploymentName) + `-(0|.+-.+);` + initContainerName,
+						Regex:        new(v.suffixedName(deploymentName) + `-(0|.+-.+);` + initContainerName),
 					},
 					{
 						SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_name", "__meta_kubernetes_pod_container_name"},
 						TargetLabel:  "__param_target",
-						Regex:        `(.+);(.+)`,
+						Regex:        new(`(.+);(.+)`),
 						Replacement:  new("https://" + v1beta1constants.DeploymentNameKubeAPIServer + ":" + strconv.Itoa(kubeapiserverconstants.Port) + `/api/v1/namespaces/kube-system/pods/${1}/log?container=${2}&tailLines=1`),
 						Action:       "replace",
 					},

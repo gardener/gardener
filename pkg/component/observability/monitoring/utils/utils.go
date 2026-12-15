@@ -25,7 +25,7 @@ func StandardMetricRelabelConfig(allowedMetrics ...string) []monitoringv1.Relabe
 	return []monitoringv1.RelabelConfig{{
 		SourceLabels: []monitoringv1.LabelName{"__name__"},
 		Action:       "keep",
-		Regex:        `^(` + strings.Join(allowedMetrics, "|") + `)$`,
+		Regex:        new(`^(` + strings.Join(allowedMetrics, "|") + `)$`),
 	}}
 }
 
@@ -42,14 +42,14 @@ func NormalizedPodIPRelabelConfigs() []monitoringv1.RelabelConfig {
 	return []monitoringv1.RelabelConfig{
 		{
 			SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_ip"},
-			Regex:        `([^:]+)`,
+			Regex:        new(`([^:]+)`),
 			Action:       "replace",
 			Replacement:  new(`$1`),
 			TargetLabel:  "__tmp_kubernetes_pod_ip_ipv4",
 		},
 		{
 			SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_ip"},
-			Regex:        `(.+:.+)`,
+			Regex:        new(`(.+:.+)`),
 			Action:       "replace",
 			Replacement:  new(`[$1]`),
 			TargetLabel:  "__tmp_kubernetes_pod_ip_ipv6_with_brackets",
@@ -59,7 +59,7 @@ func NormalizedPodIPRelabelConfigs() []monitoringv1.RelabelConfig {
 				"__tmp_kubernetes_pod_ip_ipv4",
 				"__tmp_kubernetes_pod_ip_ipv6_with_brackets",
 			},
-			Regex:       `(.*);(.*)`,
+			Regex:       new(`(.*);(.*)`),
 			Action:      "replace",
 			Replacement: new(`$1$2`),
 			TargetLabel: "__tmp_kubernetes_pod_ip",

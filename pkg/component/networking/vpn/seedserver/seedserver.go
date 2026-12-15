@@ -789,7 +789,7 @@ func (v *vpnSeedServer) deployScrapeConfig(ctx context.Context) error {
 				{
 					SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_service_name", "__meta_kubernetes_service_port_name"},
 					Action:       "keep",
-					Regex:        ServiceName + serviceNameRegexSuffix + `;` + metricsPortName,
+					Regex:        new(ServiceName + serviceNameRegexSuffix + `;` + metricsPortName),
 				},
 			},
 			MetricRelabelConfigs: monitoringutils.StandardMetricRelabelConfig(allowedMetrics...),
@@ -800,17 +800,17 @@ func (v *vpnSeedServer) deployScrapeConfig(ctx context.Context) error {
 				monitoringv1.RelabelConfig{
 					SourceLabels: []monitoringv1.LabelName{"instance"},
 					Action:       "replace",
-					Regex:        `([^.]+).+`,
+					Regex:        new(`([^.]+).+`),
 					TargetLabel:  "service",
 				},
 				monitoringv1.RelabelConfig{
 					SourceLabels: []monitoringv1.LabelName{"real_address"},
 					Action:       "replace",
-					Regex:        `([^:]+).+`,
+					Regex:        new(`([^:]+).+`),
 					TargetLabel:  "real_ip",
 				},
 				monitoringv1.RelabelConfig{
-					Regex:  "username",
+					Regex:  new("username"),
 					Action: "labeldrop",
 				},
 			)

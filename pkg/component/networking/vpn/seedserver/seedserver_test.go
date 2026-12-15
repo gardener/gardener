@@ -621,7 +621,7 @@ var _ = Describe("VpnSeedServer", func() {
 						{
 							SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_service_name", "__meta_kubernetes_service_port_name"},
 							Action:       "keep",
-							Regex:        "vpn-seed-server" + serviceNameRegexSuffix + `;metrics`,
+							Regex:        new("vpn-seed-server" + serviceNameRegexSuffix + `;metrics`),
 						},
 					},
 					MetricRelabelConfigs: monitoringutils.StandardMetricRelabelConfig(allowedMetrics...),
@@ -633,17 +633,17 @@ var _ = Describe("VpnSeedServer", func() {
 					monitoringv1.RelabelConfig{
 						SourceLabels: []monitoringv1.LabelName{"instance"},
 						Action:       "replace",
-						Regex:        `([^.]+).+`,
+						Regex:        new(`([^.]+).+`),
 						TargetLabel:  "service",
 					},
 					monitoringv1.RelabelConfig{
 						SourceLabels: []monitoringv1.LabelName{"real_address"},
 						Action:       "replace",
-						Regex:        `([^:]+).+`,
+						Regex:        new(`([^:]+).+`),
 						TargetLabel:  "real_ip",
 					},
 					monitoringv1.RelabelConfig{
-						Regex:  "username",
+						Regex:  new("username"),
 						Action: "labeldrop",
 					},
 				)

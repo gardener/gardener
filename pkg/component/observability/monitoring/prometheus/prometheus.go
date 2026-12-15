@@ -130,7 +130,7 @@ func (p *prometheus) prometheus(cortexConfigMap *corev1.ConfigMap) *monitoringv1
 				AlertRelabelConfigs: append(
 					[]monitoringv1.RelabelConfig{{
 						SourceLabels: []monitoringv1.LabelName{"ignoreAlerts"},
-						Regex:        `true`,
+						Regex:        new(`true`),
 						Action:       "drop",
 					}},
 					p.values.AdditionalAlertRelabelConfigs...,

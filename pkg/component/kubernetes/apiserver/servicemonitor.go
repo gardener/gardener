@@ -50,7 +50,7 @@ func (k *kubeAPIServer) reconcileServiceMonitor(ctx context.Context, serviceMoni
 				},
 				RelabelConfigs: []monitoringv1.RelabelConfig{{
 					Action: "labelmap",
-					Regex:  `__meta_kubernetes_service_label_(.+)`,
+					Regex:  new(`__meta_kubernetes_service_label_(.+)`),
 				}},
 				MetricRelabelConfigs: monitoringutils.StandardMetricRelabelConfig(
 					"authentication_attempts",

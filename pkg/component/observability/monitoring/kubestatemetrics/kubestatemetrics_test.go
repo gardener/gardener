@@ -587,12 +587,12 @@ var _ = Describe("KubeStateMetrics", func() {
 								"__meta_kubernetes_service_label_component",
 								"__meta_kubernetes_service_port_name",
 							},
-							Regex:  "kube-state-metrics" + nameSuffix + ";metrics",
+							Regex:  new("kube-state-metrics" + nameSuffix + ";metrics"),
 							Action: "keep",
 						},
 						{
 							SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_service_label_type"},
-							Regex:        `(.+)`,
+							Regex:        new(`(.+)`),
 							Replacement:  new(`${1}`),
 							TargetLabel:  "type",
 						},
@@ -609,7 +609,7 @@ var _ = Describe("KubeStateMetrics", func() {
 					MetricRelabelConfigs: []monitoringv1.RelabelConfig{
 						{
 							SourceLabels: []monitoringv1.LabelName{"pod"},
-							Regex:        `^.+\.tf-pod.+$`,
+							Regex:        new(`^.+\.tf-pod.+$`),
 							Action:       "drop",
 						},
 					},
@@ -633,7 +633,7 @@ var _ = Describe("KubeStateMetrics", func() {
 							"__meta_kubernetes_service_label_component",
 							"__meta_kubernetes_service_port_name",
 						},
-						Regex:  "kube-state-metrics-seed;metrics",
+						Regex:  new("kube-state-metrics-seed;metrics"),
 						Action: "keep",
 					},
 					{
@@ -648,7 +648,7 @@ var _ = Describe("KubeStateMetrics", func() {
 				},
 				MetricRelabelConfigs: []monitoringv1.RelabelConfig{{
 					SourceLabels: []monitoringv1.LabelName{"namespace"},
-					Regex:        `shoot-.+`,
+					Regex:        new(`shoot-.+`),
 					Action:       "drop",
 				}},
 			},
@@ -670,7 +670,7 @@ var _ = Describe("KubeStateMetrics", func() {
 							"__meta_kubernetes_service_label_component",
 							"__meta_kubernetes_service_port_name",
 						},
-						Regex:  "kube-state-metrics-runtime;metrics",
+						Regex:  new("kube-state-metrics-runtime;metrics"),
 						Action: "keep",
 					},
 					{
@@ -686,12 +686,12 @@ var _ = Describe("KubeStateMetrics", func() {
 				MetricRelabelConfigs: []monitoringv1.RelabelConfig{
 					{
 						SourceLabels: []monitoringv1.LabelName{"namespace"},
-						Regex:        `shoot-.+`,
+						Regex:        new(`shoot-.+`),
 						Action:       "drop",
 					},
 					{
 						SourceLabels: []monitoringv1.LabelName{"pod"},
-						Regex:        `^.+\.tf-pod.+$`,
+						Regex:        new(`^.+\.tf-pod.+$`),
 						Action:       "drop",
 					},
 				},
@@ -714,12 +714,12 @@ var _ = Describe("KubeStateMetrics", func() {
 							"__meta_kubernetes_service_label_component",
 							"__meta_kubernetes_service_port_name",
 						},
-						Regex:  "kube-state-metrics;metrics",
+						Regex:  new("kube-state-metrics;metrics"),
 						Action: "keep",
 					},
 					{
 						SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_service_label_type"},
-						Regex:        `(.+)`,
+						Regex:        new(`(.+)`),
 						Replacement:  new(`${1}`),
 						TargetLabel:  "type",
 					},
@@ -736,7 +736,7 @@ var _ = Describe("KubeStateMetrics", func() {
 				MetricRelabelConfigs: []monitoringv1.RelabelConfig{
 					{
 						SourceLabels: []monitoringv1.LabelName{"pod"},
-						Regex:        `^.+\.tf-pod.+$`,
+						Regex:        new(`^.+\.tf-pod.+$`),
 						Action:       "drop",
 					},
 				},

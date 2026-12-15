@@ -54,7 +54,7 @@ var _ = Describe("ScrapeConfigs", func() {
 									"__meta_kubernetes_service_name",
 									"__meta_kubernetes_service_port_name",
 								},
-								Regex:  "prometheus-cache;" + prometheus.ServicePorts().Web.Name,
+								Regex:  new("prometheus-cache;" + prometheus.ServicePorts().Web.Name),
 								Action: "keep",
 							},
 							{
@@ -89,30 +89,30 @@ var _ = Describe("ScrapeConfigs", func() {
 							{
 								SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_service_annotation_prometheus_io_scrape"},
 								Action:       "keep",
-								Regex:        `true`,
+								Regex:        new(`true`),
 							},
 							{
 								SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_service_annotation_prometheus_io_scheme"},
 								Action:       "replace",
-								Regex:        `(https?)`,
+								Regex:        new(`(https?)`),
 								TargetLabel:  "__scheme__",
 							},
 							{
 								SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_service_annotation_prometheus_io_path"},
 								Action:       "replace",
-								Regex:        `(.+)`,
+								Regex:        new(`(.+)`),
 								TargetLabel:  "__metrics_path__",
 							},
 							{
 								SourceLabels: []monitoringv1.LabelName{"__address__", "__meta_kubernetes_service_annotation_prometheus_io_port"},
 								Action:       "replace",
-								Regex:        `([^:]+)(?::\d+)?;(\d+)`,
+								Regex:        new(`([^:]+)(?::\d+)?;(\d+)`),
 								Replacement:  new("$1:$2"),
 								TargetLabel:  "__address__",
 							},
 							{
 								Action: "labelmap",
-								Regex:  `__meta_kubernetes_service_label_(.+)`,
+								Regex:  new(`__meta_kubernetes_service_label_(.+)`),
 							},
 							{
 								SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_service_name"},
@@ -122,7 +122,7 @@ var _ = Describe("ScrapeConfigs", func() {
 							{
 								SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_service_annotation_prometheus_io_name"},
 								Action:       "replace",
-								Regex:        `(.+)`,
+								Regex:        new(`(.+)`),
 								TargetLabel:  "job",
 							},
 							{
@@ -133,7 +133,7 @@ var _ = Describe("ScrapeConfigs", func() {
 						MetricRelabelConfigs: []monitoringv1.RelabelConfig{{
 							SourceLabels: []monitoringv1.LabelName{"__name__"},
 							Action:       "drop",
-							Regex:        `^rest_client_request_latency_seconds.+$`,
+							Regex:        new(`^rest_client_request_latency_seconds.+$`),
 						}},
 					},
 				},
@@ -154,7 +154,7 @@ var _ = Describe("ScrapeConfigs", func() {
 							},
 							{
 								Action: "labelmap",
-								Regex:  `__meta_kubernetes_service_label_(.+)`,
+								Regex:  new(`__meta_kubernetes_service_label_(.+)`),
 							},
 							{
 								SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_name"},
@@ -205,7 +205,7 @@ var _ = Describe("ScrapeConfigs", func() {
 							},
 							{
 								Action: "labelmap",
-								Regex:  `__meta_kubernetes_node_label_(.+)`,
+								Regex:  new(`__meta_kubernetes_node_label_(.+)`),
 							},
 							{
 								TargetLabel: "__address__",
@@ -213,7 +213,7 @@ var _ = Describe("ScrapeConfigs", func() {
 							},
 							{
 								SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_node_name"},
-								Regex:        `(.+)`,
+								Regex:        new(`(.+)`),
 								Replacement:  new(`/api/v1/nodes/${1}/proxy/metrics/cadvisor`),
 								TargetLabel:  "__metrics_path__",
 							},
@@ -226,49 +226,49 @@ var _ = Describe("ScrapeConfigs", func() {
 							{
 								SourceLabels: []monitoringv1.LabelName{"id"},
 								Action:       "replace",
-								Regex:        `^/system\.slice/(.+)\.service$`,
+								Regex:        new(`^/system\.slice/(.+)\.service$`),
 								TargetLabel:  "systemd_service_name",
 							},
 							{
 								SourceLabels: []monitoringv1.LabelName{"id"},
 								Action:       "replace",
-								Regex:        `^/system\.slice/(.+)\.service$`,
+								Regex:        new(`^/system\.slice/(.+)\.service$`),
 								Replacement:  new(`$1`),
 								TargetLabel:  "container",
 							},
 							{
 								SourceLabels: []monitoringv1.LabelName{"__name__"},
 								Action:       "keep",
-								Regex:        `^(container_cpu_cfs_periods_total|container_cpu_cfs_throttled_seconds_total|container_cpu_cfs_throttled_periods_total|container_cpu_usage_seconds_total|container_fs_inodes_total|container_fs_limit_bytes|container_fs_usage_bytes|container_fs_reads_total|container_fs_writes_total|container_last_seen|container_memory_working_set_bytes|container_network_receive_bytes_total|container_network_transmit_bytes_total)$`,
+								Regex:        new(`^(container_cpu_cfs_periods_total|container_cpu_cfs_throttled_seconds_total|container_cpu_cfs_throttled_periods_total|container_cpu_usage_seconds_total|container_fs_inodes_total|container_fs_limit_bytes|container_fs_usage_bytes|container_fs_reads_total|container_fs_writes_total|container_last_seen|container_memory_working_set_bytes|container_network_receive_bytes_total|container_network_transmit_bytes_total)$`),
 							},
 							{
 								SourceLabels: []monitoringv1.LabelName{"namespace"},
 								Action:       "keep",
-								Regex:        `(^$|^kube-system$)`,
+								Regex:        new(`(^$|^kube-system$)`),
 							},
 							{
 								SourceLabels: []monitoringv1.LabelName{"container", "__name__"},
 								Action:       "drop",
-								Regex:        `POD;(container_cpu_cfs_periods_total|container_cpu_cfs_throttled_seconds_total|container_cpu_cfs_throttled_periods_total|container_cpu_usage_seconds_total|container_fs_inodes_total|container_fs_limit_bytes|container_fs_usage_bytes|container_last_seen|container_memory_working_set_bytes)`,
+								Regex:        new(`POD;(container_cpu_cfs_periods_total|container_cpu_cfs_throttled_seconds_total|container_cpu_cfs_throttled_periods_total|container_cpu_usage_seconds_total|container_fs_inodes_total|container_fs_limit_bytes|container_fs_usage_bytes|container_last_seen|container_memory_working_set_bytes)`),
 							},
 							{
 								SourceLabels: []monitoringv1.LabelName{"__name__", "container", "interface", "id"},
 								Action:       "keep",
-								Regex:        `container_network.+;;(eth0;/.+|(en.+|tunl0|eth0);/)|.+;.+;.*;.*`,
+								Regex:        new(`container_network.+;;(eth0;/.+|(en.+|tunl0|eth0);/)|.+;.+;.*;.*`),
 							},
 							{
 								SourceLabels: []monitoringv1.LabelName{"__name__", "container", "interface"},
 								Action:       "drop",
-								Regex:        `container_network.+;POD;(.{5,}|tun0|en.+)`,
+								Regex:        new(`container_network.+;POD;(.{5,}|tun0|en.+)`),
 							},
 							{
 								SourceLabels: []monitoringv1.LabelName{"__name__", "id"},
-								Regex:        `container_network.+;/`,
+								Regex:        new(`container_network.+;/`),
 								Replacement:  new("true"),
 								TargetLabel:  "host_network",
 							},
 							{
-								Regex:  `^id$`,
+								Regex:  new(`^id$`),
 								Action: "labeldrop",
 							},
 						},
@@ -315,7 +315,7 @@ var _ = Describe("ScrapeConfigs", func() {
 							},
 							{
 								Action: "labelmap",
-								Regex:  `__meta_kubernetes_node_label_(.+)`,
+								Regex:  new(`__meta_kubernetes_node_label_(.+)`),
 							},
 							{
 								TargetLabel: "__address__",
@@ -323,7 +323,7 @@ var _ = Describe("ScrapeConfigs", func() {
 							},
 							{
 								SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_node_name"},
-								Regex:        `(.+)`,
+								Regex:        new(`(.+)`),
 								Replacement:  new(`/api/v1/nodes/${1}/proxy/metrics`),
 								TargetLabel:  "__metrics_path__",
 							},
@@ -336,12 +336,12 @@ var _ = Describe("ScrapeConfigs", func() {
 							{
 								SourceLabels: []monitoringv1.LabelName{"__name__"},
 								Action:       "keep",
-								Regex:        `^(kubelet_running_pods|process_max_fds|process_open_fds|kubelet_volume_stats_available_bytes|kubelet_volume_stats_capacity_bytes|kubelet_volume_stats_used_bytes|kubelet_image_pull_duration_seconds_bucket|kubelet_image_pull_duration_seconds_sum|kubelet_image_pull_duration_seconds_count)$`,
+								Regex:        new(`^(kubelet_running_pods|process_max_fds|process_open_fds|kubelet_volume_stats_available_bytes|kubelet_volume_stats_capacity_bytes|kubelet_volume_stats_used_bytes|kubelet_image_pull_duration_seconds_bucket|kubelet_image_pull_duration_seconds_sum|kubelet_image_pull_duration_seconds_count)$`),
 							},
 							{
 								SourceLabels: []monitoringv1.LabelName{"namespace"},
 								Action:       "keep",
-								Regex:        `(^$|^kube-system$)`,
+								Regex:        new(`(^$|^kube-system$)`),
 							},
 						},
 					},
@@ -417,7 +417,7 @@ var _ = Describe("ScrapeConfigs", func() {
 								},
 								{
 									Action: "labelmap",
-									Regex:  `__meta_kubernetes_node_label_(.+)`,
+									Regex:  new(`__meta_kubernetes_node_label_(.+)`),
 								},
 								{
 									TargetLabel: "__address__",
@@ -425,7 +425,7 @@ var _ = Describe("ScrapeConfigs", func() {
 								},
 								{
 									SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_node_name"},
-									Regex:        `(.+)`,
+									Regex:        new(`(.+)`),
 									Replacement:  new(`/api/v1/nodes/${1}:18888/proxy/metrics`),
 									TargetLabel:  "__metrics_path__",
 								},
@@ -438,7 +438,7 @@ var _ = Describe("ScrapeConfigs", func() {
 								{
 									SourceLabels: []monitoringv1.LabelName{"__name__"},
 									Action:       "keep",
-									Regex:        `^(otelcol_exporter_.*|otelcol_process_.*|otelcol_receiver_.*|otelcol_scraper_.*|otelcol_processor_*)$`,
+									Regex:        new(`^(otelcol_exporter_.*|otelcol_process_.*|otelcol_receiver_.*|otelcol_scraper_.*|otelcol_processor_*)$`),
 								},
 								{
 									Action: "keep",

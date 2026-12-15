@@ -109,7 +109,7 @@ func (f *fluentBit) Deploy(ctx context.Context) error {
 						},
 						{
 							Action: "labelmap",
-							Regex:  `__meta_kubernetes_pod_label_(.+)`,
+							Regex:  new(`__meta_kubernetes_pod_label_(.+)`),
 						},
 					},
 					MetricRelabelConfigs: monitoringutils.StandardMetricRelabelConfig(
@@ -146,7 +146,7 @@ func (f *fluentBit) Deploy(ctx context.Context) error {
 						},
 						{
 							Action: "labelmap",
-							Regex:  `__meta_kubernetes_pod_label_(.+)`,
+							Regex:  new(`__meta_kubernetes_pod_label_(.+)`),
 						},
 					},
 					MetricRelabelConfigs: monitoringutils.StandardMetricRelabelConfig(

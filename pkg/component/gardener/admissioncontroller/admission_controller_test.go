@@ -785,7 +785,7 @@ func serviceMonitor(namespace string) *monitoringv1.ServiceMonitor {
 				MetricRelabelConfigs: []monitoringv1.RelabelConfig{{
 					SourceLabels: []monitoringv1.LabelName{"__name__"},
 					Action:       "keep",
-					Regex:        `^(gardener_admission_controller_.+|rest_client_.+|controller_runtime_.+|go_.+)$`,
+					Regex:        new(`^(gardener_admission_controller_.+|rest_client_.+|controller_runtime_.+|go_.+)$`),
 				}},
 			}},
 		},

@@ -251,7 +251,7 @@ var _ = Describe("OpenTelemetry Collector", func() {
 						},
 						{
 							Action: "labelmap",
-							Regex:  `__meta_kubernetes_service_label_(.+)`,
+							Regex:  new(`__meta_kubernetes_service_label_(.+)`),
 						},
 					},
 					MetricRelabelConfigs: monitoringutils.StandardMetricRelabelConfig(allowedMetrics...),

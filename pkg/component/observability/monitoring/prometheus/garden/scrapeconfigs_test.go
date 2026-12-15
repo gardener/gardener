@@ -101,7 +101,7 @@ metric_relabel_configs:
 					MetricRelabelConfigs: []monitoringv1.RelabelConfig{{
 						SourceLabels: []monitoringv1.LabelName{"__name__"},
 						Action:       "keep",
-						Regex:        `^(prometheus_(.+))$`,
+						Regex:        new(`^(prometheus_(.+))$`),
 					}},
 				},
 			}

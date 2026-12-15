@@ -390,7 +390,7 @@ var _ = Describe("Terminal", func() {
 					MetricRelabelConfigs: []monitoringv1.RelabelConfig{
 						{
 							Action: "labeldrop",
-							Regex:  `url`,
+							Regex:  new(`url`),
 						},
 					},
 				}},
