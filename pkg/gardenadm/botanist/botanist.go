@@ -496,6 +496,56 @@ func ValidateShootStateForInit(resources gardenadm.Resources) error {
 	return nil
 }
 
+// ValidateBackupResourcesForRestore validates that the BackupBucket and BackupEntry manifests exported by
+// `gardenadm discover existing` are present if the Shoot has a backup configuration, and that they are consistent with
+// the Shoot. The etcd backup location is derived from the Shoot (`<BackupEntryName>/etcd-main` in the bucket), so
+// imported objects with diverging names would point `gardenadm restore` to a different location than the one the
+// etcd backup was taken from. Hence, we fail instead of silently using or ignoring them.
+func (b *GardenadmBotanist) ValidateBackupResourcesForRestore() error {
+	backupConfig := v1beta1helper.GetBackupConfigForShoot(b.Shoot.GetInfo(), nil)
+	if backupConfig == nil {
+		return nil
+	}
+
+	backupBucket, backupEntry := b.Resources.BackupBucket, b.Resources.BackupEntry
+	if backupBucket == nil || backupEntry == nil {
+		return fmt.Errorf("shoot has a backup configuration, but the config directory is missing the exported " +
+			"core.gardener.cloud/v1beta1.BackupBucket and/or BackupEntry manifests (they are usually exported by " +
+			"`gardenadm discover existing`, make sure both are present)")
+	}
+
+	// Same naming rule as for computing the BackupBucket (see `DefaultCoreBackupBucket`): the bucket name from the
+	// backup configuration if set, the Shoot status UID otherwise.
+	expectedBucketName := string(b.Shoot.GetInfo().Status.UID)
+	if backupConfig.BucketName != nil {
+		expectedBucketName = *backupConfig.BucketName
+	}
+	if backupBucket.Name != expectedBucketName {
+		return fmt.Errorf("name of the imported BackupBucket (%q) does not match the name derived from the Shoot (%q)", backupBucket.Name, expectedBucketName)
+	}
+	// The BackupBucket and BackupEntry reconcilers dereference `spec.credentialsRef` without a nil check. A manifest
+	// without it (e.g. hand-edited) would make them panic, hence we fail early with a clear error.
+	if backupBucket.Spec.CredentialsRef == nil {
+		return fmt.Errorf("the imported BackupBucket %q has no spec.credentialsRef", backupBucket.Name)
+	}
+	// The etcd backup configuration takes the provider from the Shoot (see `Botanist.DeployEtcd`), while the extension
+	// BackupBucket is reconciled from the imported bucket. Both must agree on the provider.
+	if backupBucket.Spec.Provider.Type != backupConfig.Provider {
+		return fmt.Errorf("provider type of the imported BackupBucket (%q) does not match the provider of the Shoot's backup configuration (%q)", backupBucket.Spec.Provider.Type, backupConfig.Provider)
+	}
+	if backupEntry.Name != b.Shoot.BackupEntryName {
+		return fmt.Errorf("name of the imported BackupEntry (%q) does not match the name derived from the Shoot (%q)", backupEntry.Name, b.Shoot.BackupEntryName)
+	}
+	if backupEntry.Namespace != b.Shoot.GetInfo().Namespace {
+		return fmt.Errorf("namespace of the imported BackupEntry (%q) does not match the Shoot namespace (%q)", backupEntry.Namespace, b.Shoot.GetInfo().Namespace)
+	}
+	if backupEntry.Spec.BucketName != backupBucket.Name {
+		return fmt.Errorf("bucket name of the imported BackupEntry (%q) does not match the name of the imported BackupBucket (%q)", backupEntry.Spec.BucketName, backupBucket.Name)
+	}
+
+	return nil
+}
+
 func shootUID(fs afero.Afero) (types.UID, error) {
 	var (
 		path                    = filepath.Join(string(filepath.Separator), GardenadmBaseDir, shootUIDFileName)

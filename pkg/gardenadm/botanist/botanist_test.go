@@ -16,12 +16,16 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/spf13/afero"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	securityv1alpha1 "github.com/gardener/gardener/pkg/apis/security/v1alpha1"
 	"github.com/gardener/gardener/pkg/gardenadm"
 	. "github.com/gardener/gardener/pkg/gardenadm/botanist"
+	"github.com/gardener/gardener/pkg/gardenlet/operation"
+	botanistpkg "github.com/gardener/gardener/pkg/gardenlet/operation/botanist"
+	shootpkg "github.com/gardener/gardener/pkg/gardenlet/operation/shoot"
 	"github.com/gardener/gardener/pkg/utils/test"
 )
 
@@ -345,6 +349,127 @@ status:
 			Expect(err).NotTo(HaveOccurred())
 
 			Expect(b.GardenClient.Get(ctx, client.ObjectKey{Name: "local"}, &securityv1alpha1.WorkloadIdentity{})).To(Succeed())
+		})
+	})
+
+	Describe("#ValidateBackupResourcesForRestore", func() {
+		const (
+			shootUID    = "some-uid"
+			namespace   = "garden-gardenadm"
+			backupEntry = "kube-system--some-uid"
+		)
+
+		var (
+			b *GardenadmBotanist
+		)
+
+		BeforeEach(func() {
+			shoot := &gardencorev1beta1.Shoot{
+				ObjectMeta: metav1.ObjectMeta{Name: "gardenadm", Namespace: namespace},
+				Spec: gardencorev1beta1.ShootSpec{
+					Provider: gardencorev1beta1.Provider{
+						Workers: []gardencorev1beta1.Worker{{
+							Name:         "control-plane",
+							ControlPlane: &gardencorev1beta1.WorkerControlPlane{Backup: &gardencorev1beta1.Backup{Provider: "local"}},
+						}},
+					},
+				},
+				Status: gardencorev1beta1.ShootStatus{UID: shootUID},
+			}
+
+			s := &shootpkg.Shoot{BackupEntryName: backupEntry}
+			s.SetInfo(shoot)
+
+			b = &GardenadmBotanist{
+				Botanist: &botanistpkg.Botanist{Operation: &operation.Operation{Shoot: s}},
+				Resources: gardenadm.Resources{
+					BackupBucket: &gardencorev1beta1.BackupBucket{
+						ObjectMeta: metav1.ObjectMeta{Name: shootUID},
+						Spec: gardencorev1beta1.BackupBucketSpec{
+							Provider:       gardencorev1beta1.BackupBucketProvider{Type: "local"},
+							CredentialsRef: &corev1.ObjectReference{APIVersion: "v1", Kind: "Secret", Name: "backup-creds", Namespace: "garden"},
+						},
+					},
+					BackupEntry: &gardencorev1beta1.BackupEntry{
+						ObjectMeta: metav1.ObjectMeta{Name: backupEntry, Namespace: namespace},
+						Spec:       gardencorev1beta1.BackupEntrySpec{BucketName: shootUID},
+					},
+				},
+			}
+		})
+
+		It("should succeed if both objects are present and consistent", func() {
+			Expect(b.ValidateBackupResourcesForRestore()).To(Succeed())
+		})
+
+		It("should succeed without objects if the shoot has no backup configuration", func() {
+			shoot := b.Shoot.GetInfo().DeepCopy()
+			shoot.Spec.Provider.Workers[0].ControlPlane.Backup = nil
+			b.Shoot.SetInfo(shoot)
+			b.Resources.BackupBucket = nil
+			b.Resources.BackupEntry = nil
+
+			Expect(b.ValidateBackupResourcesForRestore()).To(Succeed())
+		})
+
+		It("should fail if the BackupBucket is missing", func() {
+			b.Resources.BackupBucket = nil
+			Expect(b.ValidateBackupResourcesForRestore()).To(MatchError(ContainSubstring("missing the exported")))
+		})
+
+		It("should fail if the BackupEntry is missing", func() {
+			b.Resources.BackupEntry = nil
+			Expect(b.ValidateBackupResourcesForRestore()).To(MatchError(ContainSubstring("missing the exported")))
+		})
+
+		It("should fail if the BackupBucket name does not match the shoot status UID", func() {
+			b.Resources.BackupBucket.Name = "other"
+			Expect(b.ValidateBackupResourcesForRestore()).To(MatchError(ContainSubstring("name of the imported BackupBucket")))
+		})
+
+		When("the backup configuration specifies a bucket name", func() {
+			const bucketName = "relocated-bucket"
+
+			BeforeEach(func() {
+				shoot := b.Shoot.GetInfo().DeepCopy()
+				shoot.Spec.Provider.Workers[0].ControlPlane.Backup.BucketName = new(bucketName)
+				b.Shoot.SetInfo(shoot)
+			})
+
+			It("should succeed if the objects use the configured bucket name", func() {
+				b.Resources.BackupBucket.Name = bucketName
+				b.Resources.BackupEntry.Spec.BucketName = bucketName
+				Expect(b.ValidateBackupResourcesForRestore()).To(Succeed())
+			})
+
+			It("should fail if the BackupBucket is named after the shoot status UID", func() {
+				Expect(b.ValidateBackupResourcesForRestore()).To(MatchError(ContainSubstring(`name of the imported BackupBucket ("some-uid") does not match the name derived from the Shoot ("relocated-bucket")`)))
+			})
+		})
+
+		It("should fail if the BackupBucket has no credentialsRef", func() {
+			b.Resources.BackupBucket.Spec.CredentialsRef = nil
+			Expect(b.ValidateBackupResourcesForRestore()).To(MatchError(ContainSubstring("has no spec.credentialsRef")))
+		})
+
+		It("should fail if the BackupBucket provider type does not match the Shoot's backup configuration", func() {
+			b.Resources.BackupBucket.Spec.Provider.Type = "other"
+			Expect(b.ValidateBackupResourcesForRestore()).To(MatchError(ContainSubstring(`provider type of the imported BackupBucket ("other") does not match the provider of the Shoot's backup configuration ("local")`)))
+		})
+
+		It("should fail if the BackupEntry name does not match the shoot", func() {
+			b.Resources.BackupEntry.Name = "other"
+			Expect(b.ValidateBackupResourcesForRestore()).To(MatchError(ContainSubstring("name of the imported BackupEntry")))
+		})
+
+		It("should fail if the BackupEntry namespace does not match the shoot", func() {
+			b.Resources.BackupEntry.Namespace = "other"
+			Expect(b.ValidateBackupResourcesForRestore()).To(MatchError(ContainSubstring("namespace of the imported BackupEntry")))
+		})
+
+		It("should fail if the BackupEntry references a different bucket", func() {
+			b.Resources.BackupEntry.Spec.BucketName = "other"
+			Expect(b.ValidateBackupResourcesForRestore()).To(MatchError(ContainSubstring("bucket name of the imported BackupEntry")))
 		})
 	})
 

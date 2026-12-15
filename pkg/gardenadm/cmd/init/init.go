@@ -378,6 +378,12 @@ func BootstrapControlPlane(ctx context.Context, opts *Options, backupDataPath, p
 
 	b.IsRestore = isRestore
 
+	if isRestore {
+		if err := b.ValidateBackupResourcesForRestore(); err != nil {
+			return nil, err
+		}
+	}
+
 	kubeconfigFileExists, err := b.FS.Exists(botanist.PathKubeconfig)
 	if err != nil {
 		return nil, fmt.Errorf("failed checking whether kubeconfig file %s exists: %w", botanist.PathKubeconfig, err)
