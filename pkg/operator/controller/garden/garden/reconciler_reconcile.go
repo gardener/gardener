@@ -1373,9 +1373,8 @@ func (r *Reconciler) deployGardenerDashboard(ctx context.Context, dashboard gard
 		}
 	}
 
-	// The dashboard never creates the announcement ConfigMap itself and its content is managed by dashboard editors.
-	// Hence, it is only created if it does not exist yet and deliberately not part of a ManagedResource, since
-	// gardener-resource-manager would revert the changes made by the editors.
+	// The ConfigMap is edited via the dashboard UI,
+	// so we only create it if it doesn't exist yet
 	announcementConfigMap := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      gardenerdashboard.AnnouncementConfigMapName,
@@ -1387,9 +1386,12 @@ func (r *Reconciler) deployGardenerDashboard(ctx context.Context, dashboard gard
 			return fmt.Errorf("failed checking whether dashboard announcement ConfigMap exists in virtual garden: %w", err)
 		}
 
-		announcementConfigMap.Data = map[string]string{
-			"announcements": "- message: \"\"\n  type: \"\"\n  identifier: \"\"\n",
+		announcements, err := yaml.Marshal([]map[string]string{{"message": "", "type": "", "identifier": ""}})
+		if err != nil {
+			return fmt.Errorf("failed marshalling the initial dashboard announcements: %w", err)
 		}
+
+		announcementConfigMap.Data = map[string]string{"announcements": string(announcements)}
 		if err := virtualGardenClient.Create(ctx, announcementConfigMap); err != nil {
 			return fmt.Errorf("failed creating dashboard announcement ConfigMap in virtual garden: %w", err)
 		}

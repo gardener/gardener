@@ -31,8 +31,7 @@ const (
 	announcementRoleName        = "gardener.cloud:system:dashboard-announcements"
 	announcementRoleBindingName = "gardener.cloud:system:dashboard-announcements"
 
-	// AnnouncementConfigMapName is the name of the ConfigMap in the 'garden' namespace of the virtual garden that
-	// holds the announcement banner of the dashboard.
+	// AnnouncementConfigMapName is the name of the dashboard announcement ConfigMap in the 'garden' namespace.
 	AnnouncementConfigMapName = "dashboard-announcements"
 )
 
