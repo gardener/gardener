@@ -134,7 +134,7 @@ var _ = Describe("ProjectRBAC", func() {
 					APIGroups:     []string{gardencorev1beta1.SchemeGroupVersion.Group},
 					Resources:     []string{"projects"},
 					ResourceNames: []string{projectName},
-					Verbs:         []string{"get", "patch", "manage-members", "update", "delete"},
+					Verbs:         []string{"get", "patch", "manage-members", "update", "delete", "modify-self"},
 				},
 			},
 		}
@@ -235,7 +235,7 @@ var _ = Describe("ProjectRBAC", func() {
 					APIGroups:     []string{gardencorev1beta1.SchemeGroupVersion.Group},
 					Resources:     []string{"projects"},
 					ResourceNames: []string{projectName},
-					Verbs:         []string{"get", "patch", "update", "delete"},
+					Verbs:         []string{"get", "patch", "update", "delete", "modify-self"},
 				},
 			},
 		}

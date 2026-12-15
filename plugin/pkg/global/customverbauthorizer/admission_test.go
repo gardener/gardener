@@ -656,6 +656,144 @@ var _ = Describe("customverbauthorizer", func() {
 				})
 			})
 
+			Context("own role changes", func() {
+				const (
+					ownRolesForbidden      = "not allowed to change their own roles"
+					humanMembersForbidden  = "not allowed to manage human users or groups"
+					elevatedRolesForbidden = "not allowed to add roles beyond their own assigned ones"
+				)
+
+				DescribeTable("should require modify-self when becoming owner",
+					func(ownerInitiallySet, selfModifyAllowed bool) {
+						if ownerInitiallySet {
+							project.Spec.Owner = &rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "owner"}
+						}
+						oldProject := project.DeepCopy()
+						project.Spec.Owner = &rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: userInfo.GetName()}
+						// Becoming owner adds membership roles even when the old owner is nil.
+						manageMembersAttributes := authorizeAttributes
+						manageMembersAttributes.Verb = CustomVerbProjectManageMembers
+						auth.EXPECT().Authorize(ctx, manageMembersAttributes).Return(authorizer.DecisionAllow, "", nil)
+						selfModifyAttributes := authorizeAttributes
+						selfModifyAttributes.Verb = CustomVerbProjectSelfModify
+						decision := authorizer.DecisionDeny
+						if selfModifyAllowed {
+							decision = authorizer.DecisionAllow
+						}
+						auth.EXPECT().Authorize(ctx, selfModifyAttributes).Return(decision, "", nil)
+						attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
+						if selfModifyAllowed {
+							Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
+						} else {
+							Expect(admissionHandler.Validate(ctx, attrs, nil)).To(MatchError(ContainSubstring(ownRolesForbidden)))
+						}
+					},
+					Entry("existing owner with modify-self", true, true),
+					Entry("existing owner without modify-self", true, false),
+					Entry("ownerless project with modify-self", false, true),
+					Entry("ownerless project without modify-self", false, false),
+				)
+
+				DescribeTable("should check modify-self and manage-members permissions independently for own role changes",
+					func(requester user.Info, subject rbacv1.Subject, oldRoles, newRoles []string, manageMembersAllowed, selfModifyAllowed bool, expectedError string) {
+						userInfo = requester
+						project.Spec.Owner = &rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "owner"}
+						if oldRoles != nil {
+							project.Spec.Members = []core.ProjectMember{{Subject: subject, Roles: oldRoles}}
+						}
+						oldProject := project.DeepCopy()
+						project.Spec.Members = nil
+						if newRoles != nil {
+							project.Spec.Members = []core.ProjectMember{{Subject: subject, Roles: newRoles}}
+						}
+						authorizeAttributes.User = userInfo
+						authorizeAttributes.Verb = CustomVerbProjectManageMembers
+						decision := authorizer.DecisionDeny
+						if manageMembersAllowed {
+							decision = authorizer.DecisionAllow
+						}
+						auth.EXPECT().Authorize(ctx, authorizeAttributes).Return(decision, "", nil).AnyTimes()
+						selfModifyAttributes := authorizeAttributes
+						selfModifyAttributes.Verb = CustomVerbProjectSelfModify
+						selfModifyDecision := authorizer.DecisionDeny
+						if selfModifyAllowed {
+							selfModifyDecision = authorizer.DecisionAllow
+						}
+						auth.EXPECT().Authorize(ctx, selfModifyAttributes).Return(selfModifyDecision, "", nil).AnyTimes()
+						attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
+						if expectedError != "" {
+							Expect(admissionHandler.Validate(ctx, attrs, nil)).To(MatchError(ContainSubstring(expectedError)))
+						} else {
+							Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
+						}
+					},
+					Entry("adding own roles without modify-self", &user.DefaultInfo{Name: "foo"}, rbacv1.Subject{Kind: rbacv1.UserKind, Name: "foo"}, nil, []string{"admin"}, true, false, ownRolesForbidden),
+					Entry("globally authorized nonmember can add themselves", &user.DefaultInfo{Name: "foo", Groups: []string{"system:masters"}}, rbacv1.Subject{Kind: rbacv1.UserKind, Name: "foo"}, nil, []string{"admin"}, true, true, ""),
+					Entry("changing own roles with both permissions", &user.DefaultInfo{Name: "foo"}, rbacv1.Subject{Kind: rbacv1.UserKind, Name: "foo"}, []string{"admin"}, []string{"uam"}, true, true, ""),
+					Entry("existing admin membership does not bypass modify-self", &user.DefaultInfo{Name: "foo"}, rbacv1.Subject{Kind: rbacv1.UserKind, Name: "foo"}, []string{"admin"}, []string{"admin", "uam"}, true, false, ownRolesForbidden),
+					Entry("removing own roles with both permissions", &user.DefaultInfo{Name: "foo"}, rbacv1.Subject{Kind: rbacv1.UserKind, Name: "foo"}, []string{"admin"}, nil, true, true, ""),
+					Entry("reordering own roles without either permission", &user.DefaultInfo{Name: "foo"}, rbacv1.Subject{Kind: rbacv1.UserKind, Name: "foo"}, []string{"admin", "viewer"}, []string{"viewer", "admin"}, false, false, ""),
+					Entry("adding oneself without roles", &user.DefaultInfo{Name: "foo"}, rbacv1.Subject{Kind: rbacv1.UserKind, Name: "foo"}, nil, []string{}, true, false, ""),
+					Entry("adding own group roles without modify-self", &user.DefaultInfo{Name: "foo", Groups: []string{"admins"}}, rbacv1.Subject{Kind: rbacv1.GroupKind, Name: "admins"}, nil, []string{"admin"}, true, false, ownRolesForbidden),
+					Entry("changing own group roles with both permissions", &user.DefaultInfo{Name: "foo", Groups: []string{"admins"}}, rbacv1.Subject{Kind: rbacv1.GroupKind, Name: "admins"}, []string{"admin"}, []string{"uam"}, true, true, ""),
+					Entry("a group sharing the username", &user.DefaultInfo{Name: "foo"}, rbacv1.Subject{Kind: rbacv1.GroupKind, Name: "foo"}, []string{"admin"}, []string{"uam"}, true, false, ""),
+					Entry("a user sharing a group name", &user.DefaultInfo{Name: "foo", Groups: []string{"admins"}}, rbacv1.Subject{Kind: rbacv1.UserKind, Name: "admins"}, nil, []string{"admin"}, true, false, ""),
+					Entry("adding own service account roles without modify-self", &user.DefaultInfo{Name: "system:serviceaccount:garden-dummy:robot"}, rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: "garden-dummy", Name: "robot"}, nil, []string{"admin"}, true, false, ownRolesForbidden),
+					Entry("changing own service account roles with both permissions", &user.DefaultInfo{Name: "system:serviceaccount:garden-dummy:robot"}, rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: "garden-dummy", Name: "robot"}, []string{"admin"}, []string{"uam"}, true, true, ""),
+					Entry("a service account in a different namespace", &user.DefaultInfo{Name: "system:serviceaccount:other:robot"}, rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: "garden-dummy", Name: "robot"}, []string{"admin"}, []string{"uam"}, true, false, ""),
+					Entry("a service account sharing the username", &user.DefaultInfo{Name: "foo"}, rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: "garden-dummy", Name: "foo"}, nil, []string{"admin"}, true, false, ""),
+
+					Entry("human admin cannot grant themselves uam without manage-members", &user.DefaultInfo{Name: "foo"}, rbacv1.Subject{Kind: rbacv1.UserKind, Name: "foo"}, []string{"admin"}, []string{"admin", "uam"}, false, true, humanMembersForbidden),
+					Entry("human admin cannot self-demote without manage-members", &user.DefaultInfo{Name: "foo"}, rbacv1.Subject{Kind: rbacv1.UserKind, Name: "foo"}, []string{"admin", "serviceaccountmanager"}, []string{"admin"}, false, true, humanMembersForbidden),
+					Entry("human admin cannot remove their membership without manage-members", &user.DefaultInfo{Name: "foo"}, rbacv1.Subject{Kind: rbacv1.UserKind, Name: "foo"}, []string{"admin"}, nil, false, true, humanMembersForbidden),
+					Entry("group admin cannot self-promote without manage-members", &user.DefaultInfo{Name: "foo", Groups: []string{"admins"}}, rbacv1.Subject{Kind: rbacv1.GroupKind, Name: "admins"}, []string{"admin"}, []string{"admin", "uam"}, false, true, humanMembersForbidden),
+					Entry("group admin cannot self-demote without manage-members", &user.DefaultInfo{Name: "foo", Groups: []string{"admins"}}, rbacv1.Subject{Kind: rbacv1.GroupKind, Name: "admins"}, []string{"admin", "serviceaccountmanager"}, []string{"admin"}, false, true, humanMembersForbidden),
+					Entry("service account admin cannot grant themselves uam without manage-members", &user.DefaultInfo{Name: "system:serviceaccount:garden-dummy:robot"}, rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: "garden-dummy", Name: "robot"}, []string{"admin"}, []string{"admin", "uam"}, false, true, elevatedRolesForbidden),
+					Entry("service account admin can self-demote without manage-members", &user.DefaultInfo{Name: "system:serviceaccount:garden-dummy:robot"}, rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: "garden-dummy", Name: "robot"}, []string{"admin", "serviceaccountmanager"}, []string{"admin"}, false, true, ""),
+					Entry("service account admin can remove their membership without manage-members", &user.DefaultInfo{Name: "system:serviceaccount:garden-dummy:robot"}, rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: "garden-dummy", Name: "robot"}, []string{"admin"}, nil, false, true, ""),
+					Entry("service account admin can assign themselves viewer without manage-members", &user.DefaultInfo{Name: "system:serviceaccount:garden-dummy:robot"}, rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: "garden-dummy", Name: "robot"}, []string{"admin"}, []string{"admin", "viewer"}, false, true, ""),
+					Entry("service account self-demotion still requires modify-self", &user.DefaultInfo{Name: "system:serviceaccount:garden-dummy:robot"}, rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: "garden-dummy", Name: "robot"}, []string{"admin", "serviceaccountmanager"}, []string{"admin"}, false, false, ownRolesForbidden),
+					Entry("human admin with uam can self-promote", &user.DefaultInfo{Name: "foo"}, rbacv1.Subject{Kind: rbacv1.UserKind, Name: "foo"}, []string{"admin", "uam"}, []string{"admin", "uam", "serviceaccountmanager"}, true, true, ""),
+					Entry("service account admin with uam can self-promote", &user.DefaultInfo{Name: "system:serviceaccount:garden-dummy:robot"}, rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: "garden-dummy", Name: "robot"}, []string{"admin", "uam"}, []string{"admin", "uam", "serviceaccountmanager"}, true, true, ""),
+					Entry("human uam without modify-self cannot self-promote", &user.DefaultInfo{Name: "foo"}, rbacv1.Subject{Kind: rbacv1.UserKind, Name: "foo"}, []string{"uam"}, []string{"uam", "admin"}, true, false, ownRolesForbidden),
+					Entry("service account uam without modify-self cannot self-promote", &user.DefaultInfo{Name: "system:serviceaccount:garden-dummy:robot"}, rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: "garden-dummy", Name: "robot"}, []string{"uam"}, []string{"uam", "admin"}, true, false, ownRolesForbidden),
+				)
+
+				DescribeTable("should treat ServiceAccount and User representations of the requester as equivalent",
+					func(oldSubject, newSubject rbacv1.Subject, oldRoles, newRoles []string, expectedError string) {
+						userInfo = &user.DefaultInfo{Name: "system:serviceaccount:garden-dummy:robot"}
+						project.Spec.Owner = &rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "owner"}
+						project.Spec.Members = []core.ProjectMember{{Subject: oldSubject, Roles: oldRoles}}
+						oldProject := project.DeepCopy()
+						project.Spec.Members = []core.ProjectMember{{Subject: newSubject, Roles: newRoles}}
+
+						authorizeAttributes.User = userInfo
+						authorizeAttributes.Verb = CustomVerbProjectManageMembers
+						auth.EXPECT().Authorize(ctx, authorizeAttributes).Return(authorizer.DecisionAllow, "", nil).AnyTimes()
+						selfModifyAttributes := authorizeAttributes
+						selfModifyAttributes.Verb = CustomVerbProjectSelfModify
+						auth.EXPECT().Authorize(ctx, selfModifyAttributes).Return(authorizer.DecisionDeny, "", nil).AnyTimes()
+
+						attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
+						if expectedError != "" {
+							Expect(admissionHandler.Validate(ctx, attrs, nil)).To(MatchError(ContainSubstring(expectedError)))
+						} else {
+							Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
+						}
+					},
+					Entry("switching own representation without changing roles does not require modify-self",
+						rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: "garden-dummy", Name: "robot"},
+						rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "system:serviceaccount:garden-dummy:robot"},
+						[]string{"uam"}, []string{"uam"}, "",
+					),
+					Entry("switching own representation while adding a role still requires modify-self",
+						rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: "garden-dummy", Name: "robot"},
+						rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "system:serviceaccount:garden-dummy:robot"},
+						[]string{"uam"}, []string{"uam", "admin"}, ownRolesForbidden,
+					),
+				)
+			})
+
 			Context("owner configuration", func() {
 				Context("CREATE", func() {
 					It("should allow setting the owner", func() {
@@ -673,6 +811,20 @@ var _ = Describe("customverbauthorizer", func() {
 					It("should succeed without owner change", func() {
 						project.Spec.Owner = &rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: userInfo.GetName()}
 						oldProject := project.DeepCopy()
+
+						attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
+						Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
+					})
+
+					It("should allow changing the owner for owner", func() {
+						auth.EXPECT().Authorize(ctx, authorizeAttributes).Return(authorizer.DecisionAllow, "", nil)
+						// Transferring ownership removes the requester's own owner role.
+						selfModifyAttributes := authorizeAttributes
+						selfModifyAttributes.Verb = CustomVerbProjectSelfModify
+						auth.EXPECT().Authorize(ctx, selfModifyAttributes).Return(authorizer.DecisionAllow, "", nil)
+						project.Spec.Owner = &rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: userInfo.GetName()}
+						oldProject := project.DeepCopy()
+						project.Spec.Owner = &rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "new-owner"}
 
 						attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
 						Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
