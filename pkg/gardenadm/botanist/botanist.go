@@ -16,6 +16,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/uuid"
 	"k8s.io/client-go/rest"
@@ -29,6 +30,7 @@ import (
 	gardenletconfigv1alpha1 "github.com/gardener/gardener/pkg/apis/config/gardenlet/v1alpha1"
 	gardencorev1 "github.com/gardener/gardener/pkg/apis/core/v1"
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
+	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
 	"github.com/gardener/gardener/pkg/client/kubernetes"
 	fakekubernetes "github.com/gardener/gardener/pkg/client/kubernetes/fake"
@@ -333,6 +335,15 @@ func initializeFakeGardenResources(
 		objects = append(objects, resources.ShootState.DeepCopy())
 	}
 
+	// BackupBucket/BackupEntry are only provided for `gardenadm restore` (exported by `gardenadm discover existing`).
+	// `gardenadm init` computes them instead and does not need them.
+	if resources.BackupBucket != nil {
+		objects = append(objects, importedBackupBucket(resources.BackupBucket))
+	}
+	if resources.BackupEntry != nil {
+		objects = append(objects, importedBackupEntry(resources.BackupEntry, resources.Shoot))
+	}
+
 	for _, obj := range objects {
 		if err := gardenClient.Create(ctx, obj); client.IgnoreAlreadyExists(err) != nil {
 			return fmt.Errorf("failed creating %T %s: %w", obj, obj.GetName(), err)
@@ -340,6 +351,47 @@ func initializeFakeGardenResources(
 	}
 
 	return nil
+}
+
+// importedBackupBucket prepares the exported BackupBucket for being used in the fake garden client. The object is used as
+// is (spec, labels, annotations), except for:
+//   - status: it describes the state of the source environment and must not leak into the restore, so that the
+//     reconciliation starts as for a new object.
+//   - spec.seedName: gardenadm has no Seed, hence the in-process reconciler is responsible for the object (same as
+//     `.Deploy()` of the BackupBucket component, which only sets it if a Seed is present).
+//   - the `gardener.cloud/operation` and `gardener.cloud/timestamp` annotations: they describe an operation requested in
+//     the source environment (e.g. `migrate`) and take precedence over the status when computing the operation type, so
+//     they must not leak into the restore.
+func importedBackupBucket(in *gardencorev1beta1.BackupBucket) *gardencorev1beta1.BackupBucket {
+	out := in.DeepCopy()
+	out.Status = gardencorev1beta1.BackupBucketStatus{}
+	out.Spec.SeedName = nil
+	removeOperationAnnotations(out)
+	return out
+}
+
+// importedBackupEntry prepares the exported BackupEntry for being used in the fake garden client. Same as for the
+// BackupBucket, the status is dropped, spec.seedName is cleared (self-hosted shoots have no seed), and the operation
+// annotations are removed. Additionally, the owner reference to the Shoot is re-applied since `gardenadm discover
+// existing` drops all owner references, but the BackupEntry reconciler reads the Shoot name from it.
+func importedBackupEntry(in *gardencorev1beta1.BackupEntry, shoot *gardencorev1beta1.Shoot) *gardencorev1beta1.BackupEntry {
+	out := in.DeepCopy()
+	out.Status = gardencorev1beta1.BackupEntryStatus{}
+	out.Spec.SeedName = nil
+	removeOperationAnnotations(out)
+
+	ownerRef := metav1.NewControllerRef(shoot, gardencorev1beta1.SchemeGroupVersion.WithKind("Shoot"))
+	ownerRef.BlockOwnerDeletion = new(false)
+	out.OwnerReferences = []metav1.OwnerReference{*ownerRef}
+
+	return out
+}
+
+func removeOperationAnnotations(obj client.Object) {
+	annotations := obj.GetAnnotations()
+	delete(annotations, v1beta1constants.GardenerOperation)
+	delete(annotations, v1beta1constants.GardenerTimestamp)
+	obj.SetAnnotations(annotations)
 }
 
 func newFakeGardenClient() client.Client {
