@@ -1263,9 +1263,58 @@ Foj/rmOanFj5g6QF3GRDrqaNc1GNEXDU6fW7JsTx6+Anj1M/aDNxOXYqIqUN0s3d
 						}))
 					})
 
+					It("should return an error because decoding the object failed", func() {
+						request.Name = "self-hosted-shoot-" + shootName
+						request.Namespace = shootNamespace
+						request.Object.Raw = []byte(`{]`)
+
+						Expect(handler.Handle(ctx, request)).To(Equal(admission.Response{
+							AdmissionResponse: admissionv1.AdmissionResponse{
+								Allowed: false,
+								Result: &metav1.Status{
+									Code:    int32(http.StatusBadRequest),
+									Message: "couldn't get version/kind; json parse error: invalid character ']' looking for beginning of object key string",
+								},
+							},
+						}))
+					})
+
+					It("should forbid the request because the operation annotation is set to force-redeploy", func() {
+						request.Name = "self-hosted-shoot-" + shootName
+						request.Namespace = shootNamespace
+						objData, err := runtime.Encode(encoder, &seedmanagementv1alpha1.Gardenlet{
+							ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{"gardener.cloud/operation": "force-redeploy"}},
+						})
+						Expect(err).NotTo(HaveOccurred())
+						request.Object.Raw = objData
+
+						response := handler.Handle(ctx, request)
+						Expect(response.Allowed).To(BeFalse())
+						Expect(response.Result.Code).To(Equal(int32(http.StatusForbidden)))
+						Expect(response.Result.Message).To(ContainSubstring(`must not set the "gardener.cloud/operation" annotation to "force-redeploy" on Gardenlet`))
+					})
+
+					It("should forbid the request because the operation annotation is set to renew-kubeconfig", func() {
+						request.Name = "self-hosted-shoot-" + shootName
+						request.Namespace = shootNamespace
+						objData, err := runtime.Encode(encoder, &seedmanagementv1alpha1.Gardenlet{
+							ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{"gardener.cloud/operation": "renew-kubeconfig"}},
+						})
+						Expect(err).NotTo(HaveOccurred())
+						request.Object.Raw = objData
+
+						response := handler.Handle(ctx, request)
+						Expect(response.Allowed).To(BeFalse())
+						Expect(response.Result.Code).To(Equal(int32(http.StatusForbidden)))
+						Expect(response.Result.Message).To(ContainSubstring(`must not set the "gardener.cloud/operation" annotation to "renew-kubeconfig" on Gardenlet`))
+					})
+
 					It("should return success because the requestor is responsible for the resource", func() {
 						request.Name = "self-hosted-shoot-" + shootName
 						request.Namespace = shootNamespace
+						objData, err := runtime.Encode(encoder, &seedmanagementv1alpha1.Gardenlet{})
+						Expect(err).NotTo(HaveOccurred())
+						request.Object.Raw = objData
 
 						Expect(handler.Handle(ctx, request)).To(Equal(responseAllowed))
 					})

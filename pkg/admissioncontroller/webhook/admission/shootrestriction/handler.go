@@ -523,7 +523,17 @@ func (h *Handler) admitGardenlet(gardenletShootInfo types.NamespacedName, reques
 		return admission.Allowed("")
 
 	case admissionv1.Create:
-		return h.admitCreateWithResourcePrefix(gardenletShootInfo, request)
+		if response := h.admitCreateWithResourcePrefix(gardenletShootInfo, request); !response.Allowed {
+			return response
+		}
+		gardenlet := &seedmanagementv1alpha1.Gardenlet{}
+		if err := h.Decoder.Decode(request, gardenlet); err != nil {
+			return admission.Errored(http.StatusBadRequest, err)
+		}
+		if response := admissionwebhook.ForbidsRestrictedOperationAnnotation(nil, gardenlet.Annotations, "Gardenlet"); response != nil {
+			return *response
+		}
+		return admission.Allowed("")
 	}
 
 	return admission.Errored(http.StatusBadRequest, fmt.Errorf("unexpected operation: %q", request.Operation))

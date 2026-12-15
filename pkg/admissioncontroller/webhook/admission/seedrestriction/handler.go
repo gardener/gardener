@@ -454,6 +454,9 @@ func (h *Handler) admitGardenlet(ctx context.Context, seedName string, request a
 		if gardenlet.Spec.KubeconfigSecretRef != nil {
 			return admission.Errored(http.StatusForbidden, errors.New("gardenlet must not set .spec.kubeconfigSecretRef"))
 		}
+		if response := admissionwebhook.ForbidsRestrictedOperationAnnotation(nil, gardenlet.Annotations, "Gardenlet"); response != nil {
+			return *response
+		}
 		return admission.Allowed("")
 	}
 

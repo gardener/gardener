@@ -3826,6 +3826,32 @@ BkEao/FEz4eQuV5atSD0S78+aF4BriEtWKKjXECTCxMuqcA24vGOgHIrEbKd7zSC
 						}))
 					})
 
+					It("should forbid the request because the operation annotation is set to force-redeploy", func() {
+						objData, err := runtime.Encode(encoder, &seedmanagementv1alpha1.Gardenlet{
+							ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{"gardener.cloud/operation": "force-redeploy"}},
+						})
+						Expect(err).NotTo(HaveOccurred())
+						request.Object.Raw = objData
+
+						response := handler.Handle(ctx, request)
+						Expect(response.Allowed).To(BeFalse())
+						Expect(response.Result.Code).To(Equal(int32(http.StatusForbidden)))
+						Expect(response.Result.Message).To(ContainSubstring(`must not set the "gardener.cloud/operation" annotation to "force-redeploy" on Gardenlet`))
+					})
+
+					It("should forbid the request because the operation annotation is set to renew-kubeconfig", func() {
+						objData, err := runtime.Encode(encoder, &seedmanagementv1alpha1.Gardenlet{
+							ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{"gardener.cloud/operation": "renew-kubeconfig"}},
+						})
+						Expect(err).NotTo(HaveOccurred())
+						request.Object.Raw = objData
+
+						response := handler.Handle(ctx, request)
+						Expect(response.Allowed).To(BeFalse())
+						Expect(response.Result.Code).To(Equal(int32(http.StatusForbidden)))
+						Expect(response.Result.Message).To(ContainSubstring(`must not set the "gardener.cloud/operation" annotation to "renew-kubeconfig" on Gardenlet`))
+					})
+
 					It("should allow because it belongs to the seed and has no kubeconfigSecretRef", func() {
 						objData, err := runtime.Encode(encoder, &seedmanagementv1alpha1.Gardenlet{})
 						Expect(err).NotTo(HaveOccurred())
