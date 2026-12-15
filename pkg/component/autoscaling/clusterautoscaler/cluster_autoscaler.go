@@ -332,7 +332,7 @@ func (c *clusterAutoscaler) Deploy(ctx context.Context) error {
 				Port: portNameMetrics,
 				RelabelConfigs: []monitoringv1.RelabelConfig{{
 					Action: "labelmap",
-					Regex:  `__meta_kubernetes_service_label_(.+)`,
+					Regex:  new(`__meta_kubernetes_service_label_(.+)`),
 				}},
 				MetricRelabelConfigs: monitoringutils.StandardMetricRelabelConfig(
 					"process_max_fds",

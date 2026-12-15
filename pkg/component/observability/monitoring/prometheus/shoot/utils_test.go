@@ -70,16 +70,16 @@ var _ = Describe("Utils", func() {
 						{
 							SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_name"},
 							Action:       "keep",
-							Regex:        podNamePrefix + ".*",
+							Regex:        new(podNamePrefix + ".*"),
 						},
 						{
 							SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_container_name", "__meta_kubernetes_pod_container_port_name"},
 							Action:       "keep",
-							Regex:        containerName + ";" + containerPortName,
+							Regex:        new(containerName + ";" + containerPortName),
 						},
 						{
 							Action: "labelmap",
-							Regex:  `__meta_kubernetes_service_label_(.+)`,
+							Regex:  new(`__meta_kubernetes_service_label_(.+)`),
 						},
 						{
 							SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_name"},
@@ -95,7 +95,7 @@ var _ = Describe("Utils", func() {
 						},
 						{
 							SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_name", "__meta_kubernetes_pod_container_port_number"},
-							Regex:        `(.+);(.+)`,
+							Regex:        new(`(.+);(.+)`),
 							TargetLabel:  "__metrics_path__",
 							Replacement:  new("/api/v1/namespaces/kube-system/pods/${1}:${2}/proxy/metrics"),
 						},
@@ -103,7 +103,7 @@ var _ = Describe("Utils", func() {
 					MetricRelabelConfigs: []monitoringv1.RelabelConfig{{
 						SourceLabels: []monitoringv1.LabelName{"__name__"},
 						Action:       "keep",
-						Regex:        `^(` + metric1 + `|` + metric2 + `)$`,
+						Regex:        new(`^(` + metric1 + `|` + metric2 + `)$`),
 					}},
 				}))
 			})
@@ -155,11 +155,11 @@ var _ = Describe("Utils", func() {
 						{
 							SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_service_name", "__meta_kubernetes_endpoint_port_name"},
 							Action:       "keep",
-							Regex:        serviceName + `;` + endpointPortName,
+							Regex:        new(serviceName + `;` + endpointPortName),
 						},
 						{
 							Action: "labelmap",
-							Regex:  `__meta_kubernetes_service_label_(.+)`,
+							Regex:  new(`__meta_kubernetes_service_label_(.+)`),
 						},
 						{
 							SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_name"},
@@ -175,7 +175,7 @@ var _ = Describe("Utils", func() {
 						},
 						{
 							SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_name", "__meta_kubernetes_pod_container_port_number"},
-							Regex:        `(.+);(.+)`,
+							Regex:        new(`(.+);(.+)`),
 							TargetLabel:  "__metrics_path__",
 							Replacement:  new("/api/v1/namespaces/kube-system/pods/${1}:${2}/proxy/metrics"),
 						},
@@ -183,7 +183,7 @@ var _ = Describe("Utils", func() {
 					MetricRelabelConfigs: []monitoringv1.RelabelConfig{{
 						SourceLabels: []monitoringv1.LabelName{"__name__"},
 						Action:       "keep",
-						Regex:        `^(` + metric1 + `|` + metric2 + `)$`,
+						Regex:        new(`^(` + metric1 + `|` + metric2 + `)$`),
 					}},
 				}))
 			})

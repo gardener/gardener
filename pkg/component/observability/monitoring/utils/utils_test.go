@@ -29,7 +29,7 @@ var _ = Describe("Utils", func() {
 			Expect(monitoringutils.StandardMetricRelabelConfig("foo", "bar", "baz")).To(HaveExactElements(monitoringv1.RelabelConfig{
 				SourceLabels: []monitoringv1.LabelName{"__name__"},
 				Action:       "keep",
-				Regex:        `^(foo|bar|baz)$`,
+				Regex:        new(`^(foo|bar|baz)$`),
 			}))
 		})
 	})

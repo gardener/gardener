@@ -290,7 +290,7 @@ func (i *istiod) Deploy(ctx context.Context) error {
 						SourceLabels: []monitoringv1.LabelName{"__tmp_kubernetes_pod_ip"},
 						Action:       "replace",
 						TargetLabel:  "__address__",
-						Regex:        `(.+)`,
+						Regex:        new(`(.+)`),
 						Replacement:  new("${1}:15090"),
 					}),
 					MetricRelabelConfigs: monitoringutils.StandardMetricRelabelConfig(

@@ -28,7 +28,7 @@ func ScrapeConfig(namespace string, p Params) []*monitoringv1alpha1.ScrapeConfig
 					{
 						SourceLabels: []monitoringv1.LabelName{"__address__"},
 						Separator:    new(";"),
-						Regex:        `(.*)`,
+						Regex:        new(`(.*)`),
 						TargetLabel:  "__param_target",
 						Replacement:  new(`$1`),
 						Action:       "replace",
@@ -36,14 +36,14 @@ func ScrapeConfig(namespace string, p Params) []*monitoringv1alpha1.ScrapeConfig
 					{
 						SourceLabels: []monitoringv1.LabelName{"__param_target"},
 						Separator:    new(";"),
-						Regex:        `(.*)`,
+						Regex:        new(`(.*)`),
 						TargetLabel:  "instance",
 						Replacement:  new(`$1`),
 						Action:       "replace",
 					},
 					{
 						Separator:   new(";"),
-						Regex:       `(.*)`,
+						Regex:       new(`(.*)`),
 						TargetLabel: "__address__",
 						Replacement: new("blackbox-exporter:9115"),
 						Action:      "replace",
@@ -72,7 +72,7 @@ func ScrapeConfig(namespace string, p Params) []*monitoringv1alpha1.ScrapeConfig
 	kubeAPIServerScrapeConfig.Spec.RelabelConfigs = append([]monitoringv1.RelabelConfig{{
 		SourceLabels: []monitoringv1.LabelName{"__address__"},
 		Separator:    new(";"),
-		Regex:        `https://api\..*`,
+		Regex:        new(`https://api\..*`),
 		TargetLabel:  "__param_module",
 		Replacement:  new(httpKubeAPIServerRootCAsModuleName),
 		Action:       "replace",

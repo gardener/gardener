@@ -42,12 +42,12 @@ func ClusterComponentScrapeConfigSpec(jobName string, sdConfig KubernetesService
 			{
 				SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_name"},
 				Action:       "keep",
-				Regex:        sdConfig.PodNamePrefix + ".*",
+				Regex:        new(sdConfig.PodNamePrefix + ".*"),
 			},
 			{
 				SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_container_name", "__meta_kubernetes_pod_container_port_name"},
 				Action:       "keep",
-				Regex:        sdConfig.ContainerName + ";" + sdConfig.ContainerPortName,
+				Regex:        new(sdConfig.ContainerName + ";" + sdConfig.ContainerPortName),
 			},
 		}
 
@@ -55,7 +55,7 @@ func ClusterComponentScrapeConfigSpec(jobName string, sdConfig KubernetesService
 		relabelConfigs = []monitoringv1.RelabelConfig{{
 			SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_service_name", "__meta_kubernetes_endpoint_port_name"},
 			Action:       "keep",
-			Regex:        sdConfig.ServiceName + `;` + sdConfig.EndpointPortName,
+			Regex:        new(sdConfig.ServiceName + `;` + sdConfig.EndpointPortName),
 		}}
 	}
 
@@ -93,7 +93,7 @@ func ClusterComponentScrapeConfigSpec(jobName string, sdConfig KubernetesService
 			}, relabelConfigs...),
 			monitoringv1.RelabelConfig{
 				Action: "labelmap",
-				Regex:  `__meta_kubernetes_service_label_(.+)`,
+				Regex:  new(`__meta_kubernetes_service_label_(.+)`),
 			},
 			monitoringv1.RelabelConfig{
 				SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_name"},
@@ -109,7 +109,7 @@ func ClusterComponentScrapeConfigSpec(jobName string, sdConfig KubernetesService
 			},
 			monitoringv1.RelabelConfig{
 				SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_name", "__meta_kubernetes_pod_container_port_number"},
-				Regex:        `(.+);(.+)`,
+				Regex:        new(`(.+);(.+)`),
 				TargetLabel:  "__metrics_path__",
 				Replacement:  new("/api/v1/namespaces/" + metav1.NamespaceSystem + "/pods/${1}:${2}/proxy/metrics"),
 			},

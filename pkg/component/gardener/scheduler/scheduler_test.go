@@ -174,7 +174,7 @@ var _ = Describe("GardenerScheduler", func() {
 					MetricRelabelConfigs: []monitoringv1.RelabelConfig{{
 						SourceLabels: []monitoringv1.LabelName{"__name__"},
 						Action:       "keep",
-						Regex:        `^(rest_client_.+|controller_runtime_.+|workqueue_.+|go_.+)$`,
+						Regex:        new(`^(rest_client_.+|controller_runtime_.+|workqueue_.+|go_.+)$`),
 					}},
 				}},
 			},

@@ -903,7 +903,7 @@ var _ = Describe("ResourceManager", func() {
 						Port: "metrics",
 						RelabelConfigs: []monitoringv1.RelabelConfig{{
 							Action: "labelmap",
-							Regex:  `__meta_kubernetes_service_label_(.+)`,
+							Regex:  new(`__meta_kubernetes_service_label_(.+)`),
 						}},
 					}},
 				},

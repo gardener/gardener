@@ -59,7 +59,7 @@ var _ = Describe("ScrapeConfig", func() {
 							{
 								SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_service_name"},
 								Action:       "keep",
-								Regex:        "blackbox-exporter",
+								Regex:        new("blackbox-exporter"),
 							},
 							{
 								TargetLabel: "__address__",
@@ -68,7 +68,7 @@ var _ = Describe("ScrapeConfig", func() {
 							},
 							{
 								SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_service_name"},
-								Regex:        `(.+)`,
+								Regex:        new(`(.+)`),
 								TargetLabel:  "__metrics_path__",
 								Replacement:  new(`/api/v1/namespaces/kube-system/services/${1}:probe/proxy/probe`),
 							},
@@ -86,7 +86,7 @@ var _ = Describe("ScrapeConfig", func() {
 						MetricRelabelConfigs: []monitoringv1.RelabelConfig{{
 							SourceLabels: []monitoringv1.LabelName{"__name__"},
 							Action:       "keep",
-							Regex:        `^(probe_duration_seconds|probe_http_duration_seconds|probe_success|probe_http_status_code)$`,
+							Regex:        new(`^(probe_duration_seconds|probe_http_duration_seconds|probe_success|probe_http_status_code)$`),
 						}},
 					},
 				},

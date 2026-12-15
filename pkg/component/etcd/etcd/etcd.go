@@ -585,7 +585,7 @@ func (e *etcd) Deploy(ctx context.Context) error {
 					},
 					MetricRelabelConfigs: []monitoringv1.RelabelConfig{{
 						Action: "labeldrop",
-						Regex:  `^instance$`,
+						Regex:  new(`^instance$`),
 					}},
 				},
 				{
@@ -621,7 +621,7 @@ func (e *etcd) Deploy(ctx context.Context) error {
 					},
 					MetricRelabelConfigs: append([]monitoringv1.RelabelConfig{{
 						Action: "labeldrop",
-						Regex:  `^instance$`,
+						Regex:  new(`^instance$`),
 					}}, monitoringutils.StandardMetricRelabelConfig(
 						"etcdbr_defragmentation_duration_seconds_bucket",
 						"etcdbr_defragmentation_duration_seconds_count",

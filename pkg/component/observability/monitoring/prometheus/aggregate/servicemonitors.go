@@ -51,7 +51,7 @@ func CentralServiceMonitors() []*monitoringv1.ServiceMonitor {
 						},
 						{
 							SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_namespace"},
-							Regex:        `shoot-(.+)`,
+							Regex:        new(`shoot-(.+)`),
 							Action:       "keep",
 						},
 					},

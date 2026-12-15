@@ -29,7 +29,7 @@ func CentralServiceMonitors(seedIsShoot bool) []*monitoringv1.ServiceMonitor {
 					RelabelConfigs: []monitoringv1.RelabelConfig{
 						{
 							Action: "labelmap",
-							Regex:  `__meta_kubernetes_service_label_(.+)`,
+							Regex:  new(`__meta_kubernetes_service_label_(.+)`),
 						},
 						{
 							SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_node_name"},

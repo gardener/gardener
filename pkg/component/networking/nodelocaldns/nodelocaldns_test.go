@@ -110,16 +110,16 @@ var _ = Describe("NodeLocalDNS", func() {
 					{
 						SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_name"},
 						Action:       "keep",
-						Regex:        "node-local.*",
+						Regex:        new("node-local.*"),
 					},
 					{
 						SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_container_name", "__meta_kubernetes_pod_container_port_name"},
 						Action:       "keep",
-						Regex:        "node-cache;metrics",
+						Regex:        new("node-cache;metrics"),
 					},
 					{
 						Action: "labelmap",
-						Regex:  `__meta_kubernetes_service_label_(.+)`,
+						Regex:  new(`__meta_kubernetes_service_label_(.+)`),
 					},
 					{
 						SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_name"},
@@ -135,7 +135,7 @@ var _ = Describe("NodeLocalDNS", func() {
 					},
 					{
 						SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_name", "__meta_kubernetes_pod_container_port_number"},
-						Regex:        `(.+);(.+)`,
+						Regex:        new(`(.+);(.+)`),
 						TargetLabel:  "__metrics_path__",
 						Replacement:  new("/api/v1/namespaces/kube-system/pods/${1}:${2}/proxy/metrics"),
 					},
@@ -143,7 +143,7 @@ var _ = Describe("NodeLocalDNS", func() {
 				MetricRelabelConfigs: []monitoringv1.RelabelConfig{{
 					SourceLabels: []monitoringv1.LabelName{"__name__"},
 					Action:       "keep",
-					Regex:        `^(coredns_build_info|coredns_cache_entries|coredns_cache_hits_total|coredns_cache_misses_total|coredns_dns_request_duration_seconds_count|coredns_dns_request_duration_seconds_bucket|coredns_dns_requests_total|coredns_dns_responses_total|coredns_proxy_request_duration_seconds_count|process_max_fds|process_open_fds)$`,
+					Regex:        new(`^(coredns_build_info|coredns_cache_entries|coredns_cache_hits_total|coredns_cache_misses_total|coredns_dns_request_duration_seconds_count|coredns_dns_request_duration_seconds_bucket|coredns_dns_requests_total|coredns_dns_responses_total|coredns_proxy_request_duration_seconds_count|process_max_fds|process_open_fds)$`),
 				}},
 			},
 		}
@@ -185,16 +185,16 @@ var _ = Describe("NodeLocalDNS", func() {
 					{
 						SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_name"},
 						Action:       "keep",
-						Regex:        "node-local.*",
+						Regex:        new("node-local.*"),
 					},
 					{
 						SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_container_name", "__meta_kubernetes_pod_container_port_name"},
 						Action:       "keep",
-						Regex:        "node-cache;errormetrics",
+						Regex:        new("node-cache;errormetrics"),
 					},
 					{
 						Action: "labelmap",
-						Regex:  `__meta_kubernetes_service_label_(.+)`,
+						Regex:  new(`__meta_kubernetes_service_label_(.+)`),
 					},
 					{
 						SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_name"},
@@ -210,7 +210,7 @@ var _ = Describe("NodeLocalDNS", func() {
 					},
 					{
 						SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_name", "__meta_kubernetes_pod_container_port_number"},
-						Regex:        `(.+);(.+)`,
+						Regex:        new(`(.+);(.+)`),
 						TargetLabel:  "__metrics_path__",
 						Replacement:  new("/api/v1/namespaces/kube-system/pods/${1}:${2}/proxy/metrics"),
 					},
@@ -218,7 +218,7 @@ var _ = Describe("NodeLocalDNS", func() {
 				MetricRelabelConfigs: []monitoringv1.RelabelConfig{{
 					SourceLabels: []monitoringv1.LabelName{"__name__"},
 					Action:       "keep",
-					Regex:        `^(coredns_nodecache_setup_errors_total)$`,
+					Regex:        new(`^(coredns_nodecache_setup_errors_total)$`),
 				}},
 			},
 		}

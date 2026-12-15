@@ -387,7 +387,7 @@ func (m *machineControllerManager) Deploy(ctx context.Context) error {
 					Port: portNameMetrics,
 					RelabelConfigs: []monitoringv1.RelabelConfig{{
 						Action: "labelmap",
-						Regex:  `__meta_kubernetes_service_label_(.+)`,
+						Regex:  new(`__meta_kubernetes_service_label_(.+)`),
 					}},
 					MetricRelabelConfigs: monitoringutils.StandardMetricRelabelConfig(
 						// Machine Deployment related metrics
@@ -444,7 +444,7 @@ func (m *machineControllerManager) Deploy(ctx context.Context) error {
 					Port: portNameProviderMetrics,
 					RelabelConfigs: []monitoringv1.RelabelConfig{{
 						Action: "labelmap",
-						Regex:  `__meta_kubernetes_service_label_(.+)`,
+						Regex:  new(`__meta_kubernetes_service_label_(.+)`),
 					}},
 					MetricRelabelConfigs: monitoringutils.StandardMetricRelabelConfig(
 						// Machine related metrics

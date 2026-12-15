@@ -379,12 +379,12 @@ var _ = Describe("PVCAutoscaler", func() {
 					RelabelConfigs: []monitoringv1.RelabelConfig{
 						{
 							SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_container_port_name"},
-							Regex:        "metrics",
+							Regex:        new("metrics"),
 							Action:       "keep",
 						},
 						{
 							Action: "labelmap",
-							Regex:  `__meta_kubernetes_pod_label_(.+)`,
+							Regex:  new(`__meta_kubernetes_pod_label_(.+)`),
 						},
 					},
 				}},

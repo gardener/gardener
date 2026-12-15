@@ -28,12 +28,12 @@ var _ = Describe("ServiceMonitors", func() {
 						Port: "metrics",
 						RelabelConfigs: []monitoringv1.RelabelConfig{{
 							Action: "labelmap",
-							Regex:  `__meta_kubernetes_service_label_(.+)`,
+							Regex:  new(`__meta_kubernetes_service_label_(.+)`),
 						}},
 						MetricRelabelConfigs: []monitoringv1.RelabelConfig{{
 							SourceLabels: []monitoringv1.LabelName{"__name__"},
 							Action:       "keep",
-							Regex:        `^(alertmanager_config_hash|alertmanager_config_last_reload_successful|process_max_fds|process_open_fds)$`,
+							Regex:        new(`^(alertmanager_config_hash|alertmanager_config_last_reload_successful|process_max_fds|process_open_fds)$`),
 						}},
 					}},
 				},
