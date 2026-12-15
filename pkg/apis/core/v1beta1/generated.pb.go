@@ -8264,18 +8264,16 @@ func (m *NamespacedCloudProfileStatus) MarshalToSizedBuffer(dAtA []byte) (int, e
 	_ = i
 	var l int
 	_ = l
-	if m.CloudProfileStatus != nil {
-		{
-			size, err := m.CloudProfileStatus.MarshalToSizedBuffer(dAtA[:i])
-			if err != nil {
-				return 0, err
-			}
-			i -= size
-			i = encodeVarintGenerated(dAtA, i, uint64(size))
+	{
+		size, err := m.CloudProfileStatus.MarshalToSizedBuffer(dAtA[:i])
+		if err != nil {
+			return 0, err
 		}
-		i--
-		dAtA[i] = 0x1a
+		i -= size
+		i = encodeVarintGenerated(dAtA, i, uint64(size))
 	}
+	i--
+	dAtA[i] = 0x1a
 	i = encodeVarintGenerated(dAtA, i, uint64(m.ObservedGeneration))
 	i--
 	dAtA[i] = 0x10
@@ -16687,10 +16685,8 @@ func (m *NamespacedCloudProfileStatus) Size() (n int) {
 	l = m.CloudProfileSpec.Size()
 	n += 1 + l + sovGenerated(uint64(l))
 	n += 1 + sovGenerated(uint64(m.ObservedGeneration))
-	if m.CloudProfileStatus != nil {
-		l = m.CloudProfileStatus.Size()
-		n += 1 + l + sovGenerated(uint64(l))
-	}
+	l = m.CloudProfileStatus.Size()
+	n += 1 + l + sovGenerated(uint64(l))
 	return n
 }
 
@@ -20719,7 +20715,7 @@ func (this *NamespacedCloudProfileStatus) String() string {
 	s := strings.Join([]string{`&NamespacedCloudProfileStatus{`,
 		`CloudProfileSpec:` + strings.Replace(strings.Replace(this.CloudProfileSpec.String(), "CloudProfileSpec", "CloudProfileSpec", 1), `&`, ``, 1) + `,`,
 		`ObservedGeneration:` + fmt.Sprintf("%v", this.ObservedGeneration) + `,`,
-		`CloudProfileStatus:` + strings.Replace(this.CloudProfileStatus.String(), "CloudProfileStatus", "CloudProfileStatus", 1) + `,`,
+		`CloudProfileStatus:` + strings.Replace(strings.Replace(this.CloudProfileStatus.String(), "CloudProfileStatus", "CloudProfileStatus", 1), `&`, ``, 1) + `,`,
 		`}`,
 	}, "")
 	return s
@@ -44810,9 +44806,6 @@ func (m *NamespacedCloudProfileStatus) Unmarshal(dAtA []byte) error {
 			}
 			if postIndex > l {
 				return io.ErrUnexpectedEOF
-			}
-			if m.CloudProfileStatus == nil {
-				m.CloudProfileStatus = &CloudProfileStatus{}
 			}
 			if err := m.CloudProfileStatus.Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
 				return err

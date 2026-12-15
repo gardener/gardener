@@ -7132,6 +7132,7 @@ func schema_pkg_apis_core_v1beta1_NamespacedCloudProfileStatus(ref common.Refere
 					"cloudProfileStatus": {
 						SchemaProps: spec.SchemaProps{
 							Description: "CloudProfileStatus contains the current classifications of the versions in CloudProfileSpec.",
+							Default:     map[string]interface{}{},
 							Ref:         ref(v1beta1.CloudProfileStatus{}.OpenAPIModelName()),
 						},
 					},

@@ -124,7 +124,6 @@ var _ = Describe("NamespacedCloudProfile Reconciler", func() {
 
 			namespacedCloudProfile.Finalizers = []string{gardencorev1beta1.GardenerName}
 			namespacedCloudProfile.Status.CloudProfileSpec = cloudProfile.Spec
-			namespacedCloudProfile.Status.CloudProfileStatus = &gardencorev1beta1.CloudProfileStatus{}
 			namespacedCloudProfile.Status.ObservedGeneration = namespacedCloudProfile.Generation
 
 			fakeClient = fakeclient.NewClientBuilder().
@@ -207,14 +206,14 @@ var _ = Describe("NamespacedCloudProfile Reconciler", func() {
 
 			updated := &gardencorev1beta1.NamespacedCloudProfile{}
 			Expect(fakeClient.Get(ctx, client.ObjectKey{Name: namespacedCloudProfileName, Namespace: namespaceName}, updated)).To(Succeed())
-			Expect(updated.Status.CloudProfileStatus).To(Equal(&gardencorev1beta1.CloudProfileStatus{
+			Expect(updated.Status.CloudProfileStatus).To(Equal(gardencorev1beta1.CloudProfileStatus{
 				Kubernetes: &gardencorev1beta1.KubernetesStatus{Versions: []gardencorev1beta1.ExpirableVersionStatus{{Version: "1.30.0", Classification: gardencorev1beta1.ClassificationDeprecated}}},
 				MachineImages: []gardencorev1beta1.MachineImageStatus{{
 					Name:     "image-a",
 					Versions: []gardencorev1beta1.ExpirableVersionStatus{{Version: "1.0", Classification: gardencorev1beta1.ClassificationUnavailable}},
 				}},
 			}))
-			Expect(updated.Status.CloudProfileStatus).NotTo(Equal(&cloudProfile.Status))
+			Expect(updated.Status.CloudProfileStatus).NotTo(Equal(cloudProfile.Status))
 		})
 
 		It("should apply the CloudProfile providerConfig to the NamespacedCloudProfile status on spec change", func() {
