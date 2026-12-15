@@ -100,15 +100,15 @@ func GetDefaultClusterOutput(labels map[string]string, isValiRunning bool) *flue
 				CustomPlugin: &custom.CustomPlugin{
 					Config: `Name ` + pluginNameGardener + `
 Match                     ` + matchSystemd + `
-SeedType                  otlp_grpc
-LogLevel                  error
+Seed_Type                  otlp_grpc
+Log_Level                  error
 Endpoint                  ` + endpointOTelCollector + `
 Insecure                  true
-DQueDir                   ` + dqueDir + `
-DQueName                  ` + dqueNameSystemd + `
+DQue_Dir                   ` + dqueDir + `
+DQue_Name                  ` + dqueNameSystemd + `
 Origin                    ` + originSystemd + `
-HostnameValue             ${NODE_NAME}
-FallbackToTagWhenMetadataIsMissing false`,
+Hostname_Value             ${NODE_NAME}
+Fallback_To_Tag_When_Metadata_Is_Missing false`,
 				},
 			},
 		}
@@ -155,38 +155,38 @@ func GetDynamicClusterOutput(labels map[string]string, isValiRunning bool) *flue
 				CustomPlugin: &custom.CustomPlugin{
 					Config: `Name ` + pluginNameGardener + `
 Match                     ` + matchKubernetes + `
-LogLevel                  info
+Log_Level                  info
 Retry_Limit               10
-SeedType                  otlp_grpc
-ShootType                 otlp_grpc
+Seed_Type                  otlp_grpc
+Shoot_Type                 otlp_grpc
 Endpoint                  ` + endpointOTelCollector + `
 Insecure                  true
 Timeout                   15m
 
-DynamicHostPath           {"kubernetes": {"namespace_name": "namespace"}}
-DynamicHostPrefix         opentelemetry-collector-collector.
-DynamicHostSuffix         .svc.cluster.local:4317
-DynamicHostRegex          ^shoot-
+Dynamic_Host_Path           {"kubernetes": {"namespace_name": "namespace"}}
+Dynamic_Host_Prefix         opentelemetry-collector-collector.
+Dynamic_Host_Suffix         .svc.cluster.local:4317
+Dynamic_Host_Regex          ^shoot-
 
-DQueDir                   ` + dqueDir + `
-DQueName                  ` + dqueNameDynamic + `
-DQueSync                  ` + dqueSync + `
+DQue_Dir                   ` + dqueDir + `
+DQue_Name                  ` + dqueNameDynamic + `
+DQue_Sync                  ` + dqueSync + `
 
-DQueBatchProcessorMaxQueueSize    15000
-DQueBatchProcessorMaxBatchSize    500
-DQueBatchProcessorExportInterval  1s
-DQueBatchProcessorExportTimeout   15m
-RetryEnabled              true
-RetryInitialInterval      1s
-RetryMaxInterval          5m
-RetryMaxElapsedTime       15m
+DQue_Batch_Processor_Max_Queue_Size    15000
+DQue_Batch_Processor_Max_Batch_Size    500
+DQue_Batch_Processor_Export_Interval  1s
+DQue_Batch_Processor_Export_Timeout   15m
+Retry_Enabled              true
+Retry_Initial_Interval      1s
+Retry_Max_Interval          5m
+Retry_Max_Elapsed_Time       15m
 
-HostnameValue          ${NODE_NAME}
+Hostname_Value          ${NODE_NAME}
 Origin                 ` + originSeed + `
-FallbackToTagWhenMetadataIsMissing true
-SendLogsToSeedWhenShootIsInHibernatedState false
-SendLogsToShootWhenIsInDeletionState false
-TagKey                    tag`,
+Fallback_To_Tag_When_Metadata_Is_Missing true
+Send_Logs_To_Seed_When_Shoot_Is_In_Hibernated_State false
+Send_Logs_To_Shoot_When_Is_In_Deletion_State false
+Tag_Key                    tag`,
 				},
 			},
 		}
@@ -241,15 +241,15 @@ func GetStaticClusterOutput(labels map[string]string, isValiRunning bool) *fluen
 				CustomPlugin: &custom.CustomPlugin{
 					Config: `Name ` + pluginNameGardener + `
 Match                     ` + matchKubernetes + `
-SeedType                  otlp_grpc
-LogLevel                  error
+Seed_Type                  otlp_grpc
+Log_Level                  error
 Endpoint                  ` + endpointOTelCollector + `
 Insecure                  true
-DQueDir                   ` + dqueDir + `
-DQueName                  ` + dqueNameGarden + `
+DQue_Dir                   ` + dqueDir + `
+DQue_Name                  ` + dqueNameGarden + `
 Origin                    ` + originGarden + `
-HostnameValue             ${NODE_NAME}
-FallbackToTagWhenMetadataIsMissing true`,
+Hostname_Value             ${NODE_NAME}
+Fallback_To_Tag_When_Metadata_Is_Missing true`,
 				},
 			},
 		}
