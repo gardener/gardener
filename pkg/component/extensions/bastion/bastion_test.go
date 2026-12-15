@@ -6,7 +6,9 @@ package bastion_test
 
 import (
 	"context"
+	"crypto/rsa"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -25,6 +27,7 @@ import (
 	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
 	"github.com/gardener/gardener/pkg/client/kubernetes"
 	. "github.com/gardener/gardener/pkg/component/extensions/bastion"
+	"github.com/gardener/gardener/pkg/utils"
 	secretsutils "github.com/gardener/gardener/pkg/utils/secrets"
 	secretsmanager "github.com/gardener/gardener/pkg/utils/secrets/manager"
 	fakesecretsmanager "github.com/gardener/gardener/pkg/utils/secrets/manager/fake"
@@ -60,7 +63,10 @@ var _ = Describe("Bastion", func() {
 		fakeSecretManager = fakesecretsmanager.New(fakeClient, namespace)
 		k = komega.New(fakeClient)
 
-		DeferCleanup(test.WithVar(&secretsutils.GenerateKey, secretsutils.FakeGenerateKey))
+		// Generate real keys on-the-fly, but smaller than production to keep the tests fast.
+		DeferCleanup(test.WithVar(&secretsutils.GenerateKey, func(r io.Reader, _ int) (*rsa.PrivateKey, error) {
+			return rsa.GenerateKey(r, 2048)
+		}))
 
 		b = New(logr.Discard(), fakeClient, fakeSecretManager, &Values{
 			Name:      name,
@@ -115,18 +121,28 @@ var _ = Describe("Bastion", func() {
 					IPBlock: networkingv1.IPBlock{CIDR: "::/0"},
 				},
 			))
-			Expect(string(bastion.Spec.UserData)).To(Equal(`#!/bin/bash -eu
+			sshKeypairList := &corev1.SecretList{}
+			Expect(fakeClient.List(ctx, sshKeypairList, client.InNamespace(namespace), client.MatchingLabels{"name": "bastion-" + name + "-ssh-keypair"})).To(Succeed())
+			Expect(sshKeypairList.Items).To(HaveLen(1))
+			sshHostKeypairList := &corev1.SecretList{}
+			Expect(fakeClient.List(ctx, sshHostKeypairList, client.InNamespace(namespace), client.MatchingLabels{"name": "bastion-" + name + "-ssh-host-keypair"})).To(Succeed())
+			Expect(sshHostKeypairList.Items).To(HaveLen(1))
+
+			Expect(string(bastion.Spec.UserData)).To(Equal(fmt.Sprintf(`#!/bin/bash -eu
 
 id gardener || useradd gardener -mU
 mkdir -p /home/gardener/.ssh
-echo "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDJXpm5HiBLMIX/M7TrES/pEaYNSdc4cBlVyTilWFj8h3yPbOOtWUFmnWSUBEr8y3UE86ZEpC2DvndQJ7BiOlF1OHLOyJwrPgWWDibvannttaz/CL6PY3lFzR4X3xHL/8VjoZuzlUlWLPtZJ8ShdpIURgiS/4IooBD0nSSSJjO2LLP6n+5IPuwg4BWSyPgzn8P7gZW2olX7hpJ1Si2i556EnV/CZz9lOxzMxcCctxXoE/03QZfltQFb6z8dIwud0TL4ZLJ7Up2AtmKXMCh2a161B0tgI5dmyK990J4XyWwuMtX+i4Az4XDAzlBtTWL6JhGpWTwCnLOz1Yy+4CnyarlR" > /home/gardener/.ssh/authorized_keys
+echo "%s" > /home/gardener/.ssh/authorized_keys
 chown gardener:gardener /home/gardener/.ssh/authorized_keys
 cat << 'EOF' | base64 -d > /etc/ssh/ssh_host_rsa_key
-LS0tLS1CRUdJTiBSU0EgUFJJVkFURSBLRVktLS0tLQpNSUlFb2dJQkFBS0NBUUVBeVY2WnVSNGdTekNGL3pPMDZ4RXY2UkdtRFVuWE9IQVpWY2s0cFZoWS9JZDhqMnpqCnJWbEJacDFrbEFSSy9NdDFCUE9tUktRdGc3NTNVQ2V3WWpwUmRUaHl6c2ljS3o0RmxnNG03MnA1N2JXcy93aSsKajJONVJjMGVGOThSeS8vRlk2R2JzNVZKVml6N1dTZkVvWGFTRkVZSWt2K0NLS0FROUowa2tpWXp0aXl6K3AvdQpTRDdzSU9BVmtzajRNNS9EKzRHVnRxSlYrNGFTZFVvdG91ZWVoSjFmd21jL1pUc2N6TVhBbkxjVjZCUDlOMEdYCjViVUJXK3MvSFNNTG5kRXkrR1N5ZTFLZGdMWmlsekFvZG10ZXRRZExZQ09YWnNpdmZkQ2VGOGxzTGpMVi9vdUEKTStGd3dNNVFiVTFpK2lZUnFWazhBcHl6czlXTXZ1QXA4bXE1VVFJREFRQUJBb0gvTzhmWjJ4c1dlenZzaTliTgozdnM3UGZYL1ZmS1Y4aXRWV2lKaXJyT0x0MnlCamhMRmhMRDZ1WHdBWC9EbVVpWVVsMk85K0tMRTRGZXJGQ0MwClBIVVR1YmtJWEZzeUFhUm9CQ1F2YXVReFRtQ2creFdkZlBRTERLM1lRVDM0Q3Bma0FhLzRpVmZJYmN6czBZcjgKMVBKZWE2WmU1VVQxWHhvbDduaTRZcXIwcnlBUGJKQm4rMThPaWZjU3hoMkgrZDcrQUVGby9WZzJMVkZUaXVoVwprcGcyeHZrbVNGak9jSVdHVVlPbHd3bmFPamxoaUFtQ250Q0FYYnoyTHk0NHJmSmxCTHpmQUFCNUNxR3pEczJCClowWUdab0ZQUXVyeGt6TkdoMmQ5c1YwYUhjeWY0WndTYnZjc2Q0Z3ZCaHBTcDIvUS9tdmZkbDRhdjVjS25zbGkKV0pXeEFvR0JBT3FkV2NFNDJJL2JvdEdFSWZxeHNzSEt5eHFRbGQ4UmlYakF5cFBsaHg4dVJIOTQ5c1RvZXZacwpCVkNnTElkOG1QSnh1VFN2YmdiZEh5WjE0ZHpjK2NJY0RTTm5XOGFuVVRXOThsbXdUV0lKTi9hd09UU2xncFYyCjR3QmRWQ0x4bHV0c0U2ZkVRVElKUmtRK1hlVlYwbjhoT2l6NEdKUVdMVjFwcDFyell5NzNBb0dCQU51NWZLUjcKOEZYV0FmQzV6bUpBa2lzSzAybDdGZVJRb0hVZmdBQ0xFNzRWdDNCRVpoTEpIcFlUSlpyWWk5ci9idU1zaTUyZworUmd6NHBJdGd5ODVpYmUyMSs1RzZ5UXRRUDY4bWpuZWNNRWpTWklhOEc2Um9ZMTNLaTQrVU95c0dXdWw0OHJSCkx3cTc1Q3YrMEFIVVMwQTlOeFlyWStYMlE5Y0xzZzZNbTUvM0FvR0JBT2UzOFdYOWx5YStidGt2Lzc5eXNuTGsKc0NUVW1MRnd5SzRTL0FHR3VTWDZ0SHlTSkdmbWxVdTg5S0xsRUJYZzRjN1NzM0Z0c3VYa2oxZVZKamJWcVhnbAo3SFFES1luU3gwcWxDQys5Q1REQ21odHpnWXlWeTV1RGlFQmI3VFYyRnZEK0ZZdWxNaDhST2UwOUM4L3VLN0NVClNMa1JjSFVTVWt2b2hmbzJXTWVSQW9HQWEwaEsyb2tGVlBQVUtMU2dWNHJOazZTS2l5TWxFa0JueUNna09KK3YKZVExamJyYUczRDlFNXVQY1pabTcxNmNHZm5kZWlBMXo4bVJMQ1RLZHJlNDdGdTk0eVFmcGdkVnl1YTVlNDBoLwo1MTJTYTNzcHorTGRiWlEwalRXeUQ0ME1NR3BrS2NBdlp0OU16a3B4UjZOZlJyTmM5VDhrWE1EOGFNQjJKUEowCmZnc0NnWUVBekJqTTVMNGtLY3lGNW1DMXY2TnlFYVFCOEN2ZTNnZkZhdExmRnJqTndIYnZkWTVQRWEveDBOcVMKNHFKcy8wSWVsdW85alJvNXBQZDBPMXU5aERWZVNoMnNTczlmek90akh6Ym5aN284cFRZM2R6TUJoTzdmeFBCVQppL1d5RzVkb2tNb3dFSlN2cENCd0hiQVlNTGxOSzdvTVVwWGxxY1JvWW8yNFU2TXdqNjg9Ci0tLS0tRU5EIFJTQSBQUklWQVRFIEtFWS0tLS0tCg==
+%s
 EOF
 chmod 0600 /etc/ssh/ssh_host_rsa_key
 systemctl restart sshd || systemctl restart ssh
-`))
+`,
+				sshKeypairList.Items[0].Data[secretsutils.DataKeySSHAuthorizedKeys],
+				utils.EncodeBase64(sshHostKeypairList.Items[0].Data[secretsutils.DataKeyRSAPrivateKey]),
+			)))
 		})
 
 		It("should use the configured CIDRs", func() {
