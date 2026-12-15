@@ -122,8 +122,9 @@ type OriginalValues struct {
 	// KubeletConfig is the default kubelet configuration for all worker pools. Individual worker pools might overwrite
 	// this configuration.
 	KubeletConfig *gardencorev1beta1.KubeletConfig
-	// Sysctls is the default map of kernel settings for all worker pools. Individual worker pools might overwrite this
-	// configuration via `.spec.provider.workers[].sysctls` (the per-pool value fully replaces this value, no merge).
+	// Sysctls is the default map of kernel settings for all worker pools. A worker pool with non-empty
+	// `.spec.provider.workers[].sysctls` uses only its own value (no merge). A worker pool with
+	// `.spec.provider.workers[].inheritWorkerSettingsSysctls` set to false does not inherit this value.
 	Sysctls map[string]string
 	// KubeProxyEnabled indicates whether kube-proxy is enabled or not.
 	KubeProxyEnabled bool
@@ -590,7 +591,7 @@ func (o *operatingSystemConfig) newDeployer(osc *extensionsv1alpha1.OperatingSys
 		return deployer{}, err
 	}
 	kubeletConfig := v1beta1helper.CalculateEffectiveKubeletConfiguration(o.values.KubeletConfig, worker.Kubernetes)
-	sysctls := v1beta1helper.CalculateEffectiveSysctls(o.values.Sysctls, worker.Sysctls)
+	sysctls := v1beta1helper.CalculateEffectiveSysctls(o.values.Sysctls, worker.Sysctls, worker.InheritWorkerSettingsSysctls)
 
 	images := make(map[string]*imagevectorutils.Image, len(o.values.Images))
 	maps.Copy(images, o.values.Images)
