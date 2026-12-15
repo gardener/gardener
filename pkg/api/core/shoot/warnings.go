@@ -151,6 +151,26 @@ func GetProviderWarnings(provider core.Provider, kubernetesVersion string, fldPa
 				}
 			}
 		}
+
+		if !ptr.Deref(worker.InheritWorkerSettingsSysctls, true) {
+			inheritFldPath := fldPath.Child("workers").Index(i).Child("inheritWorkerSettingsSysctls")
+			globalSysctlsFldPath := fldPath.Child("workersSettings", "sysctls")
+
+			if len(worker.Sysctls) > 0 {
+				warnings = append(warnings,
+					fmt.Sprintf("you are setting the %s field to false, but worker %q defines its own sysctls, which already override %s. The field has no effect.",
+						inheritFldPath.String(),
+						worker.Name,
+						globalSysctlsFldPath.String()))
+			}
+
+			if provider.WorkersSettings == nil || len(provider.WorkersSettings.Sysctls) == 0 {
+				warnings = append(warnings,
+					fmt.Sprintf("you are setting the %s field to false, but %s is not set. The field has no effect.",
+						inheritFldPath.String(),
+						globalSysctlsFldPath.String()))
+			}
+		}
 	}
 
 	return warnings
