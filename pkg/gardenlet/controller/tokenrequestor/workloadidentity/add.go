@@ -81,6 +81,9 @@ func (r *Reconciler) isRelevantSecret(obj client.Object) bool {
 	if !ok {
 		return false
 	}
+	if r.IsResponsibleForNamespace != nil && !r.IsResponsibleForNamespace(secret.Namespace) {
+		return false
+	}
 	return secret.Labels != nil &&
 		secret.Labels[securityv1alpha1constants.LabelPurpose] == securityv1alpha1constants.LabelPurposeWorkloadIdentityTokenRequestor
 }

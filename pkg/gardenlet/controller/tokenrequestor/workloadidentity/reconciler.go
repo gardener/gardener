@@ -44,6 +44,10 @@ type Reconciler struct {
 	JitterFunc           func(time.Duration, float64) time.Duration
 	// GardenNamespace is the namespace in the seed cluster in which gardenlet manages seed-level resources.
 	GardenNamespace string
+	// IsResponsibleForNamespace reports whether the reconciler is responsible for secrets in the given namespace. This is
+	// used to split the responsibilities in case multiple gardenlets run in the same cluster, e.g., when a self-hosted
+	// shoot is a seed at the same time. If nil, secrets in all namespaces are reconciled.
+	IsResponsibleForNamespace func(namespace string) bool
 }
 
 // Reconcile requests and populates tokens.
