@@ -370,13 +370,14 @@ var _ = Describe("Shoot defaulting", func() {
 			})
 		})
 
-		Describe("KubeAPIServerLoadBalancing defaulting", func() {
+		Describe("ControlPlane exposure defaulting", func() {
 			It("should default the mode to L7 for workerless Shoot", func() {
 				obj.Spec.Provider.Workers = nil
 				SetObjectDefaults_Shoot(obj)
 
-				Expect(obj.Spec.Kubernetes.KubeAPIServerExposure).NotTo(BeNil())
-				Expect(obj.Spec.Kubernetes.KubeAPIServerExposure.LoadBalancingMode).To(PointTo(Equal(LoadBalancingL7)))
+				Expect(obj.Spec.ControlPlane).NotTo(BeNil())
+				Expect(obj.Spec.ControlPlane.Exposure).NotTo(BeNil())
+				Expect(obj.Spec.ControlPlane.Exposure.LoadBalancingMode).To(PointTo(Equal(LoadBalancingL7)))
 			})
 
 			It("should default the mode to L4 for workerless Shoot when the disable-istio-tls-termination annotation is true", func() {
@@ -384,49 +385,59 @@ var _ = Describe("Shoot defaulting", func() {
 				metav1.SetMetaDataAnnotation(&obj.ObjectMeta, v1beta1constants.ShootDisableIstioTLSTermination, "true")
 				SetObjectDefaults_Shoot(obj)
 
-				Expect(obj.Spec.Kubernetes.KubeAPIServerExposure.LoadBalancingMode).To(PointTo(Equal(LoadBalancingL4)))
+				Expect(obj.Spec.ControlPlane.Exposure.LoadBalancingMode).To(PointTo(Equal(LoadBalancingL4)))
 			})
 
 			It("should default the mode to L7 for Shoot with workers", func() {
 				SetObjectDefaults_Shoot(obj)
 
-				Expect(obj.Spec.Kubernetes.KubeAPIServerExposure).NotTo(BeNil())
-				Expect(obj.Spec.Kubernetes.KubeAPIServerExposure.LoadBalancingMode).To(PointTo(Equal(LoadBalancingL7)))
+				Expect(obj.Spec.ControlPlane).NotTo(BeNil())
+				Expect(obj.Spec.ControlPlane.Exposure).NotTo(BeNil())
+				Expect(obj.Spec.ControlPlane.Exposure.LoadBalancingMode).To(PointTo(Equal(LoadBalancingL7)))
 			})
 
 			It("should default the mode to L4 for self-hosted Shoot", func() {
 				obj.Spec.Provider.Workers[0].ControlPlane = &WorkerControlPlane{}
 				SetObjectDefaults_Shoot(obj)
 
-				Expect(obj.Spec.Kubernetes.KubeAPIServerExposure.LoadBalancingMode).To(PointTo(Equal(LoadBalancingL4)))
+				Expect(obj.Spec.ControlPlane.Exposure.LoadBalancingMode).To(PointTo(Equal(LoadBalancingL4)))
 			})
 
 			It("should default the mode to L4 when the disable-istio-tls-termination annotation is true", func() {
 				metav1.SetMetaDataAnnotation(&obj.ObjectMeta, v1beta1constants.ShootDisableIstioTLSTermination, "true")
 				SetObjectDefaults_Shoot(obj)
 
-				Expect(obj.Spec.Kubernetes.KubeAPIServerExposure.LoadBalancingMode).To(PointTo(Equal(LoadBalancingL4)))
+				Expect(obj.Spec.ControlPlane.Exposure.LoadBalancingMode).To(PointTo(Equal(LoadBalancingL4)))
 			})
 
 			It("should default the mode to L7 when the disable-istio-tls-termination annotation is false", func() {
 				metav1.SetMetaDataAnnotation(&obj.ObjectMeta, v1beta1constants.ShootDisableIstioTLSTermination, "false")
 				SetObjectDefaults_Shoot(obj)
 
-				Expect(obj.Spec.Kubernetes.KubeAPIServerExposure.LoadBalancingMode).To(PointTo(Equal(LoadBalancingL7)))
+				Expect(obj.Spec.ControlPlane.Exposure.LoadBalancingMode).To(PointTo(Equal(LoadBalancingL7)))
 			})
 
 			It("should not overwrite an already set mode", func() {
-				obj.Spec.Kubernetes.KubeAPIServerExposure = &KubeAPIServerExposure{LoadBalancingMode: new(LoadBalancingL4)}
+				obj.Spec.ControlPlane = &ControlPlane{Exposure: &ControlPlaneExposure{LoadBalancingMode: new(LoadBalancingL4)}}
 				SetObjectDefaults_Shoot(obj)
 
-				Expect(obj.Spec.Kubernetes.KubeAPIServerExposure.LoadBalancingMode).To(PointTo(Equal(LoadBalancingL4)))
+				Expect(obj.Spec.ControlPlane.Exposure.LoadBalancingMode).To(PointTo(Equal(LoadBalancingL4)))
 			})
 
-			It("should default the loadBalancingMode when kubeAPIServerExposure is set but loadBalancingMode is nil", func() {
-				obj.Spec.Kubernetes.KubeAPIServerExposure = &KubeAPIServerExposure{}
+			It("should default the exposure when controlPlane is set but exposure is nil", func() {
+				highAvailability := &HighAvailability{FailureTolerance: FailureTolerance{Type: FailureToleranceTypeZone}}
+				obj.Spec.ControlPlane = &ControlPlane{HighAvailability: highAvailability}
 				SetObjectDefaults_Shoot(obj)
 
-				Expect(obj.Spec.Kubernetes.KubeAPIServerExposure.LoadBalancingMode).To(PointTo(Equal(LoadBalancingL7)))
+				Expect(obj.Spec.ControlPlane.HighAvailability).To(Equal(highAvailability))
+				Expect(obj.Spec.ControlPlane.Exposure.LoadBalancingMode).To(PointTo(Equal(LoadBalancingL7)))
+			})
+
+			It("should default the loadBalancingMode when exposure is set but loadBalancingMode is nil", func() {
+				obj.Spec.ControlPlane = &ControlPlane{Exposure: &ControlPlaneExposure{}}
+				SetObjectDefaults_Shoot(obj)
+
+				Expect(obj.Spec.ControlPlane.Exposure.LoadBalancingMode).To(PointTo(Equal(LoadBalancingL7)))
 			})
 		})
 	})

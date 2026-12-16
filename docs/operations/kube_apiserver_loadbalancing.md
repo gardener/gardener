@@ -30,12 +30,12 @@ The virtual garden kube-apiserver always uses L7 load balancing.
 
 ## Shoots
 
-The load-balancing mode of a shoot kube-apiserver is configured via `spec.kubernetes.kubeAPIServerExposure.loadBalancingMode`:
+The load-balancing mode of a shoot kube-apiserver is configured via `spec.controlPlane.exposure.loadBalancingMode`:
 
 ```yaml
 spec:
-  kubernetes:
-    kubeAPIServerExposure:
+  controlPlane:
+    exposure:
       loadBalancingMode: l7 # or l4
 ```
 
@@ -47,7 +47,7 @@ If the mode is not set explicitly, it is defaulted as follows:
 
 > [!WARNING]
 > The `shoot.gardener.cloud/disable-istio-tls-termination` annotation is deprecated and will be removed in a future
-> release. Use `spec.kubernetes.kubeAPIServerExposure.loadBalancingMode: l4` instead.
+> release. Use `spec.controlPlane.exposure.loadBalancingMode: l4` instead.
 
 ## How it works
 

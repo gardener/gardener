@@ -281,7 +281,10 @@ var _ = Describe("Shoot Tests", Label("Shoot", "default"), func() {
 
 		Context("Shoot with workers switching load balancing modes", Ordered, Label("basic"), PriorityLong, func() {
 			shoot := DefaultShoot("e2e-lb-switches")
-			shoot.Spec.Kubernetes.KubeAPIServerExposure = &gardencorev1beta1.KubeAPIServerExposure{LoadBalancingMode: new(gardencorev1beta1.LoadBalancingL4)}
+			if shoot.Spec.ControlPlane == nil {
+				shoot.Spec.ControlPlane = &gardencorev1beta1.ControlPlane{}
+			}
+			shoot.Spec.ControlPlane.Exposure = &gardencorev1beta1.ControlPlaneExposure{LoadBalancingMode: new(gardencorev1beta1.LoadBalancingL4)}
 			test(NewShootContext(shoot), false, true, false, true)
 		})
 

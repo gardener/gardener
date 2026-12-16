@@ -93,14 +93,14 @@ func (b *Botanist) ShootUsesDNS() bool {
 
 // ShootUsesL7LoadBalancing returns true if the shoot uses L7 load-balancing.
 func (b *Botanist) ShootUsesL7LoadBalancing() bool {
-	kubeAPIServerExposure := b.Shoot.GetInfo().Spec.Kubernetes.KubeAPIServerExposure
+	controlPlane := b.Shoot.GetInfo().Spec.ControlPlane
 
 	// TODO(oliver-goetz): remove this migration when Gardener v1.170 has been released
-	if kubeAPIServerExposure == nil {
+	if controlPlane == nil || controlPlane.Exposure == nil {
 		return v1beta1helper.IsShootIstioTLSTerminationEnabled(b.Shoot.GetInfo())
 	}
 
-	return kubeAPIServerExposure.LoadBalancingMode != nil && *kubeAPIServerExposure.LoadBalancingMode == gardencorev1beta1.LoadBalancingL7
+	return controlPlane.Exposure.LoadBalancingMode != nil && *controlPlane.Exposure.LoadBalancingMode == gardencorev1beta1.LoadBalancingL7
 }
 
 // CleanupKubeAPIServerLoadBalancingServices destroys the MutualTLS and ConnectionUpgrade services.

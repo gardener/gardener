@@ -195,22 +195,29 @@ var _ = Describe("KubeAPIServerExposure", func() {
 
 		Context("when the load-balancing mode is set", func() {
 			It("should return true for mode L7", func() {
-				shoot.Spec.Kubernetes.KubeAPIServerExposure = &gardencorev1beta1.KubeAPIServerExposure{LoadBalancingMode: new(gardencorev1beta1.LoadBalancingL7)}
+				shoot.Spec.ControlPlane = &gardencorev1beta1.ControlPlane{Exposure: &gardencorev1beta1.ControlPlaneExposure{LoadBalancingMode: new(gardencorev1beta1.LoadBalancingL7)}}
 				botanist.Shoot.SetInfo(shoot)
 
 				Expect(botanist.ShootUsesL7LoadBalancing()).To(BeTrue())
 			})
 
 			It("should return false for mode L4", func() {
-				shoot.Spec.Kubernetes.KubeAPIServerExposure = &gardencorev1beta1.KubeAPIServerExposure{LoadBalancingMode: new(gardencorev1beta1.LoadBalancingL4)}
+				shoot.Spec.ControlPlane = &gardencorev1beta1.ControlPlane{Exposure: &gardencorev1beta1.ControlPlaneExposure{LoadBalancingMode: new(gardencorev1beta1.LoadBalancingL4)}}
 				botanist.Shoot.SetInfo(shoot)
 
 				Expect(botanist.ShootUsesL7LoadBalancing()).To(BeFalse())
 			})
 		})
 
-		Context("when kubeAPIServerExposure is not set yet (migration path)", func() {
+		Context("when the control plane exposure is not set yet (migration path)", func() {
 			It("should return true for a regular shoot", func() {
+				botanist.Shoot.SetInfo(shoot)
+
+				Expect(botanist.ShootUsesL7LoadBalancing()).To(BeTrue())
+			})
+
+			It("should return true for a regular shoot with control plane but without exposure", func() {
+				shoot.Spec.ControlPlane = &gardencorev1beta1.ControlPlane{}
 				botanist.Shoot.SetInfo(shoot)
 
 				Expect(botanist.ShootUsesL7LoadBalancing()).To(BeTrue())

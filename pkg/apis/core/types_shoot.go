@@ -441,6 +441,8 @@ type ControlPlane struct {
 	// Requires the referenced CloudProfile to have spec.controlPlane.allowZonePinning set to true.
 	// This field is immutable once set.
 	Zones []string
+	// Exposure contains the settings related to the exposure of the Shoot control plane.
+	Exposure *ControlPlaneExposure
 }
 
 // DNS holds information about the provider, the hosted zone id and the domain.
@@ -550,8 +552,6 @@ type Kubernetes struct {
 	VerticalPodAutoscaler *VerticalPodAutoscaler
 	// ETCD contains configuration for etcds of the shoot cluster.
 	ETCD *ETCD
-	// KubeAPIServerExposure contains the settings related to the exposure of the Shoot kube-apiserver.
-	KubeAPIServerExposure *KubeAPIServerExposure
 }
 
 // ETCD contains configuration for etcds of the shoot cluster.
@@ -1742,8 +1742,8 @@ const (
 	LoadBalancingL7 LoadBalancingMode = "l7"
 )
 
-// KubeAPIServerExposure contains the settings related to the exposure of Shoot kube-apiservers.
-type KubeAPIServerExposure struct {
+// ControlPlaneExposure contains the settings related to the exposure of the Shoot control plane.
+type ControlPlaneExposure struct {
 	// LoadBalancingMode defines the load-balancing mode for this Shoot kube-apiserver.
 	LoadBalancingMode *LoadBalancingMode
 }

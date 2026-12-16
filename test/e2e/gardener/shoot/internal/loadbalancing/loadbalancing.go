@@ -44,8 +44,9 @@ func VerifyLoadBalancingModeSwitch(tc *ShootContext, waitForShootToBeReconciledA
 	Describe("switching kube-apiserver load-balancing mode", Ordered, func() {
 		It(fmt.Sprintf("Verify load-balancing mode %s in shoot spec", originalMode), func(ctx SpecContext) {
 			Eventually(ctx, tc.GardenKomega.Get(tc.Shoot)).Should(Succeed())
-			Expect(tc.Shoot.Spec.Kubernetes.KubeAPIServerExposure).NotTo(BeNil())
-			Expect(tc.Shoot.Spec.Kubernetes.KubeAPIServerExposure.LoadBalancingMode).To(PointTo(Equal(originalMode)))
+			Expect(tc.Shoot.Spec.ControlPlane).NotTo(BeNil())
+			Expect(tc.Shoot.Spec.ControlPlane.Exposure).NotTo(BeNil())
+			Expect(tc.Shoot.Spec.ControlPlane.Exposure.LoadBalancingMode).To(PointTo(Equal(originalMode)))
 		}, SpecTimeout(time.Minute))
 
 		verifyLoadBalancingMode(tc, originalMode)
@@ -53,7 +54,7 @@ func VerifyLoadBalancingModeSwitch(tc *ShootContext, waitForShootToBeReconciledA
 		for _, mode := range []gardencorev1beta1.LoadBalancingMode{otherMode, originalMode} {
 			It(fmt.Sprintf("Switch load-balancing mode to %s", mode), func(ctx SpecContext) {
 				Eventually(ctx, tc.GardenKomega.Update(tc.Shoot, func() {
-					tc.Shoot.Spec.Kubernetes.KubeAPIServerExposure = &gardencorev1beta1.KubeAPIServerExposure{LoadBalancingMode: &mode}
+					tc.Shoot.Spec.ControlPlane.Exposure = &gardencorev1beta1.ControlPlaneExposure{LoadBalancingMode: &mode}
 				})).Should(Succeed())
 			}, SpecTimeout(time.Minute))
 
@@ -66,7 +67,7 @@ func VerifyLoadBalancingModeSwitch(tc *ShootContext, waitForShootToBeReconciledA
 func defaultedLoadBalancingMode(shoot *gardencorev1beta1.Shoot) gardencorev1beta1.LoadBalancingMode {
 	defaultedShoot := shoot.DeepCopy()
 	gardencorev1beta1.SetObjectDefaults_Shoot(defaultedShoot)
-	return ptr.Deref(defaultedShoot.Spec.Kubernetes.KubeAPIServerExposure.LoadBalancingMode, "")
+	return ptr.Deref(defaultedShoot.Spec.ControlPlane.Exposure.LoadBalancingMode, "")
 }
 
 func verifyLoadBalancingMode(tc *ShootContext, mode gardencorev1beta1.LoadBalancingMode) {

@@ -575,6 +575,9 @@ type ControlPlane struct {
 	// This field is immutable once set.
 	// +optional
 	Zones []string `json:"zones,omitempty" protobuf:"bytes,2,rep,name=zones"`
+	// Exposure contains the settings related to the exposure of the Shoot control plane.
+	// +optional
+	Exposure *ControlPlaneExposure `json:"exposure,omitempty" protobuf:"bytes,3,opt,name=exposure"`
 }
 
 // DNS holds information about the provider, the hosted zone id and the domain.
@@ -715,10 +718,6 @@ type Kubernetes struct {
 	// ETCD contains configuration for etcds of the shoot cluster.
 	// +optional
 	ETCD *ETCD `json:"etcd,omitempty" protobuf:"bytes,11,opt,name=etcd"`
-
-	// KubeAPIServerExposure contains the settings related to the exposure of the Shoot kube-apiserver.
-	// +optional
-	KubeAPIServerExposure *KubeAPIServerExposure `json:"kubeAPIServerExposure,omitempty" protobuf:"bytes,12,opt,name=kubeAPIServerExposure"`
 }
 
 // ETCD contains configuration for etcds of the shoot cluster.
@@ -2340,8 +2339,8 @@ const (
 	LoadBalancingL7 LoadBalancingMode = "l7"
 )
 
-// KubeAPIServerExposure contains the settings related to the exposure of Shoot kube-apiservers.
-type KubeAPIServerExposure struct {
+// ControlPlaneExposure contains the settings related to the exposure of the Shoot control plane.
+type ControlPlaneExposure struct {
 	// LoadBalancingMode defines the load-balancing mode for this Shoot kube-apiserver.
 	// +optional
 	LoadBalancingMode *LoadBalancingMode `json:"loadBalancingMode,omitempty" protobuf:"bytes,1,opt,name=loadBalancingMode"`

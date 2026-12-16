@@ -82,11 +82,14 @@ func SetDefaults_Shoot(obj *Shoot) {
 		}
 	}
 
-	if obj.Spec.Kubernetes.KubeAPIServerExposure == nil {
-		obj.Spec.Kubernetes.KubeAPIServerExposure = &KubeAPIServerExposure{}
+	if obj.Spec.ControlPlane == nil {
+		obj.Spec.ControlPlane = &ControlPlane{}
+	}
+	if obj.Spec.ControlPlane.Exposure == nil {
+		obj.Spec.ControlPlane.Exposure = &ControlPlaneExposure{}
 	}
 
-	if obj.Spec.Kubernetes.KubeAPIServerExposure.LoadBalancingMode == nil {
+	if obj.Spec.ControlPlane.Exposure.LoadBalancingMode == nil {
 		isSelfHosted := slices.ContainsFunc(obj.Spec.Provider.Workers, func(worker Worker) bool {
 			return worker.ControlPlane != nil
 		})
@@ -100,11 +103,11 @@ func SetDefaults_Shoot(obj *Shoot) {
 		switch {
 		case isSelfHosted:
 			// Self-hosted Shoots support L4 load-balancing only
-			obj.Spec.Kubernetes.KubeAPIServerExposure.LoadBalancingMode = new(LoadBalancingL4)
+			obj.Spec.ControlPlane.Exposure.LoadBalancingMode = new(LoadBalancingL4)
 		case tlsTerminationDisabled:
-			obj.Spec.Kubernetes.KubeAPIServerExposure.LoadBalancingMode = new(LoadBalancingL4)
+			obj.Spec.ControlPlane.Exposure.LoadBalancingMode = new(LoadBalancingL4)
 		default:
-			obj.Spec.Kubernetes.KubeAPIServerExposure.LoadBalancingMode = new(LoadBalancingL7)
+			obj.Spec.ControlPlane.Exposure.LoadBalancingMode = new(LoadBalancingL7)
 		}
 	}
 

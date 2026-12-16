@@ -450,10 +450,14 @@ func ValidateShootSpec(shoot *core.Shoot, opts shootValidationOptions, fldPath *
 
 	allErrs = append(allErrs, validateControlPlaneZones(shoot.Spec.ControlPlane, fldPath.Child("controlPlane"))...)
 
+	if shoot.Spec.ControlPlane != nil {
+		allErrs = append(allErrs, validateControlPlaneExposure(shoot.Spec.ControlPlane.Exposure, shoot.Spec.Provider.Workers, fldPath.Child("controlPlane", "exposure"))...)
+	}
+
 	// TODO(oliver-goetz): Remove this validation after the legacy annotation has been removed.
 	if value, ok := shoot.Annotations[v1beta1constants.ShootDisableIstioTLSTermination]; ok {
-		if shoot.Spec.Kubernetes.KubeAPIServerExposure != nil && shoot.Spec.Kubernetes.KubeAPIServerExposure.LoadBalancingMode != nil {
-			loadBalancingMode := *shoot.Spec.Kubernetes.KubeAPIServerExposure.LoadBalancingMode
+		if shoot.Spec.ControlPlane != nil && shoot.Spec.ControlPlane.Exposure != nil && shoot.Spec.ControlPlane.Exposure.LoadBalancingMode != nil {
+			loadBalancingMode := *shoot.Spec.ControlPlane.Exposure.LoadBalancingMode
 			tlsTerminationDisabled, _ := strconv.ParseBool(value)
 
 			appendError := false
@@ -465,7 +469,7 @@ func ValidateShootSpec(shoot *core.Shoot, opts shootValidationOptions, fldPath *
 			}
 
 			if appendError {
-				allErrs = append(allErrs, field.Invalid(fldPath.Child("kubernetes", "kubeAPIServerExposure", "loadBalancingMode"), loadBalancingMode, fmt.Sprintf("annotation %q must not be set to %q when loadBalancingMode is %q", v1beta1constants.ShootDisableIstioTLSTermination, value, loadBalancingMode)))
+				allErrs = append(allErrs, field.Invalid(fldPath.Child("controlPlane", "exposure", "loadBalancingMode"), loadBalancingMode, fmt.Sprintf("annotation %q must not be set to %q when loadBalancingMode is %q", v1beta1constants.ShootDisableIstioTLSTermination, value, loadBalancingMode)))
 			}
 		}
 	}
@@ -1273,7 +1277,6 @@ func validateKubernetes(kubernetes core.Kubernetes, networking *core.Networking,
 	allErrs = append(allErrs, validateETCD(kubernetes.ETCD, fldPath.Child("etcd"))...)
 	allErrs = append(allErrs, ValidateKubeAPIServer(kubernetes.KubeAPIServer, kubernetes.Version, opts.KubeAPIServerValidationOptions, workerless, gardenerutils.DefaultGroupResourcesForEncryption(), fldPath.Child("kubeAPIServer"))...)
 	allErrs = append(allErrs, ValidateKubeControllerManager(kubernetes.KubeControllerManager, networking, kubernetes.Version, workerless, fldPath.Child("kubeControllerManager"))...)
-	allErrs = append(allErrs, validateKubeAPIServerExposure(kubernetes.KubeAPIServerExposure, workers, fldPath.Child("kubeAPIServerExposure"))...)
 
 	if workerless {
 		allErrs = append(allErrs, validateKubernetesForWorkerlessShoot(kubernetes, fldPath)...)
@@ -4162,14 +4165,14 @@ func validateCredentialAutoRotationPeriod(rotationPeriod *metav1.Duration, fldPa
 	return allErrs
 }
 
-func validateKubeAPIServerExposure(kubeAPIServerExposure *core.KubeAPIServerExposure, workers []core.Worker, fldPath *field.Path) field.ErrorList {
+func validateControlPlaneExposure(exposure *core.ControlPlaneExposure, workers []core.Worker, fldPath *field.Path) field.ErrorList {
 	allErrs := field.ErrorList{}
 
-	if kubeAPIServerExposure == nil || kubeAPIServerExposure.LoadBalancingMode == nil {
+	if exposure == nil || exposure.LoadBalancingMode == nil {
 		return allErrs
 	}
 
-	mode := *kubeAPIServerExposure.LoadBalancingMode
+	mode := *exposure.LoadBalancingMode
 	if !availableLoadBalancingModes.Has(string(mode)) {
 		allErrs = append(allErrs, field.NotSupported(fldPath.Child("loadBalancingMode"), mode, sets.List(availableLoadBalancingModes)))
 	} else if helper.IsShootSelfHosted(workers) && mode == core.LoadBalancingL7 {
