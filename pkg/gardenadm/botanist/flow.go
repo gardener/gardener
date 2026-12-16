@@ -127,15 +127,15 @@ func (b *GardenadmBotanist) ReconcileNetworkPoliciesTaskGroup() flow.TaskGroup {
 }
 
 // AddBootstrapClusterTasks adds the tasks for preparing the bootstrap cluster to the given graph: the control plane
-// namespace, CRDs, secrets management, gardener-resource-manager, the extension controllers and network policies. It
-// is used by `gardenadm bootstrap` and `gardenadm destroy`. The returned flow.TaskIDs are the sync point that the tasks
-// deploying the extension resources must depend on.
+// namespace, CRDs, the Cluster resource, secrets management, gardener-resource-manager, the extension controllers and
+// network policies. It is used by `gardenadm bootstrap` and `gardenadm destroy`. The returned flow.TaskIDs are the sync
+// point that the tasks deploying the extension resources must depend on.
 func (b *GardenadmBotanist) AddBootstrapClusterTasks(g *flow.Graph) flow.TaskIDs {
 	var (
 		deployNamespaces            = g.AddGroup(b.DeployNamespacesTaskGroup())
 		_                           = g.AddGroup(b.DeployCloudProviderSecretTaskGroup())
 		_                           = g.AddGroup(b.ReconcileCustomResourceDefinitionsTaskGroup())
-		_                           = g.AddGroup(b.ReconcileClusterResourceTaskGroup())
+		reconcileClusterResource    = g.AddGroup(b.ReconcileClusterResourceTaskGroup())
 		initializeSecretsManagement = g.AddGroup(b.InitializeSecretsManagementTaskGroup())
 		deployPriorityClassCritical = g.Add(flow.Task{
 			Name:         "Deploying PriorityClass for gardener-resource-manager",
@@ -156,5 +156,5 @@ func (b *GardenadmBotanist) AddBootstrapClusterTasks(g *flow.Graph) flow.TaskIDs
 		reconcileNetworkPolicies      = g.AddGroup(b.ReconcileNetworkPoliciesTaskGroup())
 	)
 
-	return flow.NewTaskIDs(reconcileNetworkPolicies, reconcileExtensionControllers)
+	return flow.NewTaskIDs(reconcileNetworkPolicies, reconcileExtensionControllers, reconcileClusterResource)
 }

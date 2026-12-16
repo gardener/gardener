@@ -16,8 +16,8 @@ stops gardenlet, cluster-autoscaler, and machine-controller-manager in the shoot
 Shoot and ShootState from it, and cleans up the resources created by workloads (e.g., load balancers of
 Services and volumes of PersistentVolumeClaims) on a best-effort basis before deleting the machines.
 
-The command stores its state in the bootstrap cluster, so that a re-run with the same bootstrap cluster continues
-where the previous run stopped.
+The command stores the ShootState in the bootstrap cluster and removes the destroyed resources from it, so that a
+re-run with the same bootstrap cluster continues where the previous run stopped.
 
 See https://gardener.cloud/docs/gardener/deployment/gardenadm_destroy/ for details and limitations.
 

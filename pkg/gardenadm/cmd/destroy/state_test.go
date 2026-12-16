@@ -15,6 +15,7 @@ import (
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
+	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
 	"github.com/gardener/gardener/pkg/client/kubernetes"
 	. "github.com/gardener/gardener/pkg/gardenadm/cmd/destroy"
 	"github.com/gardener/gardener/pkg/utils/gardener/shootstate"
@@ -29,66 +30,100 @@ var _ = Describe("State", func() {
 		fakeClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.SeedScheme).Build()
 	})
 
-	Describe("stateStore", func() {
-		var (
-			shoot      *gardencorev1beta1.Shoot
-			shootState *gardencorev1beta1.ShootState
-		)
+	Describe("shootStateStore", func() {
+		var shootState *gardencorev1beta1.ShootState
 
 		BeforeEach(func() {
-			shoot = &gardencorev1beta1.Shoot{ObjectMeta: metav1.ObjectMeta{Name: "root", Namespace: "garden"}}
-			shootState = &gardencorev1beta1.ShootState{ObjectMeta: metav1.ObjectMeta{Name: "root", Namespace: "garden"}}
-		})
-
-		It("should report no state if the secret doesn't exist", func(ctx SpecContext) {
-			deleted, found, err := NewStateStore(fakeClient, namespace, nil, nil).Load(ctx)
-			Expect(err).NotTo(HaveOccurred())
-			Expect(found).To(BeFalse())
-			Expect(deleted).To(BeEmpty())
-		})
-
-		It("should save and load the state including the deleted objects", func(ctx SpecContext) {
-			store := NewStateStore(fakeClient, namespace, shoot, shootState)
-			Expect(store.Save(ctx)).To(Succeed())
-			Expect(store.IsDeleted("Worker/root")).To(BeFalse())
-
-			Expect(store.MarkDeleted(ctx, "Worker/root")).To(Succeed())
-			Expect(store.MarkDeleted(ctx, "Worker/root")).To(Succeed())
-			Expect(store.MarkDeleted(ctx, "Infrastructure/root")).To(Succeed())
-			Expect(store.IsDeleted("Worker/root")).To(BeTrue())
-
-			deleted, found, err := NewStateStore(fakeClient, namespace, nil, nil).Load(ctx)
-			Expect(err).NotTo(HaveOccurred())
-			Expect(found).To(BeTrue())
-			Expect(deleted).To(Equal([]string{"Worker/root", "Infrastructure/root"}))
-
-			secret := &corev1.Secret{}
-			Expect(fakeClient.Get(ctx, client.ObjectKey{Namespace: namespace, Name: StateSecretName}, secret)).To(Succeed())
-			Expect(secret.Type).To(Equal(corev1.SecretTypeOpaque))
-		})
-
-		It("should keep the machine state of the ShootState", func(ctx SpecContext) {
 			raw, err := shootstate.MarshalMachineState(&shootstate.MachineState{MachineDeployments: map[string]*shootstate.MachineDeploymentState{
 				"worker": {Replicas: 1},
 			}})
 			Expect(err).NotTo(HaveOccurred())
-			shootState.Spec.Gardener = []gardencorev1beta1.GardenerResourceData{{Name: "machine-state", Type: "machine-state", Data: runtime.RawExtension{Raw: raw}}}
 
-			Expect(NewStateStore(fakeClient, namespace, shoot, shootState).Save(ctx)).To(Succeed())
-
-			_, found, err := NewStateStore(fakeClient, namespace, nil, nil).Load(ctx)
-			Expect(err).NotTo(HaveOccurred())
-			Expect(found).To(BeTrue())
+			shootState = &gardencorev1beta1.ShootState{
+				ObjectMeta: metav1.ObjectMeta{Name: "root", Namespace: "garden"},
+				Spec: gardencorev1beta1.ShootStateSpec{
+					Gardener: []gardencorev1beta1.GardenerResourceData{{Name: "machine-state", Type: "machine-state", Data: runtime.RawExtension{Raw: raw}}},
+				},
+			}
+			AddExtension(shootState, "Infrastructure", "root")
+			AddExtension(shootState, "Worker", "root")
 		})
 
-		It("should fail if the stored state is incomplete", func(ctx SpecContext) {
-			Expect(fakeClient.Create(ctx, &corev1.Secret{
-				ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: StateSecretName},
-				Data:       map[string][]byte{"state": []byte(`{}`)},
-			})).To(Succeed())
+		It("should return nil if the secret doesn't exist", func(ctx SpecContext) {
+			Expect(NewShootStateStore(fakeClient, namespace, nil).Load(ctx)).To(BeNil())
+		})
 
-			_, _, err := NewStateStore(fakeClient, namespace, nil, nil).Load(ctx)
-			Expect(err).To(MatchError(ContainSubstring("is incomplete")))
+		It("should store the ShootState and remove the deleted objects from it", func(ctx SpecContext) {
+			store := NewShootStateStore(fakeClient, namespace, shootState)
+			Expect(store.Save(ctx)).To(Succeed())
+
+			secret := &corev1.Secret{}
+			Expect(fakeClient.Get(ctx, client.ObjectKey{Namespace: namespace, Name: ShootStateSecretName}, secret)).To(Succeed())
+			Expect(secret.Type).To(Equal(corev1.SecretTypeOpaque))
+
+			loaded, err := NewShootStateStore(fakeClient, namespace, nil).Load(ctx)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(loaded).To(Equal(shootState))
+
+			Expect(store.Contains("Worker", "root")).To(BeTrue())
+			Expect(store.Remove(ctx, "Worker", "root")).To(Succeed())
+			Expect(store.Contains("Worker", "root")).To(BeFalse())
+			Expect(store.Contains("Infrastructure", "root")).To(BeTrue())
+
+			loaded, err = NewShootStateStore(fakeClient, namespace, nil).Load(ctx)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(HasExtension(loaded, "Worker", "root")).To(BeFalse())
+			Expect(HasExtension(loaded, "Infrastructure", "root")).To(BeTrue())
+			// The machine state is removed together with the Worker.
+			Expect(loaded.Spec.Gardener).To(BeEmpty())
+		})
+	})
+
+	Describe("extension entries", func() {
+		var shootState *gardencorev1beta1.ShootState
+
+		BeforeEach(func() {
+			shootState = &gardencorev1beta1.ShootState{Spec: gardencorev1beta1.ShootStateSpec{
+				Extensions: []gardencorev1beta1.ExtensionResourceState{{
+					Kind:  "Infrastructure",
+					Name:  new("root"),
+					State: &runtime.RawExtension{Raw: []byte(`{"foo":"bar"}`)},
+				}},
+				Gardener: []gardencorev1beta1.GardenerResourceData{{Name: "secret", Type: "secret"}},
+			}}
+		})
+
+		It("should add entries only for missing extension resources", func() {
+			AddExtension(shootState, "Infrastructure", "root")
+			AddExtension(shootState, "Worker", "root")
+
+			Expect(shootState.Spec.Extensions).To(HaveLen(2))
+			// The state of existing entries is kept.
+			Expect(shootState.Spec.Extensions[0].State).NotTo(BeNil())
+			Expect(shootState.Spec.Extensions[1].Kind).To(Equal("Worker"))
+			Expect(shootState.Spec.Extensions[1].Name).To(HaveValue(Equal("root")))
+			Expect(shootState.Spec.Extensions[1].State).To(BeNil())
+		})
+
+		It("should store and remove the spec of an extension resource", func() {
+			Expect(SetExtensionSpec(shootState, "DNSRecord", "root-external", extensionsv1alpha1.DNSRecordSpec{
+				RecordType: extensionsv1alpha1.DNSRecordTypeA,
+				Values:     []string{"1.2.3.4"},
+			})).To(Succeed())
+			AddExtension(shootState, "DNSRecord", "root-external")
+
+			spec := &extensionsv1alpha1.DNSRecordSpec{}
+			Expect(GetExtensionSpec(shootState, "DNSRecord", "root-external", spec)).To(BeTrue())
+			Expect(spec.RecordType).To(Equal(extensionsv1alpha1.DNSRecordTypeA))
+			Expect(spec.Values).To(Equal([]string{"1.2.3.4"}))
+			Expect(GetExtensionSpec(shootState, "DNSRecord", "root-internal", spec)).To(BeFalse())
+
+			RemoveExtension(shootState, "DNSRecord", "root-external")
+
+			Expect(HasExtension(shootState, "DNSRecord", "root-external")).To(BeFalse())
+			Expect(GetExtensionSpec(shootState, "DNSRecord", "root-external", spec)).To(BeFalse())
+			Expect(HasExtension(shootState, "Infrastructure", "root")).To(BeTrue())
+			Expect(shootState.Spec.Gardener).To(ConsistOf(HaveField("Name", "secret")))
 		})
 	})
 

@@ -139,7 +139,7 @@ spec:
 					Expect(fakeShootClient.Update(ctx, cluster)).To(Succeed())
 
 					command.SetContext(ctx)
-					Expect(command.RunE(command, nil)).To(MatchError(ContainSubstring(`the shoot cluster belongs to Shoot "other", but the config directory contains Shoot "root"`)))
+					Expect(command.RunE(command, nil)).To(MatchError(ContainSubstring(`cluster "kube-system" belongs to Shoot "other", but the config directory contains Shoot "root"`)))
 				})
 
 				It("should stop gardenlet, cluster-autoscaler, and machine-controller-manager in the shoot and compute the ShootState", func(ctx SpecContext) {
@@ -192,12 +192,9 @@ metadata:
 						}).Build()
 						clientSet = fakekubernetes.NewClientSetBuilder().WithClient(fakeClient).Build()
 
-						store := NewStateStore(fakeClient, "shoot--garden--root",
-							&gardencorev1beta1.Shoot{ObjectMeta: metav1.ObjectMeta{Name: "root", Namespace: "garden"}},
-							&gardencorev1beta1.ShootState{ObjectMeta: metav1.ObjectMeta{Name: "root", Namespace: "garden"}},
-						)
-						Expect(store.Save(ctx)).To(Succeed())
-						Expect(store.MarkDeleted(ctx, "Worker/root")).To(Succeed())
+						shootState := &gardencorev1beta1.ShootState{ObjectMeta: metav1.ObjectMeta{Name: "root", Namespace: "garden"}}
+						AddExtension(shootState, "Infrastructure", "root")
+						Expect(NewShootStateStore(fakeClient, "shoot--garden--root", shootState).Save(ctx)).To(Succeed())
 
 						Expect(fakeShootClient.Create(ctx, &appsv1.Deployment{
 							ObjectMeta: metav1.ObjectMeta{Namespace: "kube-system", Name: "machine-controller-manager"},
@@ -205,15 +202,27 @@ metadata:
 						})).To(Succeed())
 					})
 
-					It("should continue with the stored state and not access the shoot cluster", func(ctx SpecContext) {
+					It("should continue with the stored ShootState and not access the shoot cluster", func(ctx SpecContext) {
+						Expect(fakeClient.Create(ctx, &extensionsv1alpha1.Cluster{
+							ObjectMeta: metav1.ObjectMeta{Name: "shoot--garden--root"},
+							Spec: extensionsv1alpha1.ClusterSpec{
+								Shoot: runtime.RawExtension{Raw: []byte(`{"apiVersion":"core.gardener.cloud/v1beta1","kind":"Shoot","metadata":{"name":"root","namespace":"garden"},"spec":{"credentialsBindingName":"local"}}`)},
+							},
+						})).To(Succeed())
+
 						command.SetContext(ctx)
 						Expect(command.RunE(command, nil)).To(MatchError(ContainSubstring("failed reading *v1alpha1.Infrastructure shoot--garden--root/root")))
-						Eventually(stdErr).Should(Say("Continuing the previous run with its state stored in the bootstrap cluster"))
+						Eventually(stdErr).Should(Say("Continuing the previous run with the ShootState stored in the bootstrap cluster"))
 						Eventually(stdErr).Should(Say("Skipping the shoot cluster because its machines have already been deleted"))
 
 						deployment := &appsv1.Deployment{}
 						Expect(fakeShootClient.Get(ctx, client.ObjectKey{Namespace: "kube-system", Name: "machine-controller-manager"}, deployment)).To(Succeed())
 						Expect(deployment.Spec.Replicas).To(HaveValue(BeEquivalentTo(1)))
+					})
+
+					It("should fail if the Cluster of the previous run doesn't exist in the bootstrap cluster", func(ctx SpecContext) {
+						command.SetContext(ctx)
+						Expect(command.RunE(command, nil)).To(MatchError(ContainSubstring("failed reading the Shoot of the previous run from the bootstrap cluster")))
 					})
 				})
 			})

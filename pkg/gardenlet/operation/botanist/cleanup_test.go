@@ -375,9 +375,15 @@ var _ = Describe("Cleanup of control plane namespaces", func() {
 	)
 
 	BeforeEach(func() {
+		// Self-hosted shoot clusters contain the resources of the shoot cluster and of their control plane (e.g.,
+		// ManagedResources).
+		scheme := runtime.NewScheme()
+		Expect(kubernetes.AddShootSchemeToScheme(scheme)).To(Succeed())
+		Expect(kubernetes.AddSeedSchemeToScheme(scheme)).To(Succeed())
+
 		// The fake client only supports exact-match field selectors. Evaluate the field selectors of the cleanup like
 		// the kube-apiserver does instead.
-		fakeClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.ShootScheme).WithInterceptorFuncs(interceptor.Funcs{
+		fakeClient = fakeclient.NewClientBuilder().WithScheme(scheme).WithInterceptorFuncs(interceptor.Funcs{
 			List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
 				listOpts := (&client.ListOptions{}).ApplyOptions(opts)
 				fieldSelector := listOpts.FieldSelector
@@ -505,6 +511,44 @@ var _ = Describe("Cleanup of control plane namespaces", func() {
 			Expect(remainingNames(ctx, &admissionregistrationv1.ValidatingWebhookConfigurationList{})).To(ConsistOf("/extension"))
 			Expect(remainingNames(ctx, &apiregistrationv1.APIServiceList{})).To(ConsistOf("/v1.control-plane"))
 			Expect(remainingNames(ctx, &apiextensionsv1.CustomResourceDefinitionList{})).To(ConsistOf("/control-plane"))
+		})
+
+		When("the seed is another cluster (gardenadm destroy)", func() {
+			const bootstrapNamespace = "shoot--garden--root"
+
+			var seedClient client.Client
+
+			BeforeEach(func() {
+				seedClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.SeedScheme).WithObjects(
+					&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: bootstrapNamespace}},
+				).Build()
+				botanist.SeedClientSet = fake.NewClientSetBuilder().WithClient(seedClient).Build()
+				botanist.SeedNamespaceObject = &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: bootstrapNamespace}}
+				botanist.Shoot.ControlPlaneNamespace = bootstrapNamespace
+			})
+
+			It("should ignore leftovers managed by ManagedResources in kube-system of the shoot cluster", func(ctx SpecContext) {
+				managedResource := &resourcesv1alpha1.ManagedResource{ObjectMeta: metav1.ObjectMeta{Namespace: "kube-system", Name: "shoot-core"}}
+				Expect(fakeClient.Create(ctx, managedResource)).To(Succeed())
+				Expect(fakeClient.Create(ctx, &corev1.Service{ObjectMeta: metav1.ObjectMeta{
+					Namespace:   "default",
+					Name:        "managed",
+					Finalizers:  []string{"foo"},
+					Annotations: map[string]string{resourcesv1alpha1.OriginAnnotation: resourcesv1alpha1helper.OriginForManagedResource("", managedResource)},
+				}})).To(Succeed())
+
+				// The cleanup retries until all objects are gone, so it would only return when the context is cancelled if
+				// the leftover was not ignored.
+				timeoutCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				defer cancel()
+				Expect(botanist.CleanKubernetesResources(timeoutCtx)).To(Succeed())
+
+				Expect(remainingNames(ctx, &corev1.ServiceList{})).To(ConsistOf("kube-system/control-plane", "default/managed"))
+				// The cleanup start time is recorded on the control plane namespace in the seed (bootstrap) cluster.
+				namespace := &corev1.Namespace{}
+				Expect(seedClient.Get(ctx, client.ObjectKey{Name: bootstrapNamespace}, namespace)).To(Succeed())
+				Expect(namespace.Annotations).NotTo(BeEmpty())
+			})
 		})
 	})
 })

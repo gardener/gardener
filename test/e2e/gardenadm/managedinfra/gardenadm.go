@@ -6,6 +6,7 @@ package managedinfra
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"strings"
 	"time"
@@ -620,7 +621,6 @@ var _ = Describe("gardenadm managed infrastructure scenario tests", Label("garde
 		It("should finish successfully", func(ctx SpecContext) {
 			Wait(ctx, session)
 			Eventually(ctx, session.Out).Should(gbytes.Say("The machines and the infrastructure of the self-hosted shoot cluster have been destroyed"))
-			Eventually(ctx, session.Out).Should(gbytes.Say("The DNS records of the API server and the load balancer exposing the API server have been deleted as well"))
 		}, SpecTimeout(15*time.Minute))
 
 		It("should delete all machines", func(ctx SpecContext) {
@@ -642,9 +642,14 @@ var _ = Describe("gardenadm managed infrastructure scenario tests", Label("garde
 			Eventually(ctx, ObjectList(&extensionsv1alpha1.SelfHostedShootExposureList{}, client.InNamespace(technicalID))).Should(HaveField("Items", BeEmpty()))
 		}, SpecTimeout(time.Minute))
 
-		It("should store the state of the run in the bootstrap cluster", func(ctx SpecContext) {
-			// A re-run continues with this state instead of restoring the deleted objects again.
-			Eventually(ctx, Get(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "gardenadm-destroy", Namespace: technicalID}})).Should(Succeed())
+		It("should remove all destroyed objects from the ShootState stored in the bootstrap cluster", func(ctx SpecContext) {
+			// A re-run continues with this ShootState instead of restoring the deleted objects again.
+			secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "gardenadm-destroy", Namespace: technicalID}}
+			Eventually(ctx, Get(secret)).Should(Succeed())
+
+			shootState := &gardencorev1beta1.ShootState{}
+			Expect(json.Unmarshal(secret.Data["shootstate"], shootState)).To(Succeed())
+			Expect(shootState.Spec.Extensions).To(BeEmpty())
 		}, SpecTimeout(time.Minute))
 	})
 })

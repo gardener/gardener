@@ -515,11 +515,19 @@ func (b *Botanist) addIgnoreLeftoverFuncs(
 		finalizeSeconds = int64(seconds)
 	}
 
+	// The ManagedResources of hosted shoots are in their control plane namespace in the seed. Self-hosted shoots run
+	// their control plane in kube-system of the shoot cluster itself. The seed client points to the same cluster in
+	// gardenlet, but not in `gardenadm destroy`, where it points to the bootstrap cluster.
+	managedResourceClient, managedResourceNamespace := b.SeedClientSet.Client(), b.Shoot.ControlPlaneNamespace
+	if b.Shoot.IsSelfHosted() {
+		managedResourceClient, managedResourceNamespace = b.ShootClientSet.Client(), metav1.NamespaceSystem
+	}
+
 	cleanOptions.IgnoreLeftovers = append(
 		cleanOptions.IgnoreLeftovers,
 		ignoreUnknownNamespaces(namespaces),
 		ignoreObjectsCreatedAfter(cleanupStartTime.Add(time.Duration(finalizeSeconds)*time.Second)),
-		ignoreObjectsManagedByManagedResourceInNamespace(ctx, b.SeedClientSet.Client(), b.Shoot.ControlPlaneNamespace),
+		ignoreObjectsManagedByManagedResourceInNamespace(ctx, managedResourceClient, managedResourceNamespace),
 	)
 
 	return nil

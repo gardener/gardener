@@ -10,21 +10,15 @@ import (
 
 	machinev1alpha1 "github.com/gardener/machine-controller-manager/pkg/apis/machine/v1alpha1"
 	"github.com/go-logr/logr"
-	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/clock"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
-	"github.com/gardener/gardener/pkg/client/kubernetes"
 	"github.com/gardener/gardener/pkg/extensions"
-	"github.com/gardener/gardener/pkg/gardenlet/operation"
-	"github.com/gardener/gardener/pkg/gardenlet/operation/botanist"
-	shootpkg "github.com/gardener/gardener/pkg/gardenlet/operation/shoot"
 	"github.com/gardener/gardener/pkg/utils/gardener/shootstate"
 	kubernetesutils "github.com/gardener/gardener/pkg/utils/kubernetes"
 )
@@ -75,21 +69,23 @@ func stopMachineControllers(ctx context.Context, log logr.Logger, c client.Clien
 }
 
 // currentShootFromCluster returns a copy of the given Shoot with the spec and the credentials rotation status of the
-// running self-hosted shoot cluster, read from its Cluster resource. The Shoot in the config directory is the one used
-// for `gardenadm bootstrap`, which is outdated as soon as the shoot cluster has been changed (e.g., Kubernetes or machine
-// image version updates, credentials rotation, new worker pools). Restoring the Worker with an outdated Shoot changes the
-// MachineClasses of the machines, so that machine-controller-manager rolls the machines instead of only deleting them.
-func currentShootFromCluster(ctx context.Context, c client.Reader, shoot *gardencorev1beta1.Shoot) (*gardencorev1beta1.Shoot, error) {
-	cluster, err := extensions.GetCluster(ctx, c, metav1.NamespaceSystem)
+// Shoot in the Cluster resource with the given name. This is either the Cluster of the running self-hosted shoot cluster
+// (kube-system), or the Cluster in the bootstrap cluster that a previous run of `gardenadm destroy` reconciled. The Shoot
+// in the config directory is the one used for `gardenadm bootstrap`, which is outdated as soon as the shoot cluster has
+// been changed (e.g., Kubernetes or machine image version updates, credentials rotation, new worker pools). Restoring the
+// Worker with an outdated Shoot changes the MachineClasses of the machines, so that machine-controller-manager rolls the
+// machines instead of only deleting them.
+func currentShootFromCluster(ctx context.Context, c client.Reader, clusterName string, shoot *gardencorev1beta1.Shoot) (*gardencorev1beta1.Shoot, error) {
+	cluster, err := extensions.GetCluster(ctx, c, clusterName)
 	if err != nil {
-		return nil, fmt.Errorf("failed reading Cluster %q from the shoot cluster: %w", metav1.NamespaceSystem, err)
+		return nil, fmt.Errorf("failed reading Cluster %q: %w", clusterName, err)
 	}
 	if cluster.Shoot == nil {
-		return nil, fmt.Errorf("cluster %q in the shoot cluster doesn't contain a Shoot", metav1.NamespaceSystem)
+		return nil, fmt.Errorf("cluster %q doesn't contain a Shoot", clusterName)
 	}
 	if cluster.Shoot.Name != shoot.Name {
-		return nil, fmt.Errorf("the shoot cluster belongs to Shoot %q, but the config directory contains Shoot %q: "+
-			"check --shoot-kubeconfig and --config-dir", cluster.Shoot.Name, shoot.Name)
+		return nil, fmt.Errorf("cluster %q belongs to Shoot %q, but the config directory contains Shoot %q: "+
+			"check the kubeconfigs and --config-dir", clusterName, cluster.Shoot.Name, shoot.Name)
 	}
 
 	current := shoot.DeepCopy()
@@ -98,10 +94,11 @@ func currentShootFromCluster(ctx context.Context, c client.Reader, shoot *garden
 	return current, nil
 }
 
-// readDNSRecordsAndExposure stores the record types and values of the API server's DNSRecords and the endpoints of the
-// SelfHostedShootExposure of the self-hosted shoot cluster in the given state. They are not part of the ShootState, but
-// are required for restoring these objects in the bootstrap cluster before deleting them.
-func readDNSRecordsAndExposure(ctx context.Context, c client.Reader, shoot *gardencorev1beta1.Shoot, st *state) error {
+// readDNSRecordsAndExposure adds the API server's DNSRecords and the SelfHostedShootExposure of the self-hosted shoot
+// cluster to the given ShootState, including their specs. The specs (record types and values, endpoints) are not part of
+// the ShootState computed from the shoot cluster, but are required for restoring these objects in the bootstrap cluster
+// before deleting them.
+func readDNSRecordsAndExposure(ctx context.Context, c client.Reader, shoot *gardencorev1beta1.Shoot, shootState *gardencorev1beta1.ShootState) error {
 	for _, name := range []string{
 		shoot.Name + "-" + v1beta1constants.DNSRecordExternalName,
 		shoot.Name + "-" + v1beta1constants.DNSRecordInternalName,
@@ -114,10 +111,10 @@ func readDNSRecordsAndExposure(ctx context.Context, c client.Reader, shoot *gard
 			return fmt.Errorf("failed reading DNSRecord %s from the shoot cluster: %w", name, err)
 		}
 
-		if st.DNSRecords == nil {
-			st.DNSRecords = make(map[string]dnsRecordValues)
+		if err := setExtensionSpec(shootState, extensionsv1alpha1.DNSRecordResource, name, dnsRecord.Spec); err != nil {
+			return err
 		}
-		st.DNSRecords[name] = dnsRecordValues{RecordType: dnsRecord.Spec.RecordType, Values: dnsRecord.Spec.Values}
+		addExtension(shootState, extensionsv1alpha1.DNSRecordResource, name)
 	}
 
 	exposure := &extensionsv1alpha1.SelfHostedShootExposure{}
@@ -127,35 +124,19 @@ func readDNSRecordsAndExposure(ctx context.Context, c client.Reader, shoot *gard
 		}
 		return fmt.Errorf("failed reading SelfHostedShootExposure %s from the shoot cluster: %w", shoot.Name, err)
 	}
-	// Keep a non-nil slice to remember that the exposure exists, even if it has no endpoints.
-	st.SelfHostedShootExposureEndpoints = append([]extensionsv1alpha1.ControlPlaneEndpoint{}, exposure.Spec.Endpoints...)
+	if err := setExtensionSpec(shootState, extensionsv1alpha1.SelfHostedShootExposureResource, shoot.Name, exposure.Spec); err != nil {
+		return err
+	}
+	addExtension(shootState, extensionsv1alpha1.SelfHostedShootExposureResource, shoot.Name)
 
 	return nil
-}
-
-// newShootCleanupBotanist returns a botanist for cleaning up the resources in the self-hosted shoot cluster with the
-// same methods as in the deletion of hosted shoots (CleanWebhooks, CleanExtendedAPIs, CleanKubernetesResources). It only
-// initializes the fields required by these methods. The cleanup skips the control plane components of the self-hosted
-// shoot cluster in kube-system, garden, and the extension namespaces.
-func newShootCleanupBotanist(log logr.Logger, shootClientSet kubernetes.Interface, shoot *gardencorev1beta1.Shoot) *botanist.Botanist {
-	o := &operation.Operation{
-		Logger: log,
-		Clock:  clock.RealClock{},
-		// The cleanup records its start time on the control plane namespace, which is kube-system in self-hosted shoots.
-		SeedClientSet:       shootClientSet,
-		SeedNamespaceObject: &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: metav1.NamespaceSystem}},
-		ShootClientSet:      shootClientSet,
-		Shoot:               &shootpkg.Shoot{ControlPlaneNamespace: metav1.NamespaceSystem},
-	}
-	o.Shoot.SetInfo(shoot.DeepCopy())
-
-	return &botanist.Botanist{Operation: o}
 }
 
 // removeNodeLabelsFromMachineState removes the node label from the Machines in the machine state of the ShootState.
 // machine-controller-manager runs without a target cluster in the bootstrap cluster, but still looks up the Node of
 // Machines with a node label, which fails (it panics because it has no Node lister). The node label is not needed for
 // deleting the machines.
+// TODO(odise): Remove this function once https://github.com/gardener/machine-controller-manager/issues/1214 is fixed.
 func removeNodeLabelsFromMachineState(shootState *gardencorev1beta1.ShootState) error {
 	for i, data := range shootState.Spec.Gardener {
 		if data.Type != v1beta1constants.DataTypeMachineState {
