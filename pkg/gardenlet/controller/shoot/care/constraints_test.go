@@ -526,6 +526,7 @@ var _ = Describe("Constraints", func() {
 							{Type: gardencorev1beta1.ShootPreservedFailedMachinesAbsent},
 							{Type: gardencorev1beta1.ShootKubernetesVersionSupported},
 							{Type: gardencorev1beta1.ShootMachineImagesVersionSupported},
+							{Type: gardencorev1beta1.ShootWorkerPoolKubeletVersionSupported},
 						},
 					},
 				}
@@ -1059,7 +1060,7 @@ var _ = Describe("Constraints", func() {
 			})
 		})
 
-		Describe("#CheckIfKubernetesVersionIsSupported", func() {
+		Describe("#CheckIfControlPlaneKubernetesVersionIsSupported", func() {
 			var (
 				expectTrueCondition = func(status gardencorev1beta1.ConditionStatus, reason, message string) {
 					Expect(status).To(Equal(gardencorev1beta1.ConditionTrue))
@@ -1139,48 +1140,48 @@ var _ = Describe("Constraints", func() {
 
 			It("should return a 'true' condition when the Kubernetes version is supported", func() {
 				constraint = createConstraint(-24, 24, 24, 24, "0.42")
-				status, reason, message, err := constraint.CheckIfKubernetesVersionIsSupported(ctx, gardenClient)
+				status, reason, message, err := constraint.CheckIfControlPlaneKubernetesVersionIsSupported(ctx, gardenClient)
 				Expect(err).NotTo(HaveOccurred())
 				expectTrueCondition(status, reason, message)
 			})
 
 			It("should return a 'false' condition when the Kubernetes version is deprecated", func() {
 				constraint = createConstraint(24, -24, 24, 24, "0.42")
-				status, reason, message, err := constraint.CheckIfKubernetesVersionIsSupported(ctx, gardenClient)
+				status, reason, message, err := constraint.CheckIfControlPlaneKubernetesVersionIsSupported(ctx, gardenClient)
 				Expect(err).NotTo(HaveOccurred())
 				expectFalseCondition(status, reason, message, gardencorev1beta1.ClassificationDeprecated, "KubernetesVersionLifecycleClassificationDeprecated")
 			})
 
 			It("should return a 'false' condition when the Kubernetes version is expired", func() {
 				constraint = createConstraint(24, 24, -24, 24, "0.42")
-				status, reason, message, err := constraint.CheckIfKubernetesVersionIsSupported(ctx, gardenClient)
+				status, reason, message, err := constraint.CheckIfControlPlaneKubernetesVersionIsSupported(ctx, gardenClient)
 				Expect(err).NotTo(HaveOccurred())
 				expectFalseCondition(status, reason, message, gardencorev1beta1.ClassificationExpired, "KubernetesVersionLifecycleClassificationExpired")
 			})
 
 			It("should return a 'false' condition when the Kubernetes version is in preview", func() {
 				constraint = createConstraint(24, 24, 24, -24, "0.42")
-				status, reason, message, err := constraint.CheckIfKubernetesVersionIsSupported(ctx, gardenClient)
+				status, reason, message, err := constraint.CheckIfControlPlaneKubernetesVersionIsSupported(ctx, gardenClient)
 				Expect(err).NotTo(HaveOccurred())
 				expectFalseCondition(status, reason, message, gardencorev1beta1.ClassificationPreview, "KubernetesVersionLifecycleClassificationPreview")
 			})
 
 			It("should return a 'false' condition when the Kubernetes version is unavailable", func() {
 				constraint = createConstraint(24, 24, 24, 24, "0.42")
-				status, reason, message, err := constraint.CheckIfKubernetesVersionIsSupported(ctx, gardenClient)
+				status, reason, message, err := constraint.CheckIfControlPlaneKubernetesVersionIsSupported(ctx, gardenClient)
 				Expect(err).NotTo(HaveOccurred())
 				expectFalseCondition(status, reason, message, gardencorev1beta1.ClassificationUnavailable, "KubernetesVersionLifecycleClassificationUnavailable")
 			})
 
 			It("should return a 'false' condition when the Kubernetes version is not found in the lifecycle classification of the CloudProfile", func() {
 				constraint = createConstraint(-24, 24, 24, 24, "0.43")
-				status, reason, message, err := constraint.CheckIfKubernetesVersionIsSupported(ctx, gardenClient)
+				status, reason, message, err := constraint.CheckIfControlPlaneKubernetesVersionIsSupported(ctx, gardenClient)
 				Expect(err).NotTo(HaveOccurred())
 				expectUnknownCondition(status, reason, message, "0.43")
 			})
 
 			It("should not panic when the CloudProfile* is nil", func() {
-				_, _, _, err := constraint.CheckIfKubernetesVersionIsSupported(ctx, gardenClient)
+				_, _, _, err := constraint.CheckIfControlPlaneKubernetesVersionIsSupported(ctx, gardenClient)
 				Expect(err).To(HaveOccurred())
 			})
 
@@ -1505,6 +1506,7 @@ var _ = Describe("Constraints", func() {
 					beConditionWithStatusAndMsg("Unknown", "ConditionInitialized", "The condition has been initialized but its semantic check has not been performed yet."),
 					beConditionWithStatusAndMsg("Unknown", "ConditionInitialized", "The condition has been initialized but its semantic check has not been performed yet."),
 					beConditionWithStatusAndMsg("Unknown", "ConditionInitialized", "The condition has been initialized but its semantic check has not been performed yet."),
+					beConditionWithStatusAndMsg("Unknown", "ConditionInitialized", "The condition has been initialized but its semantic check has not been performed yet."),
 				))
 			})
 
@@ -1521,6 +1523,7 @@ var _ = Describe("Constraints", func() {
 
 				Expect(constraints.ConvertToSlice()).To(ConsistOf(
 					hibernationPossibleConstraint,
+					beConditionWithStatusAndMsg("Unknown", "ConditionInitialized", "The condition has been initialized but its semantic check has not been performed yet."),
 					beConditionWithStatusAndMsg("Unknown", "ConditionInitialized", "The condition has been initialized but its semantic check has not been performed yet."),
 					beConditionWithStatusAndMsg("Unknown", "ConditionInitialized", "The condition has been initialized but its semantic check has not been performed yet."),
 					beConditionWithStatusAndMsg("Unknown", "ConditionInitialized", "The condition has been initialized but its semantic check has not been performed yet."),
@@ -1549,6 +1552,7 @@ var _ = Describe("Constraints", func() {
 					OfType("PreservedFailedMachinesAbsent"),
 					OfType("KubernetesVersionSupported"),
 					OfType("MachineImagesVersionSupported"),
+					OfType("WorkerPoolKubeletVersionSupported"),
 				))
 			})
 		})
@@ -1568,6 +1572,7 @@ var _ = Describe("Constraints", func() {
 					gardencorev1beta1.ConditionType("PreservedFailedMachinesAbsent"),
 					gardencorev1beta1.ConditionType("KubernetesVersionSupported"),
 					gardencorev1beta1.ConditionType("MachineImagesVersionSupported"),
+					gardencorev1beta1.ConditionType("WorkerPoolKubeletVersionSupported"),
 				))
 			})
 		})

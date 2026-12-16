@@ -2300,6 +2300,8 @@ const (
 	ShootKubernetesVersionSupported ConditionType = "KubernetesVersionSupported"
 	// ShootMachineImagesVersionSupported is a constant for a condition type indicating that all of the Shoot cluster's MachineImage versions are currently supported (i.e. not deprecated, expired, preview, unavailable).
 	ShootMachineImagesVersionSupported ConditionType = "MachineImagesVersionSupported"
+	// ShootWorkerPoolKubeletVersionSupported is a constant for a condition type indicating that all of the Shoot cluster's worker pool kublet versions are currently supported (i.e. not deprecated, expired, preview, unavailable).
+	ShootWorkerPoolKubeletVersionSupported ConditionType = "WorkerPoolKubeletVersionSupported"
 
 	// ShootLiveMigrationSourceEtcdPreparedForPeerJoin indicates that the source etcd cluster
 	// is prepared for destination peers to join.
