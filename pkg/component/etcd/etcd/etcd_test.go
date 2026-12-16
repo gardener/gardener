@@ -358,7 +358,15 @@ var _ = Describe("Etcd", func() {
 					"shoot.gardener.cloud/is-critical-static-pod": "true",
 				})
 
-				obj.Spec.Etcd.ExternallyManagedMembers = &druidcorev1alpha1.ExternallyManagedMembersConfig{}
+				obj.Spec.Etcd.ExternallyManagedMembers = &druidcorev1alpha1.ExternallyManagedMembersConfig{
+					EndpointsDiscovery: druidcorev1alpha1.EndpointsDiscoveryConfig{
+						EndpointsFilePath: "/var/lib/etcd/control-plane-nodes-endpoints",
+					},
+				}
+				if role == "main" {
+					obj.Spec.Etcd.ExternallyManagedMembers.EndpointsDiscovery.RefreshEnabled = true
+					obj.Spec.Etcd.ExternallyManagedMembers.EndpointsDiscovery.RefreshInterval = &metav1.Duration{Duration: 30 * time.Second}
+				}
 				obj.Spec.Replicas = int32(len(obj.Spec.Etcd.ExternallyManagedMembers.Addresses))
 
 				if role == "events" {

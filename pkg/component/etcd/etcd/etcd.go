@@ -489,7 +489,17 @@ func (e *etcd) Deploy(ctx context.Context) error {
 		}
 
 		if e.values.StaticPodConfig != nil {
-			e.etcd.Spec.Etcd.ExternallyManagedMembers = &druidcorev1alpha1.ExternallyManagedMembersConfig{}
+			e.etcd.Spec.Etcd.ExternallyManagedMembers = &druidcorev1alpha1.ExternallyManagedMembersConfig{
+				EndpointsDiscovery: druidcorev1alpha1.EndpointsDiscoveryConfig{
+					EndpointsFilePath: v1beta1constants.OperatingSystemConfigFilePathControlPlaneNodesEndpoints,
+				},
+			}
+
+			if e.values.Role == v1beta1constants.ETCDRoleMain {
+				e.etcd.Spec.Etcd.ExternallyManagedMembers.EndpointsDiscovery.RefreshEnabled = true
+				e.etcd.Spec.Etcd.ExternallyManagedMembers.EndpointsDiscovery.RefreshInterval = &metav1.Duration{Duration: 30 * time.Second}
+			}
+
 			if existingEtcd != nil {
 				if existingEtcd.Spec.Etcd.ExternallyManagedMembers != nil {
 					e.etcd.Spec.Etcd.ExternallyManagedMembers.Addresses = slices.Clone(existingEtcd.Spec.Etcd.ExternallyManagedMembers.Addresses)
