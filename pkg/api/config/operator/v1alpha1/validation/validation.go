@@ -96,8 +96,8 @@ func validateServiceAccountExternalIdentityControllerConfiguration(conf operator
 
 	allErrs = append(allErrs, validateConcurrentSyncs(conf.ConcurrentSyncs, fldPath)...)
 
-	// The `TokenRequest` API rejects expiration durations shorter than 10 minutes. The upper bound is the default maximum
-	// expiration duration of tokens for `WorkloadIdentity`s issued by gardener-apiserver.
+	// The `TokenRequest` API rejects expiration durations shorter than 10 minutes. The upper bound limits the validity of
+	// tokens handed out to external systems.
 	if conf.TokenExpirationDuration == nil || conf.TokenExpirationDuration.Duration < 10*time.Minute || conf.TokenExpirationDuration.Duration > 48*time.Hour {
 		allErrs = append(allErrs, field.Invalid(fldPath.Child("tokenExpirationDuration"), conf.TokenExpirationDuration, "must be between 10m and 48h"))
 	}

@@ -220,10 +220,10 @@ var _ = Describe("ServiceAccountExternalIdentity controller tests", func() {
 			Expect(testClient.Delete(ctx, otherSecret)).To(Or(Succeed(), BeNotFoundError()))
 		})
 
+		token := stableToken()
 		Eventually(func(g Gomega) {
-			expectTokenValidFor(g, "audience-1")
 			g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(referencingSecret), referencingSecret)).To(Succeed())
-			g.Expect(referencingSecret.Data).To(HaveKeyWithValue("token", secret.Data["token"]))
+			g.Expect(string(referencingSecret.Data["token"])).To(Equal(token))
 			g.Expect(referencingSecret.Data).To(HaveKeyWithValue("config", []byte("config")))
 		}).Should(Succeed())
 
@@ -231,7 +231,8 @@ var _ = Describe("ServiceAccountExternalIdentity controller tests", func() {
 		fakeClock.Step(2 * time.Second)
 
 		Eventually(func(g Gomega) {
-			g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(secret), secret)).To(Succeed())
+			expectTokenValidFor(g, "audience-1")
+			g.Expect(string(secret.Data["token"])).NotTo(Equal(token))
 			g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(referencingSecret), referencingSecret)).To(Succeed())
 			g.Expect(referencingSecret.Data).To(HaveKeyWithValue("token", secret.Data["token"]))
 		}).Should(Succeed())
@@ -240,11 +241,10 @@ var _ = Describe("ServiceAccountExternalIdentity controller tests", func() {
 		Expect(otherSecret.Data).NotTo(HaveKey("token"))
 
 		By("Add audience accepted by the kube-apiserver")
-		token := stableToken()
+		token = stableToken()
 		patch := client.MergeFrom(serviceAccountExternalIdentity.DeepCopy())
 		serviceAccountExternalIdentity.Spec.Audiences = append(serviceAccountExternalIdentity.Spec.Audiences, "runtime-cluster")
 		Expect(testClient.Patch(ctx, serviceAccountExternalIdentity, patch)).To(Succeed())
-		fakeClock.Step(2 * time.Second)
 
 		// The already provided token is kept, but no new token is provided.
 		Consistently(func(g Gomega) {

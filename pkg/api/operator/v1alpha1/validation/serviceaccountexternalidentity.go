@@ -5,10 +5,13 @@
 package validation
 
 import (
+	"fmt"
+
 	apivalidation "k8s.io/apimachinery/pkg/api/validation"
 	"k8s.io/apimachinery/pkg/util/sets"
 	utilvalidation "k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/apimachinery/pkg/util/validation/field"
+	"k8s.io/apiserver/pkg/authentication/serviceaccount"
 
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	operatorv1alpha1 "github.com/gardener/gardener/pkg/apis/operator/v1alpha1"
@@ -27,6 +30,11 @@ func ValidateServiceAccountExternalIdentity(serviceAccountExternalIdentity *oper
 	// The name of the ServiceAccountExternalIdentity is prefixed for the names of the ServiceAccount and the Secret.
 	for _, msg := range utilvalidation.IsDNS1123Subdomain(operatorv1alpha1.ServiceAccountExternalIdentityNamePrefix + serviceAccountExternalIdentity.Name) {
 		allErrs = append(allErrs, field.Invalid(field.NewPath("metadata", "name"), serviceAccountExternalIdentity.Name, msg))
+	}
+
+	// Some external systems reject `sub` claims longer than 255 characters.
+	if subject := serviceaccount.MakeUsername(serviceAccountExternalIdentity.Namespace, operatorv1alpha1.ServiceAccountExternalIdentityNamePrefix+serviceAccountExternalIdentity.Name); len(subject) > 255 {
+		allErrs = append(allErrs, field.Invalid(field.NewPath("metadata", "name"), serviceAccountExternalIdentity.Name, fmt.Sprintf("resulting sub claim %q is too long (%d), it is allowed to be no more than 255 characters", subject, len(subject))))
 	}
 
 	allErrs = append(allErrs, validateServiceAccountExternalIdentitySpec(serviceAccountExternalIdentity.Spec, field.NewPath("spec"))...)

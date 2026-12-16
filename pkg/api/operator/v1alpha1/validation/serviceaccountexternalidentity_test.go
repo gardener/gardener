@@ -79,16 +79,30 @@ var _ = Describe("ServiceAccountExternalIdentity Validation Tests", func() {
 		It("should forbid names which are too long for the derived ServiceAccount and Secret names", func() {
 			serviceAccountExternalIdentity.Name = strings.Repeat("a", 220)
 
+			Expect(ValidateServiceAccountExternalIdentity(serviceAccountExternalIdentity)).To(ContainElement(
+				PointTo(MatchFields(IgnoreExtras, Fields{
+					"Type":   Equal(field.ErrorTypeInvalid),
+					"Field":  Equal("metadata.name"),
+					"Detail": ContainSubstring("must be no more than 253 characters"),
+				})),
+			))
+		})
+
+		It("should forbid names which result in too long sub claims", func() {
+			serviceAccountExternalIdentity.Name = strings.Repeat("a", 193)
+
 			Expect(ValidateServiceAccountExternalIdentity(serviceAccountExternalIdentity)).To(ConsistOf(
 				PointTo(MatchFields(IgnoreExtras, Fields{
-					"Type":  Equal(field.ErrorTypeInvalid),
-					"Field": Equal("metadata.name"),
+					"Type":   Equal(field.ErrorTypeInvalid),
+					"Field":  Equal("metadata.name"),
+					"Detail": ContainSubstring("is too long (256), it is allowed to be no more than 255 characters"),
 				})),
 			))
 		})
 
 		It("should allow names of maximum length", func() {
-			serviceAccountExternalIdentity.Name = strings.Repeat("a", 219)
+			// 255 - len("system:serviceaccount:garden:service-account-external-identity-") = 192
+			serviceAccountExternalIdentity.Name = strings.Repeat("a", 192)
 
 			Expect(ValidateServiceAccountExternalIdentity(serviceAccountExternalIdentity)).To(BeEmpty())
 		})
