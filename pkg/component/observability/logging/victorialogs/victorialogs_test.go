@@ -655,6 +655,13 @@ var _ = Describe("VictoriaLogs", func() {
 										},
 									},
 								},
+								{
+									Uri: &istioapinetworkingv1beta1.StringMatch{
+										MatchType: &istioapinetworkingv1beta1.StringMatch_Prefix{
+											Prefix: "/select/vmui",
+										},
+									},
+								},
 							},
 							Route: []*istionetworkingv1alpha3.HTTPRouteDestination{{
 								Destination: &istionetworkingv1alpha3.Destination{
