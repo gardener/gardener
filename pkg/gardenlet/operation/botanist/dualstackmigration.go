@@ -164,9 +164,13 @@ func (b *Botanist) CheckPodCIDRsInNodes(ctx context.Context) error {
 		return fmt.Errorf("failed getting Infrastructure resource: %w", err)
 	}
 
-	infrastructureReadyForDualStackMigration := len(infrastructure.Status.Networking.Nodes) == 2
-	if !infrastructureReadyForDualStackMigration {
-		return nil
+	// Only migrations to dual-stack require the infrastructure to provide node CIDRs for both IP families. Not all
+	// providers populate .status.networking (it is only set when dual-stack is supported), hence it might be nil.
+	if len(b.Shoot.GetInfo().Spec.Networking.IPFamilies) > 1 {
+		infrastructureReadyForDualStackMigration := infrastructure.Status.Networking != nil && len(infrastructure.Status.Networking.Nodes) == 2
+		if !infrastructureReadyForDualStackMigration {
+			return nil
+		}
 	}
 
 	network, err := b.Shoot.Components.Extensions.Network.Get(ctx)

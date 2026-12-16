@@ -5,16 +5,25 @@
 package botanist_test
 
 import (
+	"context"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"go.uber.org/mock/gomock"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/clock/testing"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	v1beta1helper "github.com/gardener/gardener/pkg/api/core/v1beta1/helper"
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
+	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
+	"github.com/gardener/gardener/pkg/client/kubernetes"
+	fakekubernetes "github.com/gardener/gardener/pkg/client/kubernetes/fake"
+	mockinfrastructure "github.com/gardener/gardener/pkg/component/extensions/infrastructure/mock"
+	mocknetwork "github.com/gardener/gardener/pkg/component/extensions/network/mock"
 	"github.com/gardener/gardener/pkg/gardenlet/operation"
 	. "github.com/gardener/gardener/pkg/gardenlet/operation/botanist"
 	shootpkg "github.com/gardener/gardener/pkg/gardenlet/operation/shoot"
@@ -213,5 +222,80 @@ var _ = Describe("DualStackMigration", func() {
 			Expect(condition).To(BeNil())
 		})
 
+	})
+
+	Describe("#CheckPodCIDRsInNodes", func() {
+		var (
+			ctx              = context.Background()
+			ctrl             *gomock.Controller
+			infrastructure   *mockinfrastructure.MockInterface
+			network          *mocknetwork.MockInterface
+			gardenFakeClient client.Client
+			shootFakeClient  client.Client
+			shoot            *gardencorev1beta1.Shoot
+		)
+
+		BeforeEach(func() {
+			ctrl = gomock.NewController(GinkgoT())
+			infrastructure = mockinfrastructure.NewMockInterface(ctrl)
+			network = mocknetwork.NewMockInterface(ctrl)
+			botanist.Shoot.Components.Extensions.Infrastructure = infrastructure
+			botanist.Shoot.Components.Extensions.Network = network
+
+			shoot = &gardencorev1beta1.Shoot{
+				ObjectMeta: metav1.ObjectMeta{Name: "test-shoot", Namespace: "test-namespace"},
+				Spec: gardencorev1beta1.ShootSpec{
+					Networking: &gardencorev1beta1.Networking{
+						IPFamilies: []gardencorev1beta1.IPFamily{gardencorev1beta1.IPFamilyIPv4},
+					},
+				},
+				Status: gardencorev1beta1.ShootStatus{
+					Constraints: []gardencorev1beta1.Condition{
+						v1beta1helper.InitConditionWithClock(mockClock, gardencorev1beta1.ShootDualStackNodesMigrationReady),
+					},
+				},
+			}
+
+			gardenFakeClient = fakeclient.NewClientBuilder().
+				WithScheme(kubernetes.GardenScheme).
+				WithStatusSubresource(&gardencorev1beta1.Shoot{}).
+				Build()
+			Expect(gardenFakeClient.Create(ctx, shoot.DeepCopy())).To(Succeed())
+			botanist.GardenClient = gardenFakeClient
+
+			shootFakeClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.ShootScheme).Build()
+			Expect(shootFakeClient.Create(ctx, &corev1.Node{
+				ObjectMeta: metav1.ObjectMeta{Name: "node1"},
+				Spec:       corev1.NodeSpec{PodCIDRs: []string{"10.0.0.0/24"}},
+			})).To(Succeed())
+			botanist.ShootClientSet = fakekubernetes.NewClientSetBuilder().WithClient(shootFakeClient).Build()
+		})
+
+		It("should do nothing if the constraint is not present", func() {
+			shoot.Status.Constraints = nil
+			botanist.Shoot.SetInfo(shoot)
+
+			Expect(botanist.CheckPodCIDRsInNodes(ctx)).To(Succeed())
+		})
+
+		It("should remove a stale constraint for a single-stack shoot whose infrastructure does not report networking status", func() {
+			botanist.Shoot.SetInfo(shoot)
+			infrastructure.EXPECT().Get(ctx).Return(&extensionsv1alpha1.Infrastructure{}, nil)
+			network.EXPECT().Get(ctx).Return(&extensionsv1alpha1.Network{
+				Status: extensionsv1alpha1.NetworkStatus{IPFamilies: []extensionsv1alpha1.IPFamily{extensionsv1alpha1.IPFamilyIPv4}},
+			}, nil)
+
+			Expect(botanist.CheckPodCIDRsInNodes(ctx)).To(Succeed())
+			Expect(v1beta1helper.GetCondition(botanist.Shoot.GetInfo().Status.Constraints, gardencorev1beta1.ShootDualStackNodesMigrationReady)).To(BeNil())
+		})
+
+		It("should not fail for a dual-stack shoot whose infrastructure does not report networking status", func() {
+			shoot.Spec.Networking.IPFamilies = []gardencorev1beta1.IPFamily{gardencorev1beta1.IPFamilyIPv4, gardencorev1beta1.IPFamilyIPv6}
+			botanist.Shoot.SetInfo(shoot)
+			infrastructure.EXPECT().Get(ctx).Return(&extensionsv1alpha1.Infrastructure{}, nil)
+
+			Expect(botanist.CheckPodCIDRsInNodes(ctx)).To(Succeed())
+			Expect(v1beta1helper.GetCondition(botanist.Shoot.GetInfo().Status.Constraints, gardencorev1beta1.ShootDualStackNodesMigrationReady)).NotTo(BeNil())
+		})
 	})
 })
