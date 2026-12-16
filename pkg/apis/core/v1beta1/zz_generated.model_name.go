@@ -215,6 +215,11 @@ func (in ControlPlaneAutoscaling) OpenAPIModelName() string {
 }
 
 // OpenAPIModelName returns the OpenAPI model name for this type.
+func (in ControlPlaneExposure) OpenAPIModelName() string {
+	return "com.github.gardener.gardener.pkg.apis.core.v1beta1.ControlPlaneExposure"
+}
+
+// OpenAPIModelName returns the OpenAPI model name for this type.
 func (in ControlPlaneLoadBalancerServices) OpenAPIModelName() string {
 	return "com.github.gardener.gardener.pkg.apis.core.v1beta1.ControlPlaneLoadBalancerServices"
 }
@@ -537,11 +542,6 @@ func (in InternalSecretList) OpenAPIModelName() string {
 // OpenAPIModelName returns the OpenAPI model name for this type.
 func (in KubeAPIServerConfig) OpenAPIModelName() string {
 	return "com.github.gardener.gardener.pkg.apis.core.v1beta1.KubeAPIServerConfig"
-}
-
-// OpenAPIModelName returns the OpenAPI model name for this type.
-func (in KubeAPIServerExposure) OpenAPIModelName() string {
-	return "com.github.gardener.gardener.pkg.apis.core.v1beta1.KubeAPIServerExposure"
 }
 
 // OpenAPIModelName returns the OpenAPI model name for this type.

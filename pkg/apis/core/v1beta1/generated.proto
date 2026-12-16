@@ -742,6 +742,10 @@ message ControlPlane {
   // This field is immutable once set.
   // +optional
   repeated string zones = 2;
+
+  // Exposure contains the settings related to the exposure of the Shoot control plane.
+  // +optional
+  optional ControlPlaneExposure exposure = 3;
 }
 
 // ControlPlaneAutoscaling contains auto-scaling configuration options for control-plane components.
@@ -751,6 +755,13 @@ message ControlPlaneAutoscaling {
   // Default values are not applied to this field.
   // +required
   map<string, .k8s.io.apimachinery.pkg.api.resource.Quantity> minAllowed = 1;
+}
+
+// ControlPlaneExposure contains the settings related to the exposure of the Shoot control plane.
+message ControlPlaneExposure {
+  // LoadBalancingMode defines the load-balancing mode for this Shoot kube-apiserver.
+  // +optional
+  optional string loadBalancingMode = 1;
 }
 
 // ControlPlaneLoadBalancerServices controls settings for the load balancer service of the istio ingress gateway.
@@ -1850,13 +1861,6 @@ message KubeAPIServerConfig {
   optional string tlsMinVersion = 20;
 }
 
-// KubeAPIServerExposure contains the settings related to the exposure of Shoot kube-apiservers.
-message KubeAPIServerExposure {
-  // LoadBalancingMode defines the load-balancing mode for this Shoot kube-apiserver.
-  // +optional
-  optional string loadBalancingMode = 1;
-}
-
 // KubeControllerManagerConfig contains configuration settings for the kube-controller-manager.
 message KubeControllerManagerConfig {
   optional KubernetesConfig kubernetesConfig = 1;
@@ -2210,10 +2214,6 @@ message Kubernetes {
   // ETCD contains configuration for etcds of the shoot cluster.
   // +optional
   optional ETCD etcd = 11;
-
-  // KubeAPIServerExposure contains the settings related to the exposure of the Shoot kube-apiserver.
-  // +optional
-  optional KubeAPIServerExposure kubeAPIServerExposure = 12;
 }
 
 // KubernetesConfig contains common configuration fields for the control plane components.

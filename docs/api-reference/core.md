@@ -2622,6 +2622,18 @@ string array
 <p>Zones is a list of availability zones in which the control plane components should be placed.<br />Requires the referenced CloudProfile to have spec.controlPlane.allowZonePinning set to true.<br />This field is immutable once set.</p>
 </td>
 </tr>
+<tr>
+<td>
+<code>exposure</code></br>
+<em>
+<a href="#controlplaneexposure">ControlPlaneExposure</a>
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>Exposure contains the settings related to the exposure of the Shoot control plane.</p>
+</td>
+</tr>
 
 </tbody>
 </table>
@@ -2638,6 +2650,44 @@ string array
 <p>
 ControlPlaneAutoscaling contains auto-scaling configuration options for control-plane components.
 </p>
+
+
+<h3 id="controlplaneexposure">ControlPlaneExposure
+</h3>
+
+
+<p>
+(<em>Appears on:</em><a href="#controlplane">ControlPlane</a>)
+</p>
+
+<p>
+ControlPlaneExposure contains the settings related to the exposure of the Shoot control plane.
+</p>
+
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+
+<tr>
+<td>
+<code>loadBalancingMode</code></br>
+<em>
+<a href="#loadbalancingmode">LoadBalancingMode</a>
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>LoadBalancingMode defines the load-balancing mode for this Shoot kube-apiserver.</p>
+</td>
+</tr>
+
+</tbody>
+</table>
 
 
 <h3 id="controlplaneloadbalancerservices">ControlPlaneLoadBalancerServices
@@ -6297,44 +6347,6 @@ string
 </table>
 
 
-<h3 id="kubeapiserverexposure">KubeAPIServerExposure
-</h3>
-
-
-<p>
-(<em>Appears on:</em><a href="#kubernetes">Kubernetes</a>)
-</p>
-
-<p>
-KubeAPIServerExposure contains the settings related to the exposure of Shoot kube-apiservers.
-</p>
-
-<table>
-<thead>
-<tr>
-<th>Field</th>
-<th>Description</th>
-</tr>
-</thead>
-<tbody>
-
-<tr>
-<td>
-<code>loadBalancingMode</code></br>
-<em>
-<a href="#loadbalancingmode">LoadBalancingMode</a>
-</em>
-</td>
-<td>
-<em>(Optional)</em>
-<p>LoadBalancingMode defines the load-balancing mode for this Shoot kube-apiserver.</p>
-</td>
-</tr>
-
-</tbody>
-</table>
-
-
 <h3 id="kubecontrollermanagerconfig">KubeControllerManagerConfig
 </h3>
 
@@ -7392,18 +7404,6 @@ string
 <p>ETCD contains configuration for etcds of the shoot cluster.</p>
 </td>
 </tr>
-<tr>
-<td>
-<code>kubeAPIServerExposure</code></br>
-<em>
-<a href="#kubeapiserverexposure">KubeAPIServerExposure</a>
-</em>
-</td>
-<td>
-<em>(Optional)</em>
-<p>KubeAPIServerExposure contains the settings related to the exposure of the Shoot kube-apiserver.</p>
-</td>
-</tr>
 
 </tbody>
 </table>
@@ -8012,7 +8012,7 @@ boolean
 
 
 <p>
-(<em>Appears on:</em><a href="#kubeapiserverexposure">KubeAPIServerExposure</a>)
+(<em>Appears on:</em><a href="#controlplaneexposure">ControlPlaneExposure</a>)
 </p>
 
 <p>
