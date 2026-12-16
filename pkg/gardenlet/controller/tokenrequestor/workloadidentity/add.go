@@ -19,6 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
+	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	securityv1alpha1constants "github.com/gardener/gardener/pkg/apis/security/v1alpha1/constants"
 	securityclientset "github.com/gardener/gardener/pkg/client/security/clientset/versioned"
 	"github.com/gardener/gardener/pkg/controllerutils"
@@ -40,6 +41,9 @@ func (r *Reconciler) AddToManager(mgr manager.Manager, sourceCluster, targetClus
 	}
 	if r.JitterFunc == nil {
 		r.JitterFunc = wait.Jitter
+	}
+	if r.GardenNamespace == "" {
+		r.GardenNamespace = v1beta1constants.GardenNamespace
 	}
 
 	if r.GardenSecurityClient == nil {
@@ -75,6 +79,9 @@ func (r *Reconciler) SecretPredicate() predicate.Predicate {
 func (r *Reconciler) isRelevantSecret(obj client.Object) bool {
 	secret, ok := obj.(*corev1.Secret)
 	if !ok {
+		return false
+	}
+	if r.IsResponsibleForNamespace != nil && !r.IsResponsibleForNamespace(secret.Namespace) {
 		return false
 	}
 	return secret.Labels != nil &&

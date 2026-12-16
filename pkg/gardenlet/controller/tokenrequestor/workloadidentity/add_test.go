@@ -49,6 +49,18 @@ var _ = Describe("Add", func() {
 				metav1.SetMetaDataLabel(&secret.ObjectMeta, "security.gardener.cloud/class", "foo")
 				Expect(p.Create(event.CreateEvent{Object: secret})).To(BeTrue())
 			})
+
+			It("should return false when reconciler is not responsible for the secret's namespace", func() {
+				p = (&workloadidentity.Reconciler{IsResponsibleForNamespace: func(namespace string) bool { return namespace == "kube-system" }}).SecretPredicate()
+				secret.Namespace = "garden"
+				Expect(p.Create(event.CreateEvent{Object: secret})).To(BeFalse())
+			})
+
+			It("should return true when reconciler is responsible for the secret's namespace", func() {
+				p = (&workloadidentity.Reconciler{IsResponsibleForNamespace: func(namespace string) bool { return namespace == "kube-system" }}).SecretPredicate()
+				secret.Namespace = "kube-system"
+				Expect(p.Create(event.CreateEvent{Object: secret})).To(BeTrue())
+			})
 		})
 
 		Describe("#Update", func() {
@@ -84,6 +96,12 @@ var _ = Describe("Add", func() {
 
 			It("should return true when secret is labeled as expected", func() {
 				Expect(p.Delete(event.DeleteEvent{Object: secret})).To(BeTrue())
+			})
+
+			It("should return false when reconciler is not responsible for the secret's namespace", func() {
+				p = (&workloadidentity.Reconciler{IsResponsibleForNamespace: func(namespace string) bool { return namespace != "kube-system" }}).SecretPredicate()
+				secret.Namespace = "kube-system"
+				Expect(p.Delete(event.DeleteEvent{Object: secret})).To(BeFalse())
 			})
 		})
 

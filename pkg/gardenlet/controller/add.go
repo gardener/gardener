@@ -149,7 +149,9 @@ func AddToManager(
 	}
 
 	if err := (&workloadidentity.Reconciler{
-		Config: cfg.Controllers.TokenRequestorWorkloadIdentity,
+		Config:                    cfg.Controllers.TokenRequestorWorkloadIdentity,
+		GardenNamespace:           gardenNamespace(),
+		IsResponsibleForNamespace: workloadIdentityTokenRequestorNamespaceFilter(seedIsSelfHostedShoot),
 	}).AddToManager(mgr, seedCluster, gardenCluster); err != nil {
 		return fmt.Errorf("failed adding TokenRequestorWorkloadIdentity controller: %w", err)
 	}
@@ -162,6 +164,25 @@ func gardenNamespace() string {
 		return metav1.NamespaceSystem
 	}
 	return v1beta1constants.GardenNamespace
+}
+
+// workloadIdentityTokenRequestorNamespaceFilter splits the responsibilities of the WorkloadIdentity token requestor
+// controller in case a self-hosted shoot is a seed at the same time. Then, both the "shoot gardenlet" (running in the
+// kube-system namespace) and the "seed gardenlet" (running in the garden namespace) run the controller in the same
+// cluster. Without splitting the responsibilities, both would reconcile (and overwrite the tokens of) the same secrets,
+// and each would reject the context objects which only the other is allowed to use:
+// - the shoot gardenlet is only responsible for secrets in the kube-system namespace (the self-hosted shoot's
+// control plane namespace).
+// - the seed gardenlet is responsible for all other namespaces (e.g., garden, control plane namespaces of hosted shoots).
+func workloadIdentityTokenRequestorNamespaceFilter(seedIsSelfHostedShoot bool) func(string) bool {
+	switch {
+	case gardenletutils.IsResponsibleForSelfHostedShoot():
+		return func(namespace string) bool { return namespace == metav1.NamespaceSystem }
+	case seedIsSelfHostedShoot:
+		return func(namespace string) bool { return namespace != metav1.NamespaceSystem }
+	default:
+		return nil
+	}
 }
 
 func seedName(cfg *gardenletconfigv1alpha1.GardenletConfiguration) string {
