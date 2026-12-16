@@ -513,9 +513,20 @@ func (e *etcd) Deploy(ctx context.Context) error {
 
 			e.etcd.Spec.RunAsRoot = new(true)
 
-			if err := gardenerutils.NewShootAccessSecret(e.etcd.Name, e.namespace).Reconcile(ctx, e.client); err != nil {
+			shootAccessSecret := gardenerutils.NewShootAccessSecret(e.etcd.Name, e.namespace)
+			if err := shootAccessSecret.Reconcile(ctx, e.client); err != nil {
 				return err
 			}
+
+			genericTokenKubeconfigSecret, found := e.secretsManager.Get(v1beta1constants.SecretNameGenericTokenKubeconfig)
+			if !found {
+				return fmt.Errorf("secret %q not found", v1beta1constants.SecretNameGenericTokenKubeconfig)
+			}
+
+			const volumeNameGenericKubeconfig = "kubeconfig"
+			e.etcd.Spec.Volumes = []corev1.Volume{gardenerutils.GenerateGenericKubeconfigVolume(genericTokenKubeconfigSecret.Name, shootAccessSecret.Secret.Name, volumeNameGenericKubeconfig)}
+			e.etcd.Spec.Backup.VolumeMounts = []corev1.VolumeMount{gardenerutils.GenerateGenericKubeconfigVolumeMount(volumeNameGenericKubeconfig, gardenerutils.VolumeMountPathGenericKubeconfig)}
+			e.etcd.Spec.Backup.EnvVar = []corev1.EnvVar{{Name: "KUBECONFIG", Value: gardenerutils.PathGenericKubeconfig}}
 
 			e.etcd.Spec.Labels = utils.MergeStringMaps(e.etcd.Spec.Labels, map[string]string{
 				v1beta1constants.LabelIsCriticalStaticPod: "true",

@@ -369,6 +369,40 @@ var _ = Describe("Etcd", func() {
 				}
 				obj.Spec.Replicas = int32(len(obj.Spec.Etcd.ExternallyManagedMembers.Addresses))
 
+				obj.Spec.Volumes = []corev1.Volume{{
+					Name: "kubeconfig",
+					VolumeSource: corev1.VolumeSource{
+						Projected: &corev1.ProjectedVolumeSource{
+							DefaultMode: new(int32(420)),
+							Sources: []corev1.VolumeProjection{
+								{
+									Secret: &corev1.SecretProjection{
+										LocalObjectReference: corev1.LocalObjectReference{Name: "generic-token-kubeconfig"},
+										Items:                []corev1.KeyToPath{{Key: "kubeconfig", Path: "kubeconfig"}},
+										Optional:             new(false),
+									},
+								},
+								{
+									Secret: &corev1.SecretProjection{
+										LocalObjectReference: corev1.LocalObjectReference{Name: "shoot-access-etcd-" + role},
+										Items:                []corev1.KeyToPath{{Key: "token", Path: "token"}},
+										Optional:             new(false),
+									},
+								},
+							},
+						},
+					},
+				}}
+				obj.Spec.Backup.VolumeMounts = []corev1.VolumeMount{{
+					Name:      "kubeconfig",
+					MountPath: "/var/run/secrets/gardener.cloud/shoot/generic-kubeconfig",
+					ReadOnly:  true,
+				}}
+				obj.Spec.Backup.EnvVar = []corev1.EnvVar{{
+					Name:  "KUBECONFIG",
+					Value: "/var/run/secrets/gardener.cloud/shoot/generic-kubeconfig/kubeconfig",
+				}}
+
 				if role == "events" {
 					obj.Spec.Backup.Port = new(int32(8081))
 					obj.Spec.Etcd.ClientPort = new(int32(2382))
@@ -1342,6 +1376,7 @@ var _ = Describe("Etcd", func() {
 			BeforeEach(func() {
 				staticPodConfig = &StaticPodConfig{}
 				Expect(c.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "ca-etcd-peer", Namespace: testNamespace}})).To(Succeed())
+				Expect(c.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "generic-token-kubeconfig", Namespace: testNamespace}})).To(Succeed())
 			})
 
 			Describe("main etcd", func() {
