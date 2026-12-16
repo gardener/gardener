@@ -51,6 +51,7 @@ const (
 	stringKubernetesVersion    = "KubernetesVersion"
 	stringMachineImageVersions = "MachineImageVersions"
 	stringKubeletVersion       = "KubeletVersion"
+	stringNotApplicable        = "NotApplicable"
 )
 
 func shootHibernatedConstraints(clock clock.Clock, conditions ...gardencorev1beta1.Condition) []gardencorev1beta1.Condition {
@@ -448,6 +449,13 @@ func classificationToUrgencyScore(classification gardencorev1beta1.VersionClassi
 
 // CheckIfMachineImageVersionIsSupported checks if all machine image versions in the worker pool of the shoot are classified as supported in the CloudProfile.
 func (c *Constraint) CheckIfMachineImageVersionIsSupported(ctx context.Context, client client.Client) (gardencorev1beta1.ConditionStatus, string, string, error) {
+	workers := c.shoot.GetInfo().Spec.Provider.Workers
+	if v1beta1helper.IsShootSelfHosted(workers) && !v1beta1helper.HasManagedInfrastructure(c.shoot.GetInfo()) {
+		return gardencorev1beta1.ConditionTrue,
+			reasonForLifecycleClassification(stringMachineImageVersions, stringNotApplicable),
+			"For unmanaged infrastructure shoots, the OS is not managed by the shoot.",
+			nil
+	}
 	cloudProfile, err := gardenerutils.GetCloudProfile(ctx, client, c.shoot.GetInfo())
 	if err != nil {
 		return "", "", "", fmt.Errorf("could not get CloudProfile of shoot to check for supported machine image versions: %w", err)
@@ -464,7 +472,6 @@ func (c *Constraint) CheckIfMachineImageVersionIsSupported(ctx context.Context, 
 		machineImages[machineImage.Name] = machineImageVersions
 	}
 
-	workers := c.shoot.GetInfo().Spec.Provider.Workers
 	mostUrgentClassificationScore := 0
 	status := gardencorev1beta1.ConditionTrue
 	reason := reasonForLifecycleClassification(stringMachineImageVersions, string(gardencorev1beta1.ClassificationSupported))

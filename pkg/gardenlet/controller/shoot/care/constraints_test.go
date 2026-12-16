@@ -1387,6 +1387,36 @@ var _ = Describe("Constraints", func() {
 				Expect(err).To(HaveOccurred())
 			})
 
+			It("should omit the machine image constraint for unmanaged self-hosted Shoots without an image version", func() {
+				shootInfo := &gardencorev1beta1.Shoot{
+					Spec: gardencorev1beta1.ShootSpec{
+						CloudProfile: &gardencorev1beta1.CloudProfileReference{Name: "missing-profile", Kind: "CloudProfile"},
+						Provider: gardencorev1beta1.Provider{Workers: []gardencorev1beta1.Worker{{
+							Name:         "control-plane",
+							ControlPlane: &gardencorev1beta1.WorkerControlPlane{},
+							Machine: gardencorev1beta1.Machine{Image: &gardencorev1beta1.ShootMachineImage{
+								Name: "gardenlinux",
+							}},
+						}}},
+					},
+				}
+				shoot := &shootpkg.Shoot{ControlPlaneNamespace: controlPlaneNamespace}
+				shoot.SetInfo(shootInfo)
+				constraint = NewConstraint(GinkgoLogr, shoot, gardenClient, seedClient,
+					func() (kubernetes.Interface, bool, error) {
+						return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), true, nil
+					}, clock)
+
+				status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(status).To(Equal(gardencorev1beta1.ConditionTrue))
+				Expect(reason).To(Equal("MachineImageVersionsLifecycleClassificationNotApplicable"))
+				Expect(message).To(Equal("For unmanaged infrastructure shoots, the OS is not managed by the shoot."))
+				Expect(constraint.Check(ctx, NewShootConstraints(clock, shootInfo))).NotTo(ContainCondition(
+					OfType(gardencorev1beta1.ShootMachineImagesVersionSupported),
+				))
+			})
+
 			Context("urgency ordering", func() {
 				var hibernationEnabled bool
 
