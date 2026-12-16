@@ -41,8 +41,8 @@ Optionally, an application name can be set using the
 `endpoint.shoot.gardener.cloud/application` label. This application name is intended
 to be used by any external clients consuming the advert. The value of this label is not interpreted by the `gardenlet` and can be set to any string.
 
-For example, if we want to advertise the `credativ--plutono` endpoint for our local shoot
-cluster, we would label its respective `Ingress` or `VirtualService` resource like this:
+For example, if you want to advertise the `credativ--plutono` endpoint for a local shoot
+cluster, you would label its respective `Ingress` or `VirtualService` resource like this:
 
 ``` yaml 
 metadata:
@@ -53,7 +53,7 @@ metadata:
     endpoint.shoot.gardener.cloud/application: "credativ--plutono"
 ```
 
-After successful reconciliation of the `Shoot` by the `gardenlet`, we should see a
+After successful reconciliation of the `Shoot` by the `gardenlet`, you should see a
 new advertised endpoint for our cluster.
 
 ``` shell
@@ -68,7 +68,7 @@ new advertised endpoint for our cluster.
   application: credativ--plutono
 ```
 
-If several endpoints share the same application, we can optionally add the `endpoint.shoot.gardener.cloud/priority` label on the `Ingress` or `VirtualService` to ensure the `gardenlet` will order them correctly.
+If several endpoints share the same application, you can optionally add the `endpoint.shoot.gardener.cloud/priority` label on the `Ingress` or `VirtualService` to ensure the `gardenlet` will order them correctly.
 
 The value must be a non-negative integer and a higher value comes first. Endpoints without a valid priority come last, and equal priorities are ordered by name. Clients should therefore use the first endpoint with the `application` they are interested in.
 
@@ -78,7 +78,7 @@ The value must be a non-negative integer and a higher value comes first. Endpoin
 
 For example, a shoot can have two `VirtualService`s for the same application: the Plutono one deployed by Gardener, which is protected by basic authentication, and one created by the `oidc-apps-controller`, which is protected by OIDC.
 
-To always prefer the OIDC endpoint, no matter how the resources are named, we give it the higher priority:
+To always prefer the OIDC endpoint, no matter how the resources are named, you give it the higher priority:
 
 ``` yaml
 metadata:
