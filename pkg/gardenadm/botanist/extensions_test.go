@@ -12,6 +12,7 @@ import (
 	. "github.com/onsi/gomega"
 	autoscalingv1 "k8s.io/api/autoscaling/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/sets"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -332,6 +333,17 @@ var _ = Describe("Extensions", func() {
 						HaveField("ControllerRegistration.Name", controllerRegistrationOSC.Name),
 						HaveField("ControllerDeployment.Name", controllerDeploymentOSC.Name),
 					),
+				))
+			})
+		})
+
+		Describe("#ComputeExtensionsForKinds", func() {
+			It("should return the extensions for the given kinds (gardenadm destroy)", func() {
+				Expect(ComputeExtensionsForKinds(resources, sets.New("Infrastructure", "OperatingSystemConfig", "Worker", "DNSRecord", "SelfHostedShootExposure"))).To(ConsistOf(
+					HaveField("ControllerRegistration.Name", controllerRegistrationInfraWorker.Name),
+					HaveField("ControllerRegistration.Name", controllerRegistrationOSC.Name),
+					HaveField("ControllerRegistration.Name", controllerRegistrationDNS.Name),
+					HaveField("ControllerRegistration.Name", controllerRegistrationSelfHostedShootExposure.Name),
 				))
 			})
 		})

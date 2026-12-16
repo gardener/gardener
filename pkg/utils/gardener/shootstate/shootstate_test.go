@@ -110,13 +110,25 @@ var _ = Describe("ShootState", func() {
 				createExtensionObject(ctx, fakeSeedClient, "backupentry", controlPlaneNamespace, &extensionsv1alpha1.BackupEntry{}, &runtime.RawExtension{Raw: []byte(`{"name":"backupentry"}`)})
 				createExtensionObject(ctx, fakeSeedClient, "containerruntime", controlPlaneNamespace, &extensionsv1alpha1.ContainerRuntime{}, &runtime.RawExtension{Raw: []byte(`{"name":"containerruntime"}`)})
 				createExtensionObject(ctx, fakeSeedClient, "controlplane", controlPlaneNamespace, &extensionsv1alpha1.ControlPlane{Spec: extensionsv1alpha1.ControlPlaneSpec{}}, &runtime.RawExtension{Raw: []byte(`{"name":"controlplane"}`)})
-				createExtensionObject(ctx, fakeSeedClient, "dnsrecord", controlPlaneNamespace, &extensionsv1alpha1.DNSRecord{}, &runtime.RawExtension{Raw: []byte(`{"name":"dnsrecord"}`)})
+				dnsRecordSpec := extensionsv1alpha1.DNSRecordSpec{Name: "api.example.com", RecordType: extensionsv1alpha1.DNSRecordTypeA, Values: []string{"1.2.3.4"}}
+				createExtensionObject(ctx, fakeSeedClient, "dnsrecord", controlPlaneNamespace, &extensionsv1alpha1.DNSRecord{Spec: dnsRecordSpec}, &runtime.RawExtension{Raw: []byte(`{"name":"dnsrecord"}`)})
 				createExtensionObject(ctx, fakeSeedClient, "extension", controlPlaneNamespace, &extensionsv1alpha1.Extension{}, &runtime.RawExtension{Raw: []byte(`{"name":"extension"}`)}, gardencorev1beta1.NamedResourceReference{Name: "resource-ref1", ResourceRef: autoscalingv1.CrossVersionObjectReference{Kind: "ConfigMap", APIVersion: "v1", Name: "extension-configmap"}})
 				Expect(fakeSeedClient.Create(ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "extension-configmap", Namespace: controlPlaneNamespace}, Data: map[string]string{"some-data": "for-extension"}})).To(Succeed())
 				createExtensionObject(ctx, fakeSeedClient, "infrastructure", controlPlaneNamespace, &extensionsv1alpha1.Infrastructure{}, &runtime.RawExtension{Raw: []byte(`{"name":"infrastructure"}`)})
 				createExtensionObject(ctx, fakeSeedClient, "network", controlPlaneNamespace, &extensionsv1alpha1.Network{}, &runtime.RawExtension{Raw: []byte(`{"name":"network"}`)})
 				createExtensionObject(ctx, fakeSeedClient, "osc", controlPlaneNamespace, &extensionsv1alpha1.OperatingSystemConfig{}, &runtime.RawExtension{Raw: []byte(`{"name":"osc"}`)})
-				createExtensionObject(ctx, fakeSeedClient, "selfhostedshootexposure", controlPlaneNamespace, &extensionsv1alpha1.SelfHostedShootExposure{}, &runtime.RawExtension{Raw: []byte(`{"name":"selfhostedshootexposure"}`)})
+				exposureSpec := extensionsv1alpha1.SelfHostedShootExposureSpec{Endpoints: []extensionsv1alpha1.ControlPlaneEndpoint{{
+					NodeName:  "node-1",
+					Addresses: []corev1.NodeAddress{{Type: corev1.NodeInternalIP, Address: "10.0.0.1"}},
+				}}}
+				createExtensionObject(ctx, fakeSeedClient, "selfhostedshootexposure", controlPlaneNamespace, &extensionsv1alpha1.SelfHostedShootExposure{Spec: exposureSpec}, &runtime.RawExtension{Raw: []byte(`{"name":"selfhostedshootexposure"}`)})
+				// DNSRecords and SelfHostedShootExposures being deleted are not persisted in the ShootState.
+				deletingDNSRecord := &extensionsv1alpha1.DNSRecord{ObjectMeta: metav1.ObjectMeta{Name: "deleting", Namespace: controlPlaneNamespace, Finalizers: []string{"foo"}}}
+				Expect(fakeSeedClient.Create(ctx, deletingDNSRecord)).To(Succeed())
+				Expect(fakeSeedClient.Delete(ctx, deletingDNSRecord)).To(Succeed())
+
+				dnsRecordSpecJSON := []byte(`{"name":"api.example.com","recordType":"A","secretRef":{},"type":"","values":["1.2.3.4"]}`)
+				exposureSpecJSON := []byte(`{"endpoints":[{"addresses":[{"address":"10.0.0.1","type":"InternalIP"}],"nodeName":"node-1"}],"port":0,"type":""}`)
 				createExtensionObject(ctx, fakeSeedClient, "worker", controlPlaneNamespace, &extensionsv1alpha1.Worker{}, &runtime.RawExtension{Raw: []byte(`{"name":"worker"}`)})
 				// this extension object has no state, hence it should not be persisted in the ShootState
 				createExtensionObject(ctx, fakeSeedClient, "osc2", controlPlaneNamespace, &extensionsv1alpha1.OperatingSystemConfig{}, nil)
@@ -160,6 +172,16 @@ var _ = Describe("ShootState", func() {
 							Name: "machine-state",
 							Type: "machine-state",
 							Data: runtime.RawExtension{Raw: reencodeMachineState(`{"state":"H4sIAAAAAAAC/+yUPWv7MBDGv8vN8mAn/8XrP0unDkmnkuEqHcRFb0iXQgj67kWynaS0kJcWUtJ4sXR6Tjz80D1bMChXnaUZee02hixHaLegyrbOy0BedxIjtBMxqueUZc9bMMSokDELLRqCdmytInENolSjR5mP4so5riqzqXxwryT7damCALTWMXLnbLEQXbluX4WUBERPMp8ORv5rjFmdBDAZr5GpnO5tHfTIvdg6RYtjDSl/AiIjr4sljZEfPYXezlB48gqZFl12a9da555jYJqzwGh8IR0/3wTplqAtd6/rlKfVVIP4SigPsPjg3jpF4WEG7W5TdQpOJ3Y+LwFyHQJZnn9ovOQx1iPK+lKUTmV5/pXbv8HyNwBbJjHgaS7PvyaTndzz72sw058Y2uaP5l9PcBzaf9dBeRv510/piHJ6z78+/1J6DwAA//+Ak3pfGAoAAA=="}`)},
+						},
+						{
+							Name: "dnsrecord-dnsrecord",
+							Type: "extension-spec",
+							Data: runtime.RawExtension{Raw: dnsRecordSpecJSON},
+						},
+						{
+							Name: "selfhostedshootexposure-selfhostedshootexposure",
+							Type: "extension-spec",
+							Data: runtime.RawExtension{Raw: exposureSpecJSON},
 						},
 					},
 					Extensions: []gardencorev1beta1.ExtensionResourceState{
@@ -232,6 +254,13 @@ var _ = Describe("ShootState", func() {
 						Data: runtime.RawExtension{Raw: []byte(`{"apiVersion":"v1","data":{"some-data":"for-extension"},"kind":"ConfigMap","metadata":{"name":"extension-configmap","namespace":"shoot--my-project--my-shoot"}}`)},
 					}},
 				}
+			})
+
+			It("should compute the ShootState", func() {
+				computed, err := Compute(ctx, fakeSeedClient, shoot, controlPlaneNamespace)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(client.ObjectKeyFromObject(computed)).To(Equal(client.ObjectKeyFromObject(shoot)))
+				Expect(computed.Spec).To(Equal(expectedSpec))
 			})
 
 			It("should compute the expected spec for both gardener and extensions data and overwrite the spec", func() {

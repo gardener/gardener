@@ -32,12 +32,16 @@ import (
 // ComputeExtensions takes a list of ControllerRegistrations and ControllerDeployments and computes a corresponding list
 // of Extensions.
 func ComputeExtensions(resources gardenadm.Resources, runsControlPlane, managedInfrastructure bool) ([]Extension, error) {
+	return ComputeExtensionsForKinds(resources, wantedExtensionKinds(runsControlPlane, managedInfrastructure))
+}
+
+// ComputeExtensionsForKinds is like ComputeExtensions, but computes the Extensions required by the shoot for the given
+// extension kinds. For example, `gardenadm destroy` needs more extension kinds in the bootstrap cluster than
+// `gardenadm bootstrap`.
+func ComputeExtensionsForKinds(resources gardenadm.Resources, kinds sets.Set[string]) ([]Extension, error) {
 	var extensions []Extension
 
-	wantedControllerRegistrationNames, err := computeWantedControllerRegistrationNames(
-		resources,
-		wantedExtensionKinds(runsControlPlane, managedInfrastructure),
-	)
+	wantedControllerRegistrationNames, err := computeWantedControllerRegistrationNames(resources, kinds)
 	if err != nil {
 		return nil, fmt.Errorf("failed computing the names of the wanted ControllerRegistrations: %w", err)
 	}

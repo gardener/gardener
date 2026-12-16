@@ -145,6 +145,50 @@ var _ = Describe("SelfHostedShootExposure", func() {
 		})
 	})
 
+	Describe("#Restore", func() {
+		var (
+			state      = &runtime.RawExtension{Raw: []byte(`{"dummy":"state"}`)}
+			shootState *gardencorev1beta1.ShootState
+		)
+
+		BeforeEach(func() {
+			s := runtime.NewScheme()
+			Expect(extensionsv1alpha1.AddToScheme(s)).To(Succeed())
+			Expect(gardencorev1beta1.AddToScheme(s)).To(Succeed())
+			c = fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&extensionsv1alpha1.SelfHostedShootExposure{}).Build()
+			deployer = New(logr.Discard(), c, fakeClock, values)
+
+			shootState = &gardencorev1beta1.ShootState{Spec: gardencorev1beta1.ShootStateSpec{
+				Extensions: []gardencorev1beta1.ExtensionResourceState{{
+					Kind:  extensionsv1alpha1.SelfHostedShootExposureResource,
+					Name:  new(name),
+					State: state,
+				}},
+			}}
+		})
+
+		It("should create the resource, restore its state, and annotate it with the restore operation", func() {
+			values.Endpoints = []extensionsv1alpha1.ControlPlaneEndpoint{{NodeName: "node-1"}}
+
+			Expect(deployer.Restore(ctx, shootState)).To(Succeed())
+
+			actual := &extensionsv1alpha1.SelfHostedShootExposure{}
+			Expect(c.Get(ctx, client.ObjectKey{Name: name, Namespace: namespace}, actual)).To(Succeed())
+			Expect(actual.Annotations).To(HaveKeyWithValue(v1beta1constants.GardenerOperation, v1beta1constants.GardenerOperationRestore))
+			Expect(actual.Spec.Endpoints).To(Equal(values.Endpoints))
+			Expect(actual.Status.State).To(Equal(state))
+		})
+
+		It("should succeed if the ShootState does not contain state for the resource", func() {
+			Expect(deployer.Restore(ctx, &gardencorev1beta1.ShootState{})).To(Succeed())
+
+			actual := &extensionsv1alpha1.SelfHostedShootExposure{}
+			Expect(c.Get(ctx, client.ObjectKey{Name: name, Namespace: namespace}, actual)).To(Succeed())
+			Expect(actual.Annotations).To(HaveKeyWithValue(v1beta1constants.GardenerOperation, v1beta1constants.GardenerOperationRestore))
+			Expect(actual.Status.State).To(BeNil())
+		})
+	})
+
 	Describe("#Destroy", func() {
 		It("should not return error when the resource does not exist", func() {
 			Expect(deployer.Destroy(ctx)).To(Succeed())

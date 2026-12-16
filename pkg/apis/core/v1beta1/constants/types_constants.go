@@ -759,6 +759,9 @@ const (
 	// DataTypeMachineState is a constant for a value of the 'Type' field in 'GardenerResourceData' structs describing
 	// that the data is machine state.
 	DataTypeMachineState = "machine-state"
+	// DataTypeExtensionSpec is a constant for a value of the 'Type' field in 'GardenerResourceData' structs describing
+	// that the data is the spec of an extension resource.
+	DataTypeExtensionSpec = "extension-spec"
 
 	// DefaultSchedulerName is the name of the default scheduler.
 	DefaultSchedulerName = "default-scheduler"
