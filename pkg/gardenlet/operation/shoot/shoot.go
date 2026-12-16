@@ -866,6 +866,12 @@ func (s *Shoot) HasExtensionExposure() bool {
 	return v1beta1helper.HasExtensionExposure(s.GetInfo())
 }
 
+// HasControlPlaneExposure returns true if the shoot's control plane is configured to be exposed by Gardener,
+// either via a SelfHostedShootExposure extension or directly via DNS.
+func (s *Shoot) HasControlPlaneExposure() bool {
+	return v1beta1helper.HasControlPlaneExposure(s.GetInfo())
+}
+
 // IsRestorePhase returns true when the shoot is in phase 'restore'. During a live control plane migration the
 // destination seed also restores all migrated resources from the ShootState, so it reports the restore phase as well -
 // except for the etcd join, which must not take the snapshot-restore path (see isRestorationOfMultiNodeMainEtcdRequired).

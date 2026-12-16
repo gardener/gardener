@@ -58,7 +58,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 		return reconcile.Result{}, fmt.Errorf("failed getting Shoot: %w", err)
 	}
 
-	if !v1beta1helper.HasExtensionExposure(shoot) && !v1beta1helper.HasDNSExposure(shoot) {
+	if !v1beta1helper.HasControlPlaneExposure(shoot) {
 		// The control plane exposure is not configured (anymore). If it was previously extension-based, hand off from the
 		// SelfHostedShootExposure object to the control-plane nodes.
 		return reconcile.Result{}, r.reconcileExtensionExposureDisabled(ctx, log, shoot)
