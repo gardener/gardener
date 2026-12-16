@@ -131,8 +131,7 @@ var _ = Describe("Predicates", func() {
 		Context("Update", func() {
 			withCondition := func(m *machinev1alpha1.Machine, status corev1.ConditionStatus) {
 				m.Status.Conditions = []corev1.NodeCondition{
-					// TODO(rfranzke): Use machinev1alpha1.ConditionInstanceDeletionSuspended once MCM is revendored.
-					{Type: "InstanceDeletionSuspended", Status: status},
+					{Type: machinev1alpha1.ConditionInstanceDeletionSuspended, Status: status},
 				}
 			}
 
