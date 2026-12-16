@@ -118,9 +118,11 @@ func (b *Botanist) ToAdvertisedAddresses(ctx context.Context) ([]gardencorev1bet
 // from any existing [networkingv1.Ingress] resources labeled with
 // [v1beta1constants.LabelShootEndpointAdvertise].
 func (b *Botanist) GetIngressAdvertisedEndpoints(ctx context.Context) ([]gardencorev1beta1.ShootAdvertisedAddress, error) {
-	result := make([]gardencorev1beta1.ShootAdvertisedAddress, 0)
-	priorities := make(map[string]int32)
-	var ingressList networkingv1.IngressList
+	var (
+		result      = make([]gardencorev1beta1.ShootAdvertisedAddress, 0)
+		priorities  = make(map[string]int32)
+		ingressList networkingv1.IngressList
+	)
 
 	if err := b.SeedClientSet.Client().List(
 		ctx,
