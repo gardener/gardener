@@ -214,7 +214,7 @@ func (r *Reconciler) liveMigrateShoot(ctx context.Context, log logr.Logger, shoo
 			patch := client.MergeFrom(shoot.DeepCopy())
 			controllerutils.RemoveAllTasks(shoot.Annotations)
 			delete(shoot.Annotations, v1beta1constants.AnnotationMigrationLiveMigrate)
-			if err := r.GardenClient.Patch(ctx, shoot, patch); err != nil {
+			if err := r.GardenClient.SubResource("metadata").Patch(ctx, shoot, patch); err != nil {
 				return reconcile.Result{}, fmt.Errorf("failed to remove stale live migration annotation: %w", err)
 			}
 		}

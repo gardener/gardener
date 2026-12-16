@@ -6,11 +6,15 @@ package shoot
 
 import (
 	"context"
+	"fmt"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	. "github.com/onsi/gomega/gstruct"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	v1beta1helper "github.com/gardener/gardener/pkg/api/core/v1beta1/helper"
 	gardenletconfigv1alpha1 "github.com/gardener/gardener/pkg/apis/config/gardenlet/v1alpha1"
@@ -141,5 +145,47 @@ var _ = Describe("#checkGardenletVersionParity", func() {
 			err := r.checkGardenletVersionParity(ctx, shoot, v1beta1helper.LiveMigrationRoleDestination)
 			Expect(err).To(MatchError(ContainSubstring(`"source-seed" not found`)))
 		})
+	})
+})
+
+var _ = Describe("#finalizeLiveMigration", func() {
+	It("should advance the seed name and remove the live-migration annotations via the metadata subresource", func() {
+		ctx := context.TODO()
+		shoot := &gardencorev1beta1.Shoot{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      "shoot",
+				Namespace: "garden",
+				Annotations: map[string]string{
+					v1beta1constants.AnnotationMigrationLiveMigrate: "true",
+					"shoot.gardener.cloud/tasks":                    "deployInfrastructure",
+					"foo":                                           "bar",
+				},
+			},
+			Spec:   gardencorev1beta1.ShootSpec{SeedName: new("dest-seed")},
+			Status: gardencorev1beta1.ShootStatus{SeedName: new("source-seed")},
+		}
+
+		var patchedSubResources []string
+		c := fakeclient.NewClientBuilder().
+			WithScheme(kubernetes.GardenScheme).
+			WithObjects(shoot.DeepCopy()).
+			WithStatusSubresource(&gardencorev1beta1.Shoot{}).
+			WithInterceptorFuncs(interceptor.Funcs{
+				Patch: func(_ context.Context, _ client.WithWatch, _ client.Object, _ client.Patch, _ ...client.PatchOption) error {
+					return fmt.Errorf("unexpected patch of the main resource")
+				},
+				SubResourcePatch: func(ctx context.Context, c client.Client, subResourceName string, obj client.Object, patch client.Patch, opts ...client.SubResourcePatchOption) error {
+					patchedSubResources = append(patchedSubResources, subResourceName)
+					return c.SubResource(subResourceName).Patch(ctx, obj, patch, opts...)
+				},
+			}).
+			Build()
+
+		Expect((&Reconciler{GardenClient: c}).finalizeLiveMigration(ctx, shoot)).To(Succeed())
+		Expect(patchedSubResources).To(Equal([]string{"status", "metadata"}))
+
+		Expect(c.Get(ctx, client.ObjectKeyFromObject(shoot), shoot)).To(Succeed())
+		Expect(shoot.Status.SeedName).To(PointTo(Equal("dest-seed")))
+		Expect(shoot.Annotations).To(Equal(map[string]string{"foo": "bar"}))
 	})
 })

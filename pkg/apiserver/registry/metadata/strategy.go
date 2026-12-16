@@ -15,9 +15,9 @@ import (
 )
 
 // strategy is the update strategy for the metadata subresource. It wraps the parent resource's update strategy
-// and restricts updates to object metadata: `.spec`, `.status`, and any other non-metadata fields are restored
-// from the stored object, so a request against the metadata subresource can only change `.metadata` (labels,
-// annotations, finalizers, owner references, managed fields).
+// and restricts updates to object metadata: `.spec`, `.status`, and any other non-metadata fields of the request are
+// discarded in favor of the stored object, so a request against the metadata subresource can only change `.metadata`
+// (labels, annotations, finalizers, owner references, managed fields).
 type strategy struct {
 	rest.RESTUpdateStrategy
 }
@@ -31,8 +31,10 @@ func newStrategy(parent rest.RESTUpdateStrategy) strategy {
 // PrepareForUpdate restores everything but the object metadata from the stored object, so that only `.metadata`
 // can be changed via the metadata subresource. It runs the parent strategy's `PrepareForUpdate` on the incoming
 // metadata so that metadata-driven canonicalization (e.g. stripping the operation annotation and the resulting
-// generation increment) behaves exactly as on a main-resource write. Any `.spec`/`.status` mutation the parent
-// performs (e.g. field syncing, `Bastion` heartbeat) is discarded, because those must not change via this subresource.
+// generation increment) behaves exactly as on a main-resource write. Any `.spec` mutation the parent performs (e.g.
+// field syncing) is discarded, because the `.spec` must not change via this subresource. `.status` mutations the parent
+// performs (e.g. the `Bastion` heartbeat for the `keepalive` operation annotation) are kept: the parent only sees the
+// stored `.status`, so they are computed by the server and cannot stem from the request.
 func (s strategy) PrepareForUpdate(ctx context.Context, obj, old runtime.Object) {
 	// Overlay the incoming metadata onto the stored object so that `.spec`/`.status` equal the stored values. The
 	// parent sees an object whose spec is unchanged, hence no spurious spec-diff generation increment fires. The
@@ -43,15 +45,19 @@ func (s strategy) PrepareForUpdate(ctx context.Context, obj, old runtime.Object)
 	}
 	s.RESTUpdateStrategy.PrepareForUpdate(ctx, canonicalized, old)
 
-	// The parent may have mutated `.spec`/`.status`. Discard those by overlaying the now-canonicalized metadata onto
-	// another copy of the stored object, keeping only the parent's metadata changes. A generation increment the parent
-	// performed (e.g. in response to the operation annotation) lives in `.metadata` and is carried over explicitly.
+	// The parent may have mutated `.spec`. Discard it by overlaying the now-canonicalized metadata onto another copy of
+	// the stored object, keeping only the parent's metadata changes. A generation increment the parent performed (e.g.
+	// in response to the operation annotation) lives in `.metadata` and is carried over explicitly.
 	result := overlayMetadata(canonicalized, old)
 	if result == nil {
 		return
 	}
 	if canonicalizedMeta, err := meta.Accessor(canonicalized); err == nil {
 		mustSetGeneration(result, canonicalizedMeta.GetGeneration())
+	}
+	// Not all resources have a `.status` (e.g. `ShootState`), and there is no generic accessor for it.
+	if status := reflect.ValueOf(canonicalized).Elem().FieldByName("Status"); status.IsValid() {
+		reflect.ValueOf(result).Elem().FieldByName("Status").Set(status)
 	}
 
 	reflect.ValueOf(obj).Elem().Set(reflect.ValueOf(result).Elem())

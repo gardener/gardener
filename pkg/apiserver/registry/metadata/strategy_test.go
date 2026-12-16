@@ -122,7 +122,7 @@ var _ = Describe("Strategy", func() {
 			Expect(newShoot.Spec.Region).To(Equal("region-old"))
 		})
 
-		It("should discard status changes the parent strategy performs", func() {
+		It("should keep status changes the parent strategy performs", func() {
 			parent = fakeParentStrategy{prepareForUpdate: func(_ context.Context, obj, _ runtime.Object) {
 				obj.(*core.Shoot).Status.TechnicalID = "technical-id-from-parent"
 			}}
@@ -130,7 +130,36 @@ var _ = Describe("Strategy", func() {
 
 			s.PrepareForUpdate(ctx, newShoot, oldShoot)
 
-			Expect(newShoot.Status.TechnicalID).To(Equal("technical-id-old"))
+			Expect(newShoot.Status.TechnicalID).To(Equal("technical-id-from-parent"))
+		})
+
+		It("should not let the request change the status even if the parent strategy changes it", func() {
+			newShoot.Status.TechnicalID = "technical-id-new"
+			newShoot.Status.ObservedGeneration = 42
+			parent = fakeParentStrategy{prepareForUpdate: func(_ context.Context, obj, _ runtime.Object) {
+				obj.(*core.Shoot).Status.TechnicalID = "technical-id-from-parent"
+			}}
+			s = newStrategy(parent)
+
+			s.PrepareForUpdate(ctx, newShoot, oldShoot)
+
+			Expect(newShoot.Status.TechnicalID).To(Equal("technical-id-from-parent"))
+			Expect(newShoot.Status.ObservedGeneration).To(BeZero())
+		})
+
+		It("should handle resources without status", func() {
+			oldShootState := &core.ShootState{
+				ObjectMeta: metav1.ObjectMeta{Name: "foo", Namespace: "bar"},
+				Spec:       core.ShootStateSpec{Gardener: []core.GardenerResourceData{{Name: "old"}}},
+			}
+			newShootState := oldShootState.DeepCopy()
+			newShootState.Labels = map[string]string{"new": "label"}
+			newShootState.Spec.Gardener = nil
+
+			s.PrepareForUpdate(ctx, newShootState, oldShootState)
+
+			Expect(newShootState.Labels).To(Equal(map[string]string{"new": "label"}))
+			Expect(newShootState.Spec).To(Equal(oldShootState.Spec))
 		})
 
 		It("should not allow the request to change the generation", func() {

@@ -45,7 +45,7 @@ var _ = BeforeSuite(func() {
 	testEnv = &gardenerenvtest.GardenerTestEnvironment{
 		GardenerAPIServer: &gardenerenvtest.GardenerAPIServer{
 			Args: []string{
-				"--disable-admission-plugins=DeletionConfirmation,ResourceReferenceManager,ExtensionValidator,ShootDNS,SeedValidator",
+				"--disable-admission-plugins=BastionValidator,DeletionConfirmation,ResourceReferenceManager,ExtensionValidator,ShootDNS,SeedValidator",
 			},
 		},
 	}

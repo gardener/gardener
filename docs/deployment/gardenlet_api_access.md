@@ -162,6 +162,8 @@ Additionally, it handles `CREATE` requests of `gardenlet`s/extensions (the above
 
 Gardenlets/extensions are restricted to only create new resources which are somehow related to the seed clusters they are responsible for.
 
+The webhook also intercepts requests to the [`metadata` subresource](../concepts/apiserver.md#metadata-subresource) of the resources whose updates it validates, so that the same restrictions (e.g., for the `gardener.cloud/operation` annotation) apply regardless of the endpoint the `gardenlet` uses.
+
 ## Seed Reference Allowlist
 
 The `SeedAuthorizer` grants a `gardenlet` access to every resource that is reachable from its `Seed` via the resource dependency graph — including all `Secret`s, `ConfigMap`s, and `WorkloadIdentities` referenced in the `Seed`'s spec.
