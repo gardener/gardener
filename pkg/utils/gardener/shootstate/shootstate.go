@@ -173,7 +173,12 @@ func computeGardenerData(
 		}
 	}
 
-	return secretsToPersist, nil
+	extensionSpecs, err := computeExtensionSpecs(ctx, seedClient, controlPlaneNamespace)
+	if err != nil {
+		return nil, err
+	}
+
+	return append(secretsToPersist, extensionSpecs...), nil
 }
 
 func computeSecretsToPersist(

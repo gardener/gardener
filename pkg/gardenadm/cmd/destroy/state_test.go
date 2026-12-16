@@ -40,6 +40,8 @@ var _ = Describe("State", func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			shootState = &gardencorev1beta1.ShootState{
+				// The TypeMeta is set when the ShootState is decoded.
+				TypeMeta:   metav1.TypeMeta{APIVersion: "core.gardener.cloud/v1beta1", Kind: "ShootState"},
 				ObjectMeta: metav1.ObjectMeta{Name: "root", Namespace: "garden"},
 				Spec: gardencorev1beta1.ShootStateSpec{
 					Gardener: []gardencorev1beta1.GardenerResourceData{{Name: "machine-state", Type: "machine-state", Data: runtime.RawExtension{Raw: raw}}},
@@ -60,6 +62,10 @@ var _ = Describe("State", func() {
 			secret := &corev1.Secret{}
 			Expect(fakeClient.Get(ctx, client.ObjectKey{Namespace: namespace, Name: ShootStateSecretName}, secret)).To(Succeed())
 			Expect(secret.Type).To(Equal(corev1.SecretTypeOpaque))
+			Expect(string(secret.Data["shootstate.yaml"])).To(And(
+				ContainSubstring("apiVersion: core.gardener.cloud/v1beta1\n"),
+				ContainSubstring("kind: ShootState\n"),
+			))
 
 			loaded, err := NewShootStateStore(fakeClient, namespace, nil).Load(ctx)
 			Expect(err).NotTo(HaveOccurred())
@@ -105,23 +111,21 @@ var _ = Describe("State", func() {
 			Expect(shootState.Spec.Extensions[1].State).To(BeNil())
 		})
 
-		It("should store and remove the spec of an extension resource", func() {
-			Expect(SetExtensionSpec(shootState, "DNSRecord", "root-external", extensionsv1alpha1.DNSRecordSpec{
-				RecordType: extensionsv1alpha1.DNSRecordTypeA,
-				Values:     []string{"1.2.3.4"},
-			})).To(Succeed())
-			AddExtension(shootState, "DNSRecord", "root-external")
+		It("should remove the entry and the spec of an extension resource", func() {
+			shootState.Spec.Extensions = append(shootState.Spec.Extensions, gardencorev1beta1.ExtensionResourceState{Kind: "DNSRecord", Name: new("root-external")})
+			shootState.Spec.Gardener = append(shootState.Spec.Gardener, gardencorev1beta1.GardenerResourceData{
+				Name: shootstate.ExtensionSpecDataName("DNSRecord", "root-external"),
+				Type: "extension-spec",
+				Data: runtime.RawExtension{Raw: []byte(`{"recordType":"A","values":["1.2.3.4"]}`)},
+			})
 
 			spec := &extensionsv1alpha1.DNSRecordSpec{}
-			Expect(GetExtensionSpec(shootState, "DNSRecord", "root-external", spec)).To(BeTrue())
-			Expect(spec.RecordType).To(Equal(extensionsv1alpha1.DNSRecordTypeA))
-			Expect(spec.Values).To(Equal([]string{"1.2.3.4"}))
-			Expect(GetExtensionSpec(shootState, "DNSRecord", "root-internal", spec)).To(BeFalse())
+			Expect(shootstate.GetExtensionSpec(shootState, "DNSRecord", "root-external", spec)).To(BeTrue())
 
 			RemoveExtension(shootState, "DNSRecord", "root-external")
 
 			Expect(HasExtension(shootState, "DNSRecord", "root-external")).To(BeFalse())
-			Expect(GetExtensionSpec(shootState, "DNSRecord", "root-external", spec)).To(BeFalse())
+			Expect(shootstate.GetExtensionSpec(shootState, "DNSRecord", "root-external", spec)).To(BeFalse())
 			Expect(HasExtension(shootState, "Infrastructure", "root")).To(BeTrue())
 			Expect(shootState.Spec.Gardener).To(ConsistOf(HaveField("Name", "secret")))
 		})

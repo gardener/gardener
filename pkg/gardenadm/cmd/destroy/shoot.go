@@ -94,44 +94,6 @@ func currentShootFromCluster(ctx context.Context, c client.Reader, clusterName s
 	return current, nil
 }
 
-// readDNSRecordsAndExposure adds the API server's DNSRecords and the SelfHostedShootExposure of the self-hosted shoot
-// cluster to the given ShootState, including their specs. The specs (record types and values, endpoints) are not part of
-// the ShootState computed from the shoot cluster, but are required for restoring these objects in the bootstrap cluster
-// before deleting them.
-func readDNSRecordsAndExposure(ctx context.Context, c client.Reader, shoot *gardencorev1beta1.Shoot, shootState *gardencorev1beta1.ShootState) error {
-	for _, name := range []string{
-		shoot.Name + "-" + v1beta1constants.DNSRecordExternalName,
-		shoot.Name + "-" + v1beta1constants.DNSRecordInternalName,
-	} {
-		dnsRecord := &extensionsv1alpha1.DNSRecord{}
-		if err := c.Get(ctx, client.ObjectKey{Namespace: metav1.NamespaceSystem, Name: name}, dnsRecord); err != nil {
-			if apierrors.IsNotFound(err) || meta.IsNoMatchError(err) {
-				continue
-			}
-			return fmt.Errorf("failed reading DNSRecord %s from the shoot cluster: %w", name, err)
-		}
-
-		if err := setExtensionSpec(shootState, extensionsv1alpha1.DNSRecordResource, name, dnsRecord.Spec); err != nil {
-			return err
-		}
-		addExtension(shootState, extensionsv1alpha1.DNSRecordResource, name)
-	}
-
-	exposure := &extensionsv1alpha1.SelfHostedShootExposure{}
-	if err := c.Get(ctx, client.ObjectKey{Namespace: metav1.NamespaceSystem, Name: shoot.Name}, exposure); err != nil {
-		if apierrors.IsNotFound(err) || meta.IsNoMatchError(err) {
-			return nil
-		}
-		return fmt.Errorf("failed reading SelfHostedShootExposure %s from the shoot cluster: %w", shoot.Name, err)
-	}
-	if err := setExtensionSpec(shootState, extensionsv1alpha1.SelfHostedShootExposureResource, shoot.Name, exposure.Spec); err != nil {
-		return err
-	}
-	addExtension(shootState, extensionsv1alpha1.SelfHostedShootExposureResource, shoot.Name)
-
-	return nil
-}
-
 // removeNodeLabelsFromMachineState removes the node label from the Machines in the machine state of the ShootState.
 // machine-controller-manager runs without a target cluster in the bootstrap cluster, but still looks up the Node of
 // Machines with a node label, which fails (it panics because it has no Node lister). The node label is not needed for

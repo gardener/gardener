@@ -41,7 +41,7 @@ For trying it out with the local setup, see [Deploying Self-Hosted Shoot Cluster
       `gardenlet` (deployed by `gardenadm connect`) is stopped first, as its reconciliation would start `machine-controller-manager` again.
    2. It reads the current `Shoot` from the `Cluster` resource of the shoot cluster.
       The `Shoot` in the config directory is outdated as soon as the shoot cluster has been changed after `gardenadm bootstrap` (e.g., Kubernetes or machine image versions, credentials rotation, additional worker pools).
-   3. It computes the current `ShootState` and adds the specs of the `DNSRecord`s and the `SelfHostedShootExposure` to it, which are required for restoring them.
+   3. It computes the current `ShootState`, which includes the specs of the `DNSRecord`s and the `SelfHostedShootExposure` that are required for restoring them.
 2. It deploys `gardener-resource-manager` and the extensions for the `Infrastructure`, `OperatingSystemConfig`, `Worker`, `DNSRecord`, and `SelfHostedShootExposure` resources to the bootstrap cluster.
 3. It stores the `ShootState` in the bootstrap cluster (see [Re-Running `gardenadm destroy`](#re-running-gardenadm-destroy)).
 4. It restores the `Infrastructure`, the `Worker` with the machines of all worker pools, the `DNSRecord`s, and the `SelfHostedShootExposure` in the bootstrap cluster, using the restore mechanism of the [control plane migration](../extensions/migration.md).
@@ -75,7 +75,7 @@ In this case, `gardenadm destroy` fails without creating or deleting any machine
 
 ### Re-Running `gardenadm destroy`
 
-Before restoring anything, `gardenadm destroy` stores the `ShootState` in the secret `gardenadm-destroy` in the shoot's namespace of the bootstrap cluster.
+Before restoring anything, `gardenadm destroy` stores the `ShootState` in the secret `shootstate-gardenadm-destroy` in the shoot's namespace of the bootstrap cluster.
 The stored `ShootState` contains what still needs to be destroyed: each resource is removed from it once it has been deleted (for the `Worker` including the machine state).
 When the command is run again with the same bootstrap cluster, e.g., after a failure, it continues with the stored `ShootState` and reads the `Shoot` from the `Cluster` resource in the bootstrap cluster:
 

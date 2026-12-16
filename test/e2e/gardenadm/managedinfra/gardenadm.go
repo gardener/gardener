@@ -6,7 +6,6 @@ package managedinfra
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"strings"
 	"time"
@@ -22,6 +21,7 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	clientcmdlatest "k8s.io/client-go/tools/clientcmd/api/latest"
 	clientcmdv1 "k8s.io/client-go/tools/clientcmd/api/v1"
 	cloudproviderapi "k8s.io/cloud-provider/api"
@@ -644,11 +644,11 @@ var _ = Describe("gardenadm managed infrastructure scenario tests", Label("garde
 
 		It("should remove all destroyed objects from the ShootState stored in the bootstrap cluster", func(ctx SpecContext) {
 			// A re-run continues with this ShootState instead of restoring the deleted objects again.
-			secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "gardenadm-destroy", Namespace: technicalID}}
+			secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "shootstate-gardenadm-destroy", Namespace: technicalID}}
 			Eventually(ctx, Get(secret)).Should(Succeed())
 
 			shootState := &gardencorev1beta1.ShootState{}
-			Expect(json.Unmarshal(secret.Data["shootstate"], shootState)).To(Succeed())
+			Expect(runtime.DecodeInto(kubernetes.GardenCodec.UniversalDeserializer(), secret.Data["shootstate.yaml"], shootState)).To(Succeed())
 			Expect(shootState.Spec.Extensions).To(BeEmpty())
 		}, SpecTimeout(time.Minute))
 	})

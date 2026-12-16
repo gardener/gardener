@@ -19,18 +19,12 @@ var (
 	CheckMachineClasses = checkMachineClasses
 	// CurrentShootFromCluster is exported for testing.
 	CurrentShootFromCluster = currentShootFromCluster
-	// ReadDNSRecordsAndExposure is exported for testing.
-	ReadDNSRecordsAndExposure = readDNSRecordsAndExposure
 	// HasExtension is exported for testing.
 	HasExtension = hasExtension
 	// AddExtension is exported for testing.
 	AddExtension = addExtension
 	// RemoveExtension is exported for testing.
 	RemoveExtension = removeExtension
-	// SetExtensionSpec is exported for testing.
-	SetExtensionSpec = setExtensionSpec
-	// GetExtensionSpec is exported for testing.
-	GetExtensionSpec = getExtensionSpec
 	// ShootStateSecretName is exported for testing.
 	ShootStateSecretName = shootStateSecretName
 )

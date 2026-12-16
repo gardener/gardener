@@ -191,10 +191,6 @@ func run(ctx context.Context, opts *Options) error {
 				if err != nil {
 					return fmt.Errorf("failed computing ShootState from the shoot cluster: %w", err)
 				}
-
-				if err := readDNSRecordsAndExposure(ctx, shootClientSet.Client(), resources.Shoot, resources.ShootState); err != nil {
-					return err
-				}
 			}
 		}
 	}
@@ -387,26 +383,19 @@ func run(ctx context.Context, opts *Options) error {
 		})
 	)
 
-	// The DNSRecords and the SelfHostedShootExposure are only part of the ShootState if it was computed from the shoot
-	// cluster. They are deleted after the shoot cluster has been cleaned up, as the cleanup accesses the API server via
-	// them.
+	// The ShootState only contains the specs of the DNSRecords and the SelfHostedShootExposure if it was computed from the
+	// shoot cluster, and they are removed from it once they have been deleted. They are deleted after the shoot cluster
+	// has been cleaned up, as the cleanup accesses the API server via them.
 	destroyDNSRecords := flow.NewTaskIDs()
 	for _, dnsRecord := range []extensionsdnsrecord.Interface{
 		b.Shoot.Components.Extensions.ExternalDNSRecord,
 		b.Shoot.Components.Extensions.InternalDNSRecord,
 	} {
 		name := dnsRecord.GetValues().Name
-		if !store.contains(extensionsv1alpha1.DNSRecordResource, name) {
-			continue
-		}
-
 		spec := &extensionsv1alpha1.DNSRecordSpec{}
-		found, err := getExtensionSpec(resources.ShootState, extensionsv1alpha1.DNSRecordResource, name, spec)
-		if err != nil {
+		if found, err := shootstate.GetExtensionSpec(resources.ShootState, extensionsv1alpha1.DNSRecordResource, name, spec); err != nil {
 			return err
-		}
-		if !found {
-			opts.Log.Info("Skipping DNSRecord because its spec is not part of the ShootState", "dnsRecord", name)
+		} else if !found {
 			continue
 		}
 		if dnsRecord.GetValues().Type == "" {
@@ -439,16 +428,14 @@ func run(ctx context.Context, opts *Options) error {
 		}))
 	}
 
-	if exposure := b.Shoot.Components.Extensions.SelfHostedShootExposure; exposure != nil && store.contains(extensionsv1alpha1.SelfHostedShootExposureResource, exposure.Values.Name) {
+	if exposure := b.Shoot.Components.Extensions.SelfHostedShootExposure; exposure != nil {
 		spec := &extensionsv1alpha1.SelfHostedShootExposureSpec{}
-		found, err := getExtensionSpec(resources.ShootState, extensionsv1alpha1.SelfHostedShootExposureResource, exposure.Values.Name, spec)
+		found, err := shootstate.GetExtensionSpec(resources.ShootState, extensionsv1alpha1.SelfHostedShootExposureResource, exposure.Values.Name, spec)
 		if err != nil {
 			return err
 		}
 
-		if !found {
-			opts.Log.Info("Skipping SelfHostedShootExposure because its spec is not part of the ShootState", "selfHostedShootExposure", exposure.Values.Name)
-		} else {
+		if found {
 			deleting, err := deletionStarted(ctx, c, &extensionsv1alpha1.SelfHostedShootExposure{ObjectMeta: metav1.ObjectMeta{Name: exposure.Values.Name, Namespace: namespace}})
 			if err != nil {
 				return err

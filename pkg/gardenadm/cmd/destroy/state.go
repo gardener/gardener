@@ -6,10 +6,8 @@ package destroy
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
-	"strings"
 	"sync"
 
 	machinev1alpha1 "github.com/gardener/machine-controller-manager/pkg/apis/machine/v1alpha1"
@@ -26,24 +24,23 @@ import (
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
+	"github.com/gardener/gardener/pkg/client/kubernetes"
 	"github.com/gardener/gardener/pkg/utils/gardener/shootstate"
 )
 
 const (
 	// shootStateSecretName is the name of the secret in the control plane namespace of the bootstrap cluster that stores
 	// the ShootState used by `gardenadm destroy`.
-	shootStateSecretName = "gardenadm-destroy" // #nosec G101 -- Secret name, not a credential.
+	shootStateSecretName = "shootstate-gardenadm-destroy" // #nosec G101 -- Secret name, not a credential.
 	// shootStateSecretDataKey is the data key of the ShootState in the secret.
-	shootStateSecretDataKey = "shootstate"
-	// dataTypeExtensionSpec is the type of the entries in the gardener data of the ShootState that contain the spec of an
-	// extension resource. It is used for the DNSRecords and the SelfHostedShootExposure, whose specs are required for
-	// restoring them, but are not part of the ShootState.
-	dataTypeExtensionSpec = "extension-spec"
+	shootStateSecretDataKey = "shootstate.yaml"
 )
 
 // shootStateStore stores the ShootState used by `gardenadm destroy` in the bootstrap cluster. The ShootState is stored
 // before any object is restored, and the entries of the deleted objects are removed from it. Hence, it always contains
-// what still needs to be destroyed, and a re-run (e.g., after a failure) continues where the previous run stopped.
+// what still needs to be destroyed, and a re-run (e.g., after a failure) continues where the previous run stopped:
+// the Infrastructure and the Worker are destroyed if the ShootState contains an entry for them (see addExtension), the
+// DNSRecords and the SelfHostedShootExposure if the ShootState contains their specs (see shootstate.Compute).
 // Otherwise, a re-run would restore and recreate the objects (e.g., machines) that the previous run already deleted, and
 // it couldn't compute the ShootState from the shoot cluster anymore once its machines are gone.
 // It is safe for concurrent use by the flow tasks.
@@ -66,7 +63,7 @@ func (s *shootStateStore) load(ctx context.Context) (*gardencorev1beta1.ShootSta
 	}
 
 	shootState := &gardencorev1beta1.ShootState{}
-	if err := json.Unmarshal(secret.Data[shootStateSecretDataKey], shootState); err != nil {
+	if err := runtime.DecodeInto(kubernetes.GardenCodec.UniversalDeserializer(), secret.Data[shootStateSecretDataKey], shootState); err != nil {
 		return nil, fmt.Errorf("failed decoding ShootState of a previous run from secret %s/%s: %w", s.namespace, shootStateSecretName, err)
 	}
 
@@ -82,7 +79,7 @@ func (s *shootStateStore) save(ctx context.Context) error {
 }
 
 func (s *shootStateStore) saveLocked(ctx context.Context) error {
-	data, err := json.Marshal(s.shootState)
+	data, err := runtime.Encode(kubernetes.GardenCodec.EncoderForVersion(kubernetes.GardenSerializer, gardencorev1beta1.SchemeGroupVersion), s.shootState)
 	if err != nil {
 		return fmt.Errorf("failed encoding ShootState: %w", err)
 	}
@@ -152,48 +149,11 @@ func removeExtension(shootState *gardencorev1beta1.ShootState, kind, name string
 	})
 
 	gardenerData := v1beta1helper.GardenerResourceDataList(shootState.Spec.Gardener)
-	gardenerData.Delete(extensionSpecDataName(kind, name))
+	gardenerData.Delete(shootstate.ExtensionSpecDataName(kind, name))
 	if kind == extensionsv1alpha1.WorkerResource {
 		gardenerData.Delete(v1beta1constants.DataTypeMachineState)
 	}
 	shootState.Spec.Gardener = gardenerData
-}
-
-func extensionSpecDataName(kind, name string) string {
-	return strings.ToLower(kind) + "-" + name
-}
-
-// setExtensionSpec stores the given spec of the extension resource with the given kind and name in the gardener data of
-// the ShootState.
-func setExtensionSpec(shootState *gardencorev1beta1.ShootState, kind, name string, spec any) error {
-	raw, err := json.Marshal(spec)
-	if err != nil {
-		return fmt.Errorf("failed encoding spec of %s %s: %w", kind, name, err)
-	}
-
-	gardenerData := v1beta1helper.GardenerResourceDataList(shootState.Spec.Gardener)
-	gardenerData.Upsert(&gardencorev1beta1.GardenerResourceData{
-		Name: extensionSpecDataName(kind, name),
-		Type: dataTypeExtensionSpec,
-		Data: runtime.RawExtension{Raw: raw},
-	})
-	shootState.Spec.Gardener = gardenerData
-	return nil
-}
-
-// getExtensionSpec reads the spec of the extension resource with the given kind and name from the gardener data of the
-// ShootState into the given spec. It returns false if the ShootState doesn't contain it.
-func getExtensionSpec(shootState *gardencorev1beta1.ShootState, kind, name string, spec any) (bool, error) {
-	gardenerData := v1beta1helper.GardenerResourceDataList(shootState.Spec.Gardener)
-	data := gardenerData.Get(extensionSpecDataName(kind, name))
-	if data == nil {
-		return false, nil
-	}
-
-	if err := json.Unmarshal(data.Data.Raw, spec); err != nil {
-		return false, fmt.Errorf("failed decoding spec of %s %s: %w", kind, name, err)
-	}
-	return true, nil
 }
 
 // deletionStarted returns true if the given object exists in the bootstrap cluster and is being deleted, e.g., because a
