@@ -111,8 +111,8 @@ var _ = Describe("ResourceManager", func() {
 		deployment                                           *appsv1.Deployment
 		defaultNotReadyTolerationSeconds                     *int64
 		defaultUnreachableTolerationSeconds                  *int64
-		configMapFor                                         func(watchedNamespace *string, responsibilityMode ResponsibilityMode, isWorkerless, bootstrapControlPlaneNode, systemComponentsConfigWebhookEnabled bool) *corev1.ConfigMap
-		deploymentFor                                        func(configMapName string, targetClusterDiffersFromSourceCluster bool, secretNameBootstrapKubeconfig *string, bootstrapControlPlaneNode bool) *appsv1.Deployment
+		configMapFor                                         func(watchedNamespace *string, responsibilityMode ResponsibilityMode, isWorkerless, systemComponentsConfigWebhookEnabled bool) *corev1.ConfigMap
+		deploymentFor                                        func(configMapName string, targetClusterDiffersFromSourceCluster bool, secretNameBootstrapKubeconfig *string) *appsv1.Deployment
 		defaultLabels                                        map[string]string
 		roleBinding                                          *rbacv1.RoleBinding
 		role                                                 *rbacv1.Role
@@ -369,7 +369,7 @@ var _ = Describe("ResourceManager", func() {
 			AutomountServiceAccountToken: new(false),
 		}
 
-		configMapFor = func(watchedNamespace *string, responsibilityMode ResponsibilityMode, isWorkerless, bootstrapControlPlaneNode, systemComponentsConfigWebhookEnabled bool) *corev1.ConfigMap {
+		configMapFor = func(watchedNamespace *string, responsibilityMode ResponsibilityMode, isWorkerless, systemComponentsConfigWebhookEnabled bool) *corev1.ConfigMap {
 			configMap := &corev1.ConfigMap{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      "gardener-resource-manager",
@@ -405,7 +405,7 @@ var _ = Describe("ResourceManager", func() {
 					ClusterID:     &clusterIdentity,
 					ResourceClass: &resourceClass,
 					GarbageCollector: resourcemanagerconfigv1alpha1.GarbageCollectorControllerConfig{
-						Enabled:    !bootstrapControlPlaneNode,
+						Enabled:    true,
 						SyncPeriod: &metav1.Duration{Duration: 12 * time.Hour},
 					},
 					Health: resourcemanagerconfigv1alpha1.HealthControllerConfig{
@@ -432,7 +432,7 @@ var _ = Describe("ResourceManager", func() {
 				},
 				Webhooks: resourcemanagerconfigv1alpha1.ResourceManagerWebhookConfiguration{
 					HighAvailabilityConfig: resourcemanagerconfigv1alpha1.HighAvailabilityConfigWebhookConfig{
-						Enabled:                             !isWorkerless && !bootstrapControlPlaneNode,
+						Enabled:                             !isWorkerless,
 						DefaultNotReadyTolerationSeconds:    defaultNotReadyTolerationSeconds,
 						DefaultUnreachableTolerationSeconds: defaultUnreachableTolerationSeconds,
 					},
@@ -537,7 +537,6 @@ var _ = Describe("ResourceManager", func() {
 			configMapName string,
 			targetClusterDiffersFromSourceCluster bool,
 			secretNameBootstrapKubeconfig *string,
-			bootstrapControlPlaneNode bool,
 		) *appsv1.Deployment {
 			deployment := &appsv1.Deployment{
 				ObjectMeta: metav1.ObjectMeta{
@@ -730,19 +729,6 @@ var _ = Describe("ResourceManager", func() {
 				},
 			}
 
-			if bootstrapControlPlaneNode {
-				deployment.Spec.Replicas = new(int32(1))
-				deployment.Spec.Strategy.Type = appsv1.RecreateDeploymentStrategyType
-				deployment.Spec.Template.Spec.Tolerations = append(deployment.Spec.Template.Spec.Tolerations,
-					corev1.Toleration{Operator: corev1.TolerationOpExists, Effect: corev1.TaintEffectNoSchedule},
-					corev1.Toleration{Operator: corev1.TolerationOpExists, Effect: corev1.TaintEffectNoExecute},
-				)
-				deployment.Spec.Template.Spec.Containers[0].Env = []corev1.EnvVar{{Name: "KUBERNETES_SERVICE_HOST", Value: "localhost"}}
-				deployment.Spec.Template.Spec.NodeSelector = map[string]string{"node-role.kubernetes.io/control-plane": ""}
-				deployment.Spec.Template.Spec.HostNetwork = true
-				deployment.Spec.Template.Spec.PriorityClassName = "system-cluster-critical"
-			}
-
 			if secretNameBootstrapKubeconfig != nil {
 				deployment.Spec.Template.Spec.Containers[0].VolumeMounts = append(deployment.Spec.Template.Spec.Containers[0].VolumeMounts, corev1.VolumeMount{
 					Name:      "kubeconfig-bootstrap",
@@ -758,7 +744,7 @@ var _ = Describe("ResourceManager", func() {
 						},
 					},
 				})
-			} else if !bootstrapControlPlaneNode {
+			} else {
 				deployment.Spec.Template.Spec.Containers[0].VolumeMounts = append(deployment.Spec.Template.Spec.Containers[0].VolumeMounts, corev1.VolumeMount{
 					Name:      "kubeconfig",
 					MountPath: "/var/run/secrets/gardener.cloud/shoot/generic-kubeconfig",
@@ -2062,8 +2048,8 @@ subjects:
 		Context("target cluster != source cluster; watched namespace is set", func() {
 			JustBeforeEach(func() {
 				role.Namespace = watchedNamespace
-				configMap = configMapFor(&watchedNamespace, ForShootOrVirtualGarden, false, false, true)
-				deployment = deploymentFor(configMap.Name, true, nil, false)
+				configMap = configMapFor(&watchedNamespace, ForShootOrVirtualGarden, false, true)
+				deployment = deploymentFor(configMap.Name, true, nil)
 				cfg.TargetNamespaces = targetNamespaces
 				resourceManager = New(fakeClient, deployNamespace, sm, cfg)
 				resourceManager.SetSecrets(secrets)
@@ -2074,8 +2060,8 @@ subjects:
 					JustBeforeEach(func() {
 						matchLabelKeysInPodTopologySpreadFeatureGateDisabled = true
 						cfg.PodTopologySpreadConstraintsEnabled = true
-						configMap = configMapFor(&watchedNamespace, ForShootOrVirtualGarden, false, false, true)
-						deployment = deploymentFor(configMap.Name, true, nil, false)
+						configMap = configMapFor(&watchedNamespace, ForShootOrVirtualGarden, false, true)
+						deployment = deploymentFor(configMap.Name, true, nil)
 
 						resourceManager = New(fakeClient, deployNamespace, sm, cfg)
 						resourceManager.SetSecrets(secrets)
@@ -2190,8 +2176,8 @@ subjects:
 						matchLabelKeysInPodTopologySpreadFeatureGateDisabled = false
 						cfg.PodTopologySpreadConstraintsEnabled = false
 
-						configMap = configMapFor(&watchedNamespace, ForShootOrVirtualGarden, false, false, true)
-						deployment = deploymentFor(configMap.Name, true, nil, false)
+						configMap = configMapFor(&watchedNamespace, ForShootOrVirtualGarden, false, true)
+						deployment = deploymentFor(configMap.Name, true, nil)
 
 						resourceManager = New(fakeClient, deployNamespace, sm, cfg)
 						resourceManager.SetSecrets(secrets)
@@ -2253,7 +2239,7 @@ subjects:
 					resourceManager = New(fakeClient, deployNamespace, sm, cfg)
 					resourceManager.SetSecrets(secrets)
 
-					deployment = deploymentFor(configMap.Name, true, &secretNameBootstrapKubeconfig, false)
+					deployment = deploymentFor(configMap.Name, true, &secretNameBootstrapKubeconfig)
 
 					Expect(resourceManager.Deploy(ctx)).To(Succeed())
 
@@ -2339,8 +2325,8 @@ subjects:
 				cfg.ResponsibilityMode = ForShootOrVirtualGarden
 				cfg.TargetNamespaces = targetNamespaces
 				cfg.WatchedNamespace = nil
-				configMap = configMapFor(nil, ForShootOrVirtualGarden, false, false, true)
-				deployment = deploymentFor(configMap.Name, true, nil, false)
+				configMap = configMapFor(nil, ForShootOrVirtualGarden, false, true)
+				deployment = deploymentFor(configMap.Name, true, nil)
 
 				resourceManager = New(fakeClient, deployNamespace, sm, cfg)
 				resourceManager.SetSecrets(secrets)
@@ -2486,8 +2472,8 @@ subjects:
 				cfg.TargetNamespaces = targetNamespaces
 				cfg.WatchedNamespace = nil
 				cfg.IsWorkerless = true
-				configMap = configMapFor(nil, ForShootOrVirtualGarden, true, false, true)
-				deployment = deploymentFor(configMap.Name, true, nil, false)
+				configMap = configMapFor(nil, ForShootOrVirtualGarden, true, true)
+				deployment = deploymentFor(configMap.Name, true, nil)
 
 				resourceManager = New(fakeClient, deployNamespace, sm, cfg)
 				resourceManager.SetSecrets(secrets)
@@ -2598,8 +2584,8 @@ subjects:
 				delete(service.Annotations, "networking.resources.gardener.cloud/from-all-webhook-targets-allowed-ports")
 				service.Annotations["networking.resources.gardener.cloud/from-all-seed-scrape-targets-allowed-ports"] = `[{"protocol":"TCP","port":8080}]`
 				service.Annotations["networking.resources.gardener.cloud/from-world-to-ports"] = `[{"protocol":"TCP","port":10250}]`
-				configMap = configMapFor(&watchedNamespace, ForRuntime, false, false, false)
-				deployment = deploymentFor(configMap.Name, false, nil, false)
+				configMap = configMapFor(&watchedNamespace, ForRuntime, false, false)
+				deployment = deploymentFor(configMap.Name, false, nil)
 
 				deployment.Spec.Template.Spec.Volumes = deployment.Spec.Template.Spec.Volumes[:len(deployment.Spec.Template.Spec.Volumes)-1]
 				deployment.Spec.Template.Spec.Containers[0].VolumeMounts = deployment.Spec.Template.Spec.Containers[0].VolumeMounts[:len(deployment.Spec.Template.Spec.Containers[0].VolumeMounts)-1]
@@ -2986,8 +2972,8 @@ subjects:
 
 		Context("responsibility mode is ForShootOrVirtualGarden", func() {
 			BeforeEach(func() {
-				configMap = configMapFor(&watchedNamespace, ForShootOrVirtualGarden, false, false, true)
-				deployment = deploymentFor(configMap.Name, true, nil, false)
+				configMap = configMapFor(&watchedNamespace, ForShootOrVirtualGarden, false, true)
+				deployment = deploymentFor(configMap.Name, true, nil)
 				resourceManager = New(fakeClient, deployNamespace, nil, cfg)
 			})
 
@@ -3083,8 +3069,8 @@ subjects:
 				))
 
 				cfg.ResponsibilityMode = ForRuntime
-				configMap = configMapFor(nil, ForRuntime, false, false, false)
-				deployment = deploymentFor(configMap.Name, false, nil, false)
+				configMap = configMapFor(nil, ForRuntime, false, false)
+				deployment = deploymentFor(configMap.Name, false, nil)
 				resourceManager = New(fakeClient, deployNamespace, nil, cfg)
 
 				deployment.Spec.Replicas = new(int32(0))

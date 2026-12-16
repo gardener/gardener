@@ -143,7 +143,7 @@ var _ = Describe("ActuatorReconcile", func() {
 			return md
 		}
 
-		buildExpectedMachineDeployment := func(namespace string, replicas int32, resourceVersion string, machineDeployment extensionsworkercontroller.MachineDeployment) *machinev1alpha1.MachineDeployment {
+		buildExpectedMachineDeployment := func(replicas int32, resourceVersion string, machineDeployment extensionsworkercontroller.MachineDeployment) *machinev1alpha1.MachineDeployment {
 			templateLabels := map[string]string{
 				"name": machineDeployment.Name,
 			}
@@ -156,7 +156,7 @@ var _ = Describe("ActuatorReconcile", func() {
 
 			md := &machinev1alpha1.MachineDeployment{
 				ObjectMeta: metav1.ObjectMeta{
-					Namespace: namespace,
+					Namespace: "namespace",
 					Name:      machineDeployment.Name,
 					Labels: map[string]string{
 						"worker.gardener.cloud/pool": machineDeployment.PoolName,
@@ -286,8 +286,8 @@ var _ = Describe("ActuatorReconcile", func() {
 				)
 
 				expectedMachineDeployments := []*machinev1alpha1.MachineDeployment{
-					buildExpectedMachineDeployment("namespace", 2, "1", wantedMachineDeployments[0]),
-					buildExpectedMachineDeployment("namespace", 2, "1", wantedMachineDeployments[1]),
+					buildExpectedMachineDeployment(2, "1", wantedMachineDeployments[0]),
+					buildExpectedMachineDeployment(2, "1", wantedMachineDeployments[1]),
 				}
 
 				testMachineDeployments(wantedMachineDeployments, expectedMachineDeployments)
@@ -327,7 +327,7 @@ var _ = Describe("ActuatorReconcile", func() {
 					buildWantedMachineDeployment("2", machinev1alpha1.RollingUpdateMachineDeploymentStrategyType, nil),
 				)
 
-				expectedControlPlaneMachineDeployment := buildExpectedMachineDeployment("namespace", 2, "1", wantedMachineDeployments[0])
+				expectedControlPlaneMachineDeployment := buildExpectedMachineDeployment(2, "1", wantedMachineDeployments[0])
 				metav1.SetMetaDataAnnotation(&expectedControlPlaneMachineDeployment.Spec.Template.ObjectMeta, "node.machine.sapcloud.io.suspend-instance-deletion/remove-etcd-member", "gardenlet")
 				expectedControlPlaneMachineDeployment.Spec.Template.Spec.MachineConfiguration = &machinev1alpha1.MachineConfiguration{
 					NodeConditions: new("KernelDeadlock,ReadonlyFilesystem,DiskPressure,NetworkUnavailable,CriticalControlPlanePodsUnhealthy"),
@@ -335,7 +335,7 @@ var _ = Describe("ActuatorReconcile", func() {
 
 				testMachineDeployments(wantedMachineDeployments, []*machinev1alpha1.MachineDeployment{
 					expectedControlPlaneMachineDeployment,
-					buildExpectedMachineDeployment("namespace", 2, "1", wantedMachineDeployments[1]),
+					buildExpectedMachineDeployment(2, "1", wantedMachineDeployments[1]),
 				})
 			})
 
@@ -347,7 +347,7 @@ var _ = Describe("ActuatorReconcile", func() {
 					buildWantedMachineDeployment("2", machinev1alpha1.RollingUpdateMachineDeploymentStrategyType, nil),
 				)
 
-				expectedControlPlaneMachineDeployment := buildExpectedMachineDeployment("namespace", 2, "1", wantedMachineDeployments[0])
+				expectedControlPlaneMachineDeployment := buildExpectedMachineDeployment(2, "1", wantedMachineDeployments[0])
 				metav1.SetMetaDataAnnotation(&expectedControlPlaneMachineDeployment.Spec.Template.ObjectMeta, "node.machine.sapcloud.io.suspend-instance-deletion/remove-etcd-member", "gardenlet")
 				expectedControlPlaneMachineDeployment.Spec.Template.Spec.MachineConfiguration = &machinev1alpha1.MachineConfiguration{
 					NodeConditions: new("CustomCondition,CriticalControlPlanePodsUnhealthy"),
@@ -355,7 +355,7 @@ var _ = Describe("ActuatorReconcile", func() {
 
 				testMachineDeployments(wantedMachineDeployments, []*machinev1alpha1.MachineDeployment{
 					expectedControlPlaneMachineDeployment,
-					buildExpectedMachineDeployment("namespace", 2, "1", wantedMachineDeployments[1]),
+					buildExpectedMachineDeployment(2, "1", wantedMachineDeployments[1]),
 				})
 			})
 		})
@@ -435,8 +435,8 @@ var _ = Describe("ActuatorReconcile", func() {
 				)
 
 				expectedMachineDeployments := []*machinev1alpha1.MachineDeployment{
-					buildExpectedMachineDeployment("namespace", 4, "2", wantedMachineDeployments[0]),
-					buildExpectedMachineDeployment("namespace", 2, "1", wantedMachineDeployments[1]),
+					buildExpectedMachineDeployment(4, "2", wantedMachineDeployments[0]),
+					buildExpectedMachineDeployment(2, "1", wantedMachineDeployments[1]),
 				}
 
 				testMachineDeployments(wantedMachineDeployments, expectedMachineDeployments)
@@ -838,10 +838,10 @@ var _ = Describe("ActuatorReconcile", func() {
 			Expect(seedClient.Status().Update(ctx, mcd)).To(Succeed())
 		}
 
-		buildMachineSet := func(name, className string) {
+		buildMachineSet := func() {
 			ms := &machinev1alpha1.MachineSet{
 				ObjectMeta: metav1.ObjectMeta{
-					Name:      name,
+					Name:      machineSetName,
 					Namespace: namespace,
 					OwnerReferences: []metav1.OwnerReference{
 						{Name: deploymentName, Kind: "MachineDeployment"},
@@ -850,7 +850,7 @@ var _ = Describe("ActuatorReconcile", func() {
 				Spec: machinev1alpha1.MachineSetSpec{
 					Template: machinev1alpha1.MachineTemplateSpec{
 						Spec: machinev1alpha1.MachineSpec{
-							Class: machinev1alpha1.ClassSpec{Name: className},
+							Class: machinev1alpha1.ClassSpec{Name: machineClassName},
 						},
 					},
 				},
@@ -904,7 +904,7 @@ var _ = Describe("ActuatorReconcile", func() {
 				UnavailableReplicas: 0,
 				Conditions:          healthyConditions,
 			})
-			buildMachineSet(machineSetName, machineClassName)
+			buildMachineSet()
 
 			Expect(actuator.waitUntilWantedMachineDeploymentsAvailable(ctx, logr.Discard(), cluster, worker,
 				&machinev1alpha1.MachineDeploymentList{}, existingMachineClassNames, wantedMachineDeployments)).To(Succeed())
@@ -919,7 +919,7 @@ var _ = Describe("ActuatorReconcile", func() {
 				PreservedFailedReplicas: 1,
 				Conditions:              healthyConditions,
 			})
-			buildMachineSet(machineSetName, machineClassName)
+			buildMachineSet()
 
 			Expect(actuator.waitUntilWantedMachineDeploymentsAvailable(ctx, logr.Discard(), cluster, worker,
 				&machinev1alpha1.MachineDeploymentList{}, existingMachineClassNames, wantedMachineDeployments)).To(Succeed())
@@ -934,7 +934,7 @@ var _ = Describe("ActuatorReconcile", func() {
 				PreservedFailedReplicas: 1,
 				Conditions:              healthyConditions,
 			})
-			buildMachineSet(machineSetName, machineClassName)
+			buildMachineSet()
 
 			Expect(actuator.waitUntilWantedMachineDeploymentsAvailable(ctx, logr.Discard(), cluster, worker,
 				&machinev1alpha1.MachineDeploymentList{}, existingMachineClassNames, wantedMachineDeployments)).To(MatchError(ContainSubstring("Waiting until machines are available")))
@@ -949,7 +949,7 @@ var _ = Describe("ActuatorReconcile", func() {
 				PreservedFailedReplicas: 0,
 				Conditions:              healthyConditions,
 			})
-			buildMachineSet(machineSetName, machineClassName)
+			buildMachineSet()
 
 			Expect(actuator.waitUntilWantedMachineDeploymentsAvailable(ctx, logr.Discard(), cluster, worker,
 				&machinev1alpha1.MachineDeploymentList{}, existingMachineClassNames, wantedMachineDeployments)).To(MatchError(ContainSubstring("Waiting until machines are available")))
@@ -964,7 +964,7 @@ var _ = Describe("ActuatorReconcile", func() {
 				PreservedFailedReplicas: 1,
 				Conditions:              healthyConditions,
 			})
-			buildMachineSet(machineSetName, machineClassName)
+			buildMachineSet()
 
 			Expect(actuator.waitUntilWantedMachineDeploymentsAvailable(ctx, logr.Discard(), cluster, worker,
 				&machinev1alpha1.MachineDeploymentList{}, existingMachineClassNames, wantedMachineDeployments)).To(MatchError(ContainSubstring("Waiting until machines are available")))
@@ -979,7 +979,7 @@ var _ = Describe("ActuatorReconcile", func() {
 				PreservedFailedReplicas: 1,
 				// no conditions → CheckMachineDeployment returns error
 			})
-			buildMachineSet(machineSetName, machineClassName)
+			buildMachineSet()
 
 			Expect(actuator.waitUntilWantedMachineDeploymentsAvailable(ctx, logr.Discard(), cluster, worker,
 				&machinev1alpha1.MachineDeploymentList{}, existingMachineClassNames, wantedMachineDeployments)).To(MatchError(ContainSubstring("Waiting until machines are available")))
@@ -993,7 +993,7 @@ var _ = Describe("ActuatorReconcile", func() {
 				UnavailableReplicas: 1,
 				Conditions:          healthyConditions,
 			})
-			buildMachineSet(machineSetName, machineClassName)
+			buildMachineSet()
 
 			Expect(actuator.waitUntilWantedMachineDeploymentsAvailable(ctx, logr.Discard(), cluster, worker,
 				&machinev1alpha1.MachineDeploymentList{}, existingMachineClassNames, wantedMachineDeployments)).To(MatchError(ContainSubstring("Waiting until machines are available")))

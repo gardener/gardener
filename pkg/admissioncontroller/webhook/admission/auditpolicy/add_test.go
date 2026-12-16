@@ -167,7 +167,7 @@ rules:
 		}
 	})
 
-	test := func(op admissionv1.Operation, oldObj runtime.Object, obj runtime.Object, expectedAllowed bool, expectedStatusCode int32, expectedMsg string, expectedReason string) {
+	test := func(op admissionv1.Operation, oldObj runtime.Object, obj runtime.Object, expectedAllowed bool, expectedStatusCode int32, expectedMsg string) {
 		request.Operation = op
 
 		if oldObj != nil {
@@ -189,9 +189,6 @@ rules:
 		if expectedMsg != "" {
 			ExpectWithOffset(1, response.Result.Message).To(ContainSubstring(expectedMsg))
 		}
-		if expectedReason != "" {
-			ExpectWithOffset(1, string(response.Result.Reason)).To(ContainSubstring(expectedReason))
-		}
 		ExpectWithOffset(1, response.Patches).To(BeEmpty())
 	}
 
@@ -203,17 +200,17 @@ rules:
 		Context("Allow", func() {
 			It("has no KubeAPIServer config", func() {
 				shootv1beta1.Spec.Kubernetes.KubeAPIServer = nil
-				test(admissionv1.Create, nil, shootv1beta1, true, statusCodeAllowed, "Shoot resource does not specify any audit policy ConfigMap", "")
+				test(admissionv1.Create, nil, shootv1beta1, true, statusCodeAllowed, "Shoot resource does not specify any audit policy ConfigMap")
 			})
 
 			It("has no AuditConfig", func() {
 				shootv1beta1.Spec.Kubernetes.KubeAPIServer.AuditConfig = nil
-				test(admissionv1.Create, nil, shootv1beta1, true, statusCodeAllowed, "Shoot resource does not specify any audit policy ConfigMap", "")
+				test(admissionv1.Create, nil, shootv1beta1, true, statusCodeAllowed, "Shoot resource does not specify any audit policy ConfigMap")
 			})
 
 			It("has no audit policy cm Ref", func() {
 				shootv1beta1.Spec.Kubernetes.KubeAPIServer.AuditConfig.AuditPolicy.ConfigMapRef = nil
-				test(admissionv1.Create, nil, shootv1beta1, true, statusCodeAllowed, "Shoot resource does not specify any audit policy ConfigMap", "")
+				test(admissionv1.Create, nil, shootv1beta1, true, statusCodeAllowed, "Shoot resource does not specify any audit policy ConfigMap")
 			})
 
 			It("references a valid auditPolicy (CREATE)", func() {
@@ -221,13 +218,13 @@ rules:
 					ObjectMeta: metav1.ObjectMeta{Name: cmName, Namespace: shootNamespace},
 					Data:       map[string]string{"policy": validAuditPolicy},
 				})).To(Succeed())
-				test(admissionv1.Create, nil, shootv1beta1, true, statusCodeAllowed, "referenced audit policy is valid", "")
+				test(admissionv1.Create, nil, shootv1beta1, true, statusCodeAllowed, "referenced audit policy is valid")
 			})
 
 			It("referenced auditPolicy name was not changed (UPDATE)", func() {
 				newShoot := shootv1beta1.DeepCopy()
 				newShoot.Spec.Kubernetes.KubeAPIServer.AdmissionPlugins = []gardencorev1beta1.AdmissionPlugin{{Name: "some-plugin"}}
-				test(admissionv1.Update, shootv1beta1, newShoot, true, statusCodeAllowed, "Neither audit policy ConfigMap nor Kubernetes version or other relevant fields were changed", "")
+				test(admissionv1.Update, shootv1beta1, newShoot, true, statusCodeAllowed, "Neither audit policy ConfigMap nor Kubernetes version or other relevant fields were changed")
 			})
 
 			It("auditPolicy name was added (UPDATE)", func() {
@@ -239,7 +236,7 @@ rules:
 				shootv1beta1.Spec.Kubernetes.KubeAPIServer = nil
 				newShoot := shootv1beta1.DeepCopy()
 				newShoot.Spec.Kubernetes.KubeAPIServer = apiServerConfig
-				test(admissionv1.Update, shootv1beta1, newShoot, true, statusCodeAllowed, "referenced audit policy is valid", "")
+				test(admissionv1.Update, shootv1beta1, newShoot, true, statusCodeAllowed, "referenced audit policy is valid")
 			})
 
 			It("referenced auditPolicy name was changed (UPDATE)", func() {
@@ -249,13 +246,13 @@ rules:
 				})).To(Succeed())
 				newShoot := shootv1beta1.DeepCopy()
 				newShoot.Spec.Kubernetes.KubeAPIServer.AuditConfig.AuditPolicy.ConfigMapRef.Name = cmNameOther
-				test(admissionv1.Update, shootv1beta1, newShoot, true, statusCodeAllowed, "referenced audit policy is valid", "")
+				test(admissionv1.Update, shootv1beta1, newShoot, true, statusCodeAllowed, "referenced audit policy is valid")
 			})
 
 			It("referenced auditPolicy name was removed (UPDATE)", func() {
 				newShoot := shootv1beta1.DeepCopy()
 				newShoot.Spec.Kubernetes.KubeAPIServer = nil
-				test(admissionv1.Update, shootv1beta1, newShoot, true, statusCodeAllowed, "Shoot resource does not specify any audit policy ConfigMap", "")
+				test(admissionv1.Update, shootv1beta1, newShoot, true, statusCodeAllowed, "Shoot resource does not specify any audit policy ConfigMap")
 			})
 
 			It("should not validate auditPolicy if already marked for deletion (UPDATE)", func() {
@@ -265,7 +262,7 @@ rules:
 				newShoot.Labels = map[string]string{
 					"foo": "bar",
 				}
-				test(admissionv1.Update, shootv1beta1, newShoot, true, statusCodeAllowed, "marked for deletion", "")
+				test(admissionv1.Update, shootv1beta1, newShoot, true, statusCodeAllowed, "marked for deletion")
 			})
 
 			It("should not validate auditPolicy if spec wasn't changed (UPDATE)", func() {
@@ -273,13 +270,13 @@ rules:
 				newShoot.Labels = map[string]string{
 					"foo": "bar",
 				}
-				test(admissionv1.Update, shootv1beta1, newShoot, true, statusCodeAllowed, "shoot spec was not changed", "")
+				test(admissionv1.Update, shootv1beta1, newShoot, true, statusCodeAllowed, "shoot spec was not changed")
 			})
 		})
 
 		Context("Deny", func() {
 			It("references a configmap that does not exist", func() {
-				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, `referenced audit policy ConfigMap fake-cm-namespace/fake-cm-name does not exist: configmaps "fake-cm-name" not found`, "")
+				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, `referenced audit policy ConfigMap fake-cm-namespace/fake-cm-name does not exist: configmaps "fake-cm-name" not found`)
 			})
 
 			It("fails getting cm", func() {
@@ -293,7 +290,7 @@ rules:
 					},
 				}).Build()
 				handler = NewHandler(errClient, fakeClient, decoder)
-				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInternalError, "could not retrieve audit policy ConfigMap fake-cm-namespace/fake-cm-name: fake", "")
+				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInternalError, "could not retrieve audit policy ConfigMap fake-cm-namespace/fake-cm-name: fake")
 			})
 
 			It("references configmap without a policy key", func() {
@@ -301,7 +298,7 @@ rules:
 					ObjectMeta: metav1.ObjectMeta{Name: cmName, Namespace: shootNamespace},
 					Data:       nil,
 				})).To(Succeed())
-				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "error getting audit policy from ConfigMap fake-cm-namespace/fake-cm-name: missing audit policy key in policy ConfigMap data", "")
+				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "error getting audit policy from ConfigMap fake-cm-namespace/fake-cm-name: missing audit policy key in policy ConfigMap data")
 			})
 
 			It("references audit policy which breaks validation rules", func() {
@@ -309,7 +306,7 @@ rules:
 					ObjectMeta: metav1.ObjectMeta{Name: cmName, Namespace: shootNamespace},
 					Data:       map[string]string{"policy": invalidAuditPolicy},
 				})).To(Succeed())
-				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "Unsupported value: \"FakeLevel\"", "")
+				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "Unsupported value: \"FakeLevel\"")
 			})
 
 			It("references audit policy with invalid structure", func() {
@@ -317,7 +314,7 @@ rules:
 					ObjectMeta: metav1.ObjectMeta{Name: cmName, Namespace: shootNamespace},
 					Data:       map[string]string{"policy": missingKeyAuditPolicy},
 				})).To(Succeed())
-				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "did not find expected key", "")
+				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "did not find expected key")
 			})
 
 			It("references a deprecated auditPolicy/v1alpha1", func() {
@@ -325,7 +322,7 @@ rules:
 					ObjectMeta: metav1.ObjectMeta{Name: cmName, Namespace: shootNamespace},
 					Data:       map[string]string{"policy": validAuditPolicyV1alpha1},
 				})).To(Succeed())
-				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "no kind \"Policy\" is registered for version \"audit.k8s.io/v1alpha1\"", "")
+				test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "no kind \"Policy\" is registered for version \"audit.k8s.io/v1alpha1\"")
 			})
 		})
 	})
@@ -366,12 +363,12 @@ rules:
 
 					newCm := cm.DeepCopy()
 					newCm.Data["policy"] = anotherValidAuditPolicy
-					test(admissionv1.Update, cm, newCm, true, statusCodeAllowed, "ConfigMap is not referenced by a Shoot", "")
+					test(admissionv1.Update, cm, newCm, true, statusCodeAllowed, "ConfigMap is not referenced by a Shoot")
 				})
 
 				It("did not change policy field", func() {
 					Expect(fakeClient.Create(ctx, shootv1beta1)).To(Succeed())
-					test(admissionv1.Update, cm, cm, true, statusCodeAllowed, "audit policy did not change", "")
+					test(admissionv1.Update, cm, cm, true, statusCodeAllowed, "audit policy did not change")
 				})
 
 				It("should allow if the auditPolicy is changed to something valid", func() {
@@ -379,7 +376,7 @@ rules:
 					newCm := cm.DeepCopy()
 					newCm.Data["policy"] = anotherValidAuditPolicy
 
-					test(admissionv1.Update, cm, newCm, true, statusCodeAllowed, "referenced audit policy is valid", "")
+					test(admissionv1.Update, cm, newCm, true, statusCodeAllowed, "referenced audit policy is valid")
 				})
 			})
 
@@ -391,27 +388,27 @@ rules:
 				It("has no data key", func() {
 					newCm := cm.DeepCopy()
 					newCm.Data = nil
-					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "error getting audit policy from ConfigMap fake-cm-namespace/fake-cm-name: missing audit policy key in policy ConfigMap data", "")
+					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "error getting audit policy from ConfigMap fake-cm-namespace/fake-cm-name: missing audit policy key in policy ConfigMap data")
 				})
 
 				It("has empty policy", func() {
 					newCm := cm.DeepCopy()
 					newCm.Data["policy"] = ""
-					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "error getting audit policy from ConfigMap fake-cm-namespace/fake-cm-name: audit policy in policy key is empty", "")
+					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "error getting audit policy from ConfigMap fake-cm-namespace/fake-cm-name: audit policy in policy key is empty")
 				})
 
 				It("holds audit policy which breaks validation rules", func() {
 					newCm := cm.DeepCopy()
 					newCm.Data["policy"] = invalidAuditPolicy
 
-					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "Unsupported value: \"FakeLevel\"", "")
+					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "Unsupported value: \"FakeLevel\"")
 				})
 
 				It("holds audit policy with invalid YAML structure", func() {
 					newCm := cm.DeepCopy()
 					newCm.Data["policy"] = missingKeyAuditPolicy
 
-					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "did not find expected key", "")
+					test(admissionv1.Update, cm, newCm, false, statusCodeInvalid, "did not find expected key")
 				})
 			})
 		})
@@ -438,13 +435,13 @@ rules:
 		It("rejects an audit policy with an unknown field when enabled", func() {
 			DeferCleanup(testutils.WithFeatureGate(features.DefaultFeatureGate, features.StrictAuditPolicyValidation, true))
 			handler = NewHandler(fakeClient, fakeClient, decoder)
-			test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "failed to decode the provided audit policy", "")
+			test(admissionv1.Create, nil, shootv1beta1, false, statusCodeInvalid, "failed to decode the provided audit policy")
 		})
 
 		It("accepts an audit policy with an unknown field when disabled", func() {
 			DeferCleanup(testutils.WithFeatureGate(features.DefaultFeatureGate, features.StrictAuditPolicyValidation, false))
 			handler = NewHandler(fakeClient, fakeClient, decoder)
-			test(admissionv1.Create, nil, shootv1beta1, true, statusCodeAllowed, "referenced audit policy is valid", "")
+			test(admissionv1.Create, nil, shootv1beta1, true, statusCodeAllowed, "referenced audit policy is valid")
 		})
 	})
 })
