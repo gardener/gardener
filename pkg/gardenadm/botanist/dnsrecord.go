@@ -63,5 +63,5 @@ func (b *GardenadmBotanist) externalDNSRecordValues(ctx context.Context) ([]stri
 	if err != nil {
 		return nil, "", err
 	}
-	return extensionsv1alpha1helper.DNSValuesFromNodes(nodes, ipFamilies, corev1.NodeInternalIP, corev1.NodeExternalIP)
+	return extensionsv1alpha1helper.DNSValuesFromNodes(nodes, ipFamilies, corev1.NodeExternalIP, corev1.NodeInternalIP)
 }
