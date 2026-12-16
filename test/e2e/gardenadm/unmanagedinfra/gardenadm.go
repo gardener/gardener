@@ -36,7 +36,7 @@ var _ = Describe("gardenadm unmanaged infrastructure scenario tests", Label("gar
 	var (
 		shootNamespace        = "garden"
 		shootName             = "root"
-		shoot                 = &gardencorev1beta1.Shoot{ObjectMeta: metav1.ObjectMeta{Name: shootName, Namespace: shootNamespace}}
+		shoot                 = &gardencorev1beta1.Shoot{Name: shootName, Namespace: shootNamespace}
 		controlPlaneNamespace = "kube-system"
 	)
 

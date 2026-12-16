@@ -10,6 +10,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 
 	extensionsv1alpha1helper "github.com/gardener/gardener/pkg/api/extensions/v1alpha1/helper"
+	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
 	"github.com/gardener/gardener/pkg/component"
 )
@@ -53,7 +54,10 @@ func (b *GardenadmBotanist) DeployInternalDNSRecord(ctx context.Context) error {
 }
 
 func (b *GardenadmBotanist) externalDNSRecordValues(ctx context.Context) ([]string, extensionsv1alpha1.DNSRecordType, error) {
-	ipFamilies := b.Shoot.GetInfo().Spec.Networking.IPFamilies
+	var ipFamilies []gardencorev1beta1.IPFamily
+	if networking := b.Shoot.GetInfo().Spec.Networking; networking != nil {
+		ipFamilies = networking.IPFamilies
+	}
 
 	if b.Shoot.HasExtensionExposure() {
 		return extensionsv1alpha1helper.DNSValuesFromIngress(b.Shoot.Components.Extensions.SelfHostedShootExposure.Ingress, ipFamilies)
@@ -63,5 +67,5 @@ func (b *GardenadmBotanist) externalDNSRecordValues(ctx context.Context) ([]stri
 	if err != nil {
 		return nil, "", err
 	}
-	return extensionsv1alpha1helper.DNSValuesFromNodes(nodes, ipFamilies, corev1.NodeExternalIP, corev1.NodeInternalIP)
+	return extensionsv1alpha1helper.DNSValuesFromNodes(nodes, ipFamilies, extensionsv1alpha1helper.ControlPlaneExposureAddressTypePreference...)
 }

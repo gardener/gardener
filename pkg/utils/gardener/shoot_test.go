@@ -1268,9 +1268,7 @@ var _ = Describe("Shoot", func() {
 		It("returns the primary provider's domain for self-hosted shoots w/o managed infrastructure but with control plane exposure", func(ctx SpecContext) {
 			dnsSecretName := "my-secret"
 			shoot := &gardencorev1beta1.Shoot{
-				ObjectMeta: metav1.ObjectMeta{
-					Namespace: namespace,
-				},
+				Namespace: namespace,
 				Spec: gardencorev1beta1.ShootSpec{
 					DNS: &gardencorev1beta1.DNS{
 						Domain: &domain,
@@ -1293,7 +1291,7 @@ var _ = Describe("Shoot", func() {
 					},
 				},
 			}
-			secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: dnsSecretName, Namespace: namespace}}
+			secret := &corev1.Secret{Name: dnsSecretName, Namespace: namespace}
 			Expect(fakeClient.Create(ctx, secret)).To(Succeed())
 
 			Expect(ConstructExternalDomain(ctx, fakeClient, shoot, nil, nil)).To(Equal(&Domain{

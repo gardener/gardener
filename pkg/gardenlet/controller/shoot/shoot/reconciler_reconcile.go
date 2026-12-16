@@ -264,7 +264,18 @@ func (r *Reconciler) setupShootReconciliationFlow(ctx context.Context, b *botani
 			SkipIf:       b.Shoot.HibernationEnabled || b.Shoot.IsSelfHosted(),
 			Dependencies: flow.NewTaskIDs(deployKubeAPIServerService),
 		})
-		reconcileDNSRecords      = g.AddGroup(b.ReconcileDNSRecordsTaskGroup().WithDependencies(waitUntilKubeAPIServerServiceIsReady))
+		reconcileDNSRecords                          = g.AddGroup(b.ReconcileDNSRecordsTaskGroup().WithDependencies(waitUntilKubeAPIServerServiceIsReady))
+		reconcileExternalDNSRecordForSelfHostedShoot = g.Add(flow.Task{
+			Name: "Reconciling external DNSRecord for self-hosted Shoot",
+			Fn: func(ctx context.Context) error {
+				if err := b.DeployOrDestroyExternalDNSRecord(ctx); err != nil {
+					return err
+				}
+				return b.RemoveTaskAnnotation(ctx, v1beta1constants.ShootTaskDeployDNSRecordExternal)
+			},
+			SkipIf:       b.Shoot.HibernationEnabled || !b.Shoot.IsSelfHosted(),
+			Dependencies: flow.NewTaskIDs(deployReferencedResources),
+		})
 		_                        = g.AddGroup(b.ReconcileBackupResourcesTaskGroup(flowCtx.allowBackup, flowCtx.isCopyOfBackupsRequired, flowCtx.skipReadiness))
 		waitUntilEtcdReady       = g.AddGroup(b.ReconcileETCDsTaskGroup(shootIsGarden, flowCtx.isRestoringHAControlPlane, flowCtx.skipReadiness))
 		destroySourceBackupEntry = g.Add(flow.Task{
@@ -362,7 +373,7 @@ func (r *Reconciler) setupShootReconciliationFlow(ctx context.Context, b *botani
 		initializeShootClients = g.Add(flow.Task{
 			Name:         "Initializing connection to Shoot",
 			Fn:           flow.TaskFn(b.InitializeDesiredShootClients).RetryUntilTimeout(defaultInterval, 2*time.Minute),
-			Dependencies: flow.NewTaskIDs(reconcileDNSRecords, deployGardenerAccess, reconcileStaticControlPlanePods),
+			Dependencies: flow.NewTaskIDs(reconcileDNSRecords, reconcileExternalDNSRecordForSelfHostedShoot, deployGardenerAccess, reconcileStaticControlPlanePods),
 		})
 		_ = g.Add(flow.Task{
 			Name:         "Sync public service account signing keys to Garden cluster",

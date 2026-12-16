@@ -6,11 +6,15 @@ package botanist
 
 import (
 	"context"
+	"fmt"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1beta1helper "github.com/gardener/gardener/pkg/api/core/v1beta1/helper"
+	extensionsv1alpha1helper "github.com/gardener/gardener/pkg/api/extensions/v1alpha1/helper"
+	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
 	"github.com/gardener/gardener/pkg/component"
@@ -100,10 +104,73 @@ func (b *Botanist) newDNSRecord(values *extensionsdnsrecord.Values, needed bool,
 
 // DeployOrDestroyExternalDNSRecord deploys, restores, or destroys the external DNSRecord and waits for the operation to complete.
 func (b *Botanist) DeployOrDestroyExternalDNSRecord(ctx context.Context) error {
+	if b.Shoot.IsSelfHosted() {
+		return b.ReconcileExternalDNSRecordForSelfHostedShoot(ctx)
+	}
+
 	if b.NeedsExternalDNS() {
 		return b.deployExternalDNSRecord(ctx)
 	}
 	return b.DestroyExternalDNSRecord(ctx)
+}
+
+// ReconcileExternalDNSRecordForSelfHostedShoot reconciles the external DNSRecord for self-hosted shoots.
+// If the shoot control plane is exposed, it deploys or restores the DNSRecord, preserving any live node
+// addresses or computing initial values if the record does not exist yet. Otherwise, it destroys the DNSRecord.
+func (b *Botanist) ReconcileExternalDNSRecordForSelfHostedShoot(ctx context.Context) error {
+	if !b.Shoot.HasControlPlaneExposure() || !b.NeedsExternalDNS() {
+		return b.DestroyExternalDNSRecord(ctx)
+	}
+
+	existing := &extensionsv1alpha1.DNSRecord{}
+	key := client.ObjectKey{
+		Name:      b.Shoot.GetInfo().Name + "-" + v1beta1constants.DNSRecordExternalName,
+		Namespace: b.Shoot.ControlPlaneNamespace,
+	}
+
+	if err := b.SeedClientSet.Client().Get(ctx, key, existing); err == nil {
+		b.Shoot.Components.Extensions.ExternalDNSRecord.SetRecordType(existing.Spec.RecordType)
+		b.Shoot.Components.Extensions.ExternalDNSRecord.SetValues(existing.Spec.Values)
+	} else if apierrors.IsNotFound(err) {
+		values, recordType, err := b.externalDNSRecordValuesForSelfHostedShoot(ctx)
+		if err != nil {
+			return err
+		}
+		b.Shoot.Components.Extensions.ExternalDNSRecord.SetRecordType(recordType)
+		b.Shoot.Components.Extensions.ExternalDNSRecord.SetValues(values)
+	} else {
+		return fmt.Errorf("failed getting external DNSRecord %q: %w", key, err)
+	}
+
+	if err := b.DeployOrRestoreDNSRecord(ctx, b.Shoot.Components.Extensions.ExternalDNSRecord); err != nil {
+		return err
+	}
+	return b.Shoot.Components.Extensions.ExternalDNSRecord.Wait(ctx)
+}
+
+func (b *Botanist) externalDNSRecordValuesForSelfHostedShoot(ctx context.Context) ([]string, extensionsv1alpha1.DNSRecordType, error) {
+	var ipFamilies []gardencorev1beta1.IPFamily
+	if networking := b.Shoot.GetInfo().Spec.Networking; networking != nil {
+		ipFamilies = networking.IPFamilies
+	}
+
+	if b.Shoot.HasExtensionExposure() {
+		exposure := &extensionsv1alpha1.SelfHostedShootExposure{}
+		key := client.ObjectKey{
+			Name:      b.Shoot.GetInfo().Name,
+			Namespace: b.Shoot.ControlPlaneNamespace,
+		}
+		if err := b.SeedClientSet.Client().Get(ctx, key, exposure); err != nil {
+			return nil, "", fmt.Errorf("failed getting SelfHostedShootExposure: %w", err)
+		}
+		return extensionsv1alpha1helper.DNSValuesFromIngress(exposure.Status.Ingress, ipFamilies)
+	}
+
+	nodes, err := b.ListControlPlaneNodes(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	return extensionsv1alpha1helper.DNSValuesFromNodes(nodes, ipFamilies, extensionsv1alpha1helper.ControlPlaneExposureAddressTypePreference...)
 }
 
 // DeployOrDestroyPriorExternalDNSRecord deploys, restores, or destroys the prior external DNSRecord and waits for the

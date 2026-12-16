@@ -922,4 +922,183 @@ var _ = Describe("dnsrecord", func() {
 			Expect(botanist.WaitForLiveMigrationDNSCacheSync(cancelCtx)).To(MatchError(context.Canceled))
 		})
 	})
+
+	Describe("#ReconcileExternalDNSRecordForSelfHostedShoot", func() {
+		var (
+			controlPlaneWorkerPoolName = "cp"
+			healthyControlPlaneNode    = func(name string, addresses ...corev1.NodeAddress) *corev1.Node {
+				return &corev1.Node{
+					Name: name,
+					Labels: map[string]string{
+						v1beta1constants.LabelNodeRoleControlPlane: "",
+						v1beta1constants.LabelWorkerPool:           controlPlaneWorkerPoolName,
+					},
+					Status: corev1.NodeStatus{
+						Conditions: []corev1.NodeCondition{{
+							Type:   corev1.NodeReady,
+							Status: corev1.ConditionTrue,
+						}},
+						Addresses: addresses,
+					},
+				}
+			}
+			setDNSExposure = func() {
+				shoot := b.Shoot.GetInfo()
+				shoot.Spec.Networking = &gardencorev1beta1.Networking{
+					IPFamilies: []gardencorev1beta1.IPFamily{gardencorev1beta1.IPFamilyIPv4},
+				}
+				shoot.Spec.Provider.Workers = []gardencorev1beta1.Worker{{
+					Name: controlPlaneWorkerPoolName,
+					ControlPlane: &gardencorev1beta1.WorkerControlPlane{
+						Exposure: &gardencorev1beta1.Exposure{
+							DNS: &gardencorev1beta1.DNSExposure{},
+						},
+					},
+				}}
+				b.Shoot.SetInfo(shoot)
+			}
+			setExtensionExposure = func(extensionType string) {
+				shoot := b.Shoot.GetInfo()
+				shoot.Spec.Networking = &gardencorev1beta1.Networking{
+					IPFamilies: []gardencorev1beta1.IPFamily{gardencorev1beta1.IPFamilyIPv4},
+				}
+				shoot.Spec.Provider.Workers = []gardencorev1beta1.Worker{{
+					Name: controlPlaneWorkerPoolName,
+					ControlPlane: &gardencorev1beta1.WorkerControlPlane{
+						Exposure: &gardencorev1beta1.Exposure{
+							Extension: &gardencorev1beta1.ExtensionExposure{
+								Type: &extensionType,
+							},
+						},
+					},
+				}}
+				b.Shoot.SetInfo(shoot)
+			}
+		)
+
+		Context("when control plane is not exposed", func() {
+			It("should destroy the external DNSRecord", func() {
+				externalDNSRecord.EXPECT().Destroy(ctx)
+				externalDNSRecord.EXPECT().WaitCleanup(ctx)
+
+				Expect(b.ReconcileExternalDNSRecordForSelfHostedShoot(ctx)).To(Succeed())
+			})
+		})
+
+		Context("when external DNS is not needed", func() {
+			JustBeforeEach(func() {
+				setDNSExposure()
+				b.Shoot.ExternalDomain.Provider = "unmanaged"
+			})
+
+			It("should destroy the external DNSRecord", func() {
+				externalDNSRecord.EXPECT().Destroy(ctx)
+				externalDNSRecord.EXPECT().WaitCleanup(ctx)
+
+				Expect(b.ReconcileExternalDNSRecordForSelfHostedShoot(ctx)).To(Succeed())
+			})
+		})
+
+		Context("when control plane is exposed and external DNS is needed", func() {
+			JustBeforeEach(func() {
+				setDNSExposure()
+			})
+
+			Context("when DNSRecord already exists", func() {
+				JustBeforeEach(func() {
+					Expect(c.Create(ctx, &extensionsv1alpha1.DNSRecord{
+						Name:      shootName + "-" + v1beta1constants.DNSRecordExternalName,
+						Namespace: controlPlaneNamespace,
+						Spec: extensionsv1alpha1.DNSRecordSpec{
+							RecordType: extensionsv1alpha1.DNSRecordTypeA,
+							Values:     []string{"10.0.0.1", "10.0.0.2"},
+						},
+					})).To(Succeed())
+				})
+
+				It("should preserve existing dynamic values and record type", func() {
+					externalDNSRecord.EXPECT().SetRecordType(extensionsv1alpha1.DNSRecordTypeA)
+					externalDNSRecord.EXPECT().SetValues([]string{"10.0.0.1", "10.0.0.2"})
+					externalDNSRecord.EXPECT().Deploy(ctx)
+					externalDNSRecord.EXPECT().Wait(ctx)
+
+					Expect(b.ReconcileExternalDNSRecordForSelfHostedShoot(ctx)).To(Succeed())
+				})
+
+				It("should restore when in restore phase", func() {
+					shootState := &gardencorev1beta1.ShootState{}
+					b.Shoot.SetShootState(shootState)
+					b.Shoot.GetInfo().Status = gardencorev1beta1.ShootStatus{
+						LastOperation: &gardencorev1beta1.LastOperation{
+							Type: gardencorev1beta1.LastOperationTypeRestore,
+						},
+					}
+
+					externalDNSRecord.EXPECT().SetRecordType(extensionsv1alpha1.DNSRecordTypeA)
+					externalDNSRecord.EXPECT().SetValues([]string{"10.0.0.1", "10.0.0.2"})
+					externalDNSRecord.EXPECT().Restore(ctx, shootState)
+					externalDNSRecord.EXPECT().Wait(ctx)
+
+					Expect(b.ReconcileExternalDNSRecordForSelfHostedShoot(ctx)).To(Succeed())
+				})
+			})
+
+			Context("when DNSRecord does not exist (Day 2 creation)", func() {
+				Context("with DNS exposure", func() {
+					It("should fail if no control plane nodes found", func() {
+						Expect(b.ReconcileExternalDNSRecordForSelfHostedShoot(ctx)).To(MatchError(ContainSubstring("no control plane nodes found")))
+					})
+
+					It("should compute initial values from nodes preferring external IP and deploy", func() {
+						node1 := healthyControlPlaneNode(controlPlaneWorkerPoolName+"-1",
+							corev1.NodeAddress{Type: corev1.NodeExternalIP, Address: "1.2.3.4"},
+							corev1.NodeAddress{Type: corev1.NodeInternalIP, Address: "10.0.0.1"},
+						)
+						node2 := healthyControlPlaneNode(controlPlaneWorkerPoolName+"-2",
+							corev1.NodeAddress{Type: corev1.NodeInternalIP, Address: "10.0.0.2"},
+						)
+						Expect(c.Create(ctx, node1)).To(Succeed())
+						Expect(c.Create(ctx, node2)).To(Succeed())
+
+						externalDNSRecord.EXPECT().SetRecordType(extensionsv1alpha1.DNSRecordTypeA)
+						externalDNSRecord.EXPECT().SetValues([]string{"1.2.3.4", "10.0.0.2"})
+						externalDNSRecord.EXPECT().Deploy(ctx)
+						externalDNSRecord.EXPECT().Wait(ctx)
+
+						Expect(b.ReconcileExternalDNSRecordForSelfHostedShoot(ctx)).To(Succeed())
+					})
+				})
+
+				Context("with extension exposure", func() {
+					JustBeforeEach(func() {
+						setExtensionExposure("local")
+					})
+
+					It("should fail if SelfHostedShootExposure does not exist", func() {
+						Expect(b.ReconcileExternalDNSRecordForSelfHostedShoot(ctx)).To(MatchError(ContainSubstring("failed getting SelfHostedShootExposure")))
+					})
+
+					It("should compute values from SelfHostedShootExposure ingress and deploy", func() {
+						Expect(c.Create(ctx, &extensionsv1alpha1.SelfHostedShootExposure{
+							Name:      shootName,
+							Namespace: controlPlaneNamespace,
+							Status: extensionsv1alpha1.SelfHostedShootExposureStatus{
+								Ingress: []corev1.LoadBalancerIngress{
+									{IP: "1.2.3.4"},
+									{IP: "1.2.3.5"},
+								},
+							},
+						})).To(Succeed())
+
+						externalDNSRecord.EXPECT().SetRecordType(extensionsv1alpha1.DNSRecordTypeA)
+						externalDNSRecord.EXPECT().SetValues([]string{"1.2.3.4", "1.2.3.5"})
+						externalDNSRecord.EXPECT().Deploy(ctx)
+						externalDNSRecord.EXPECT().Wait(ctx)
+
+						Expect(b.ReconcileExternalDNSRecordForSelfHostedShoot(ctx)).To(Succeed())
+					})
+				})
+			})
+		})
+	})
 })
