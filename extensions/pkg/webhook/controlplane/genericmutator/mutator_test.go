@@ -361,8 +361,8 @@ var _ = Describe("Mutator", func() {
 				return &druidcorev1alpha1.Etcd{
 					ObjectMeta: metav1.ObjectMeta{Name: "etcd-main", Namespace: namespace},
 					Spec: druidcorev1alpha1.EtcdSpec{
-						ExternallyManagedMemberAddresses: []string{"10.0.0.1"},
-						StorageClass:                     storageClass,
+						Etcd:         druidcorev1alpha1.EtcdConfig{ExternallyManagedMembers: &druidcorev1alpha1.ExternallyManagedMembersConfig{Addresses: []string{"10.0.0.1"}}},
+						StorageClass: storageClass,
 					},
 				}
 			}

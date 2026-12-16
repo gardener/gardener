@@ -39,16 +39,16 @@ var _ = Describe("EtcdMember controller", func() {
 		})
 
 		// Create the Etcd objects the controller will mutate. The CRD validation requires
-		// spec.externallyManagedMemberAddresses to be present at creation time (it cannot be added
+		// `.spec.etcd.externallyManagedMembers.addresses` to be present at creation time (it cannot be added
 		// later). Pre-populate it with a placeholder address so the controller can append/remove entries.
 		newEtcd := func(role string) *druidcorev1alpha1.Etcd {
 			return &druidcorev1alpha1.Etcd{
 				ObjectMeta: metav1.ObjectMeta{Name: etcd.Name(role), Namespace: namespace.Name},
 				Spec: druidcorev1alpha1.EtcdSpec{
-					Replicas:                         1,
-					Labels:                           map[string]string{testID: testRunID},
-					Selector:                         &metav1.LabelSelector{MatchLabels: map[string]string{testID: testRunID}},
-					ExternallyManagedMemberAddresses: []string{"192.168.0.1"},
+					Replicas: 1,
+					Labels:   map[string]string{testID: testRunID},
+					Selector: &metav1.LabelSelector{MatchLabels: map[string]string{testID: testRunID}},
+					Etcd:     druidcorev1alpha1.EtcdConfig{ExternallyManagedMembers: &druidcorev1alpha1.ExternallyManagedMembersConfig{Addresses: []string{"192.168.0.1"}}},
 				},
 			}
 		}
@@ -113,7 +113,7 @@ var _ = Describe("EtcdMember controller", func() {
 			}).Should(Succeed())
 
 			Expect(testClient.Get(ctx, client.ObjectKeyFromObject(etcdMain), etcdMain)).To(Succeed())
-			Expect(etcdMain.Spec.ExternallyManagedMemberAddresses).To(ConsistOf("192.168.0.1"))
+			Expect(etcdMain.Spec.Etcd.ExternallyManagedMembers.Addresses).To(ConsistOf("192.168.0.1"))
 		})
 	})
 
@@ -136,7 +136,7 @@ var _ = Describe("EtcdMember controller", func() {
 		It("should add the address to etcd-main and increase replicas", func() {
 			Eventually(func(g Gomega) {
 				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(etcdMain), etcdMain)).To(Succeed())
-				g.Expect(etcdMain.Spec.ExternallyManagedMemberAddresses).To(ContainElement(machineIP))
+				g.Expect(etcdMain.Spec.Etcd.ExternallyManagedMembers.Addresses).To(ContainElement(machineIP))
 				g.Expect(etcdMain.Spec.Replicas).To(BeEquivalentTo(2))
 			}).Should(Succeed())
 		})
@@ -144,7 +144,7 @@ var _ = Describe("EtcdMember controller", func() {
 		It("should add the address to etcd-events and increase replicas", func() {
 			Eventually(func(g Gomega) {
 				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(etcdEvents), etcdEvents)).To(Succeed())
-				g.Expect(etcdEvents.Spec.ExternallyManagedMemberAddresses).To(ContainElement(machineIP))
+				g.Expect(etcdEvents.Spec.Etcd.ExternallyManagedMembers.Addresses).To(ContainElement(machineIP))
 				g.Expect(etcdEvents.Spec.Replicas).To(BeEquivalentTo(2))
 			}).Should(Succeed())
 		})
@@ -170,7 +170,7 @@ var _ = Describe("EtcdMember controller", func() {
 		It("should remove the address from etcd-main and decrease replicas", func() {
 			Eventually(func(g Gomega) {
 				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(etcdMain), etcdMain)).To(Succeed())
-				g.Expect(etcdMain.Spec.ExternallyManagedMemberAddresses).NotTo(ContainElement(machineIP))
+				g.Expect(etcdMain.Spec.Etcd.ExternallyManagedMembers.Addresses).NotTo(ContainElement(machineIP))
 				g.Expect(etcdMain.Spec.Replicas).To(BeEquivalentTo(1))
 			}).Should(Succeed())
 		})
@@ -178,7 +178,7 @@ var _ = Describe("EtcdMember controller", func() {
 		It("should remove the address from etcd-events and decrease replicas", func() {
 			Eventually(func(g Gomega) {
 				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(etcdEvents), etcdEvents)).To(Succeed())
-				g.Expect(etcdEvents.Spec.ExternallyManagedMemberAddresses).NotTo(ContainElement(machineIP))
+				g.Expect(etcdEvents.Spec.Etcd.ExternallyManagedMembers.Addresses).NotTo(ContainElement(machineIP))
 				g.Expect(etcdEvents.Spec.Replicas).To(BeEquivalentTo(1))
 			}).Should(Succeed())
 		})

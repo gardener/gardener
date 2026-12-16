@@ -29,7 +29,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
-	"k8s.io/apimachinery/pkg/util/rand"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	vpaautoscalingv1 "k8s.io/autoscaler/vertical-pod-autoscaler/pkg/apis/autoscaling.k8s.io/v1"
 	"k8s.io/client-go/rest"
@@ -490,12 +489,15 @@ func (e *etcd) Deploy(ctx context.Context) error {
 		}
 
 		if e.values.StaticPodConfig != nil {
+			e.etcd.Spec.Etcd.ExternallyManagedMembers = &druidcorev1alpha1.ExternallyManagedMembersConfig{}
 			if existingEtcd != nil {
-				e.etcd.Spec.ExternallyManagedMemberAddresses = slices.Clone(existingEtcd.Spec.ExternallyManagedMemberAddresses)
+				if existingEtcd.Spec.Etcd.ExternallyManagedMembers != nil {
+					e.etcd.Spec.Etcd.ExternallyManagedMembers.Addresses = slices.Clone(existingEtcd.Spec.Etcd.ExternallyManagedMembers.Addresses)
+				}
 				e.etcd.Spec.Replicas = existingEtcd.Spec.Replicas
 			}
-			if ip := e.values.StaticPodConfig.FirstControlPlaneMachineIP; ip != nil && !slices.Contains(e.etcd.Spec.ExternallyManagedMemberAddresses, ip.String()) {
-				e.etcd.Spec.ExternallyManagedMemberAddresses = append(e.etcd.Spec.ExternallyManagedMemberAddresses, ip.String())
+			if ip := e.values.StaticPodConfig.FirstControlPlaneMachineIP; ip != nil && !slices.Contains(e.etcd.Spec.Etcd.ExternallyManagedMembers.Addresses, ip.String()) {
+				e.etcd.Spec.Etcd.ExternallyManagedMembers.Addresses = append(e.etcd.Spec.Etcd.ExternallyManagedMembers.Addresses, ip.String())
 				e.etcd.Spec.Replicas++
 			}
 
@@ -951,16 +953,12 @@ func (e *etcd) Snapshot(ctx context.Context, httpClient rest.HTTPClient) error {
 		return fmt.Errorf("no backup is configured for this etcd, cannot make a snapshot")
 	}
 
-	address := fmt.Sprintf("%s%s.%s", e.values.NamePrefix, etcdconstants.ServiceName(e.values.Role), e.namespace)
-	if e.values.StaticPodConfig != nil {
-		etcdObj, err := e.Get(ctx)
-		if err != nil {
-			return fmt.Errorf("failed to get etcd object %s: %w", client.ObjectKeyFromObject(e.etcd), err)
-		}
-		address = etcdObj.Spec.ExternallyManagedMemberAddresses[rand.Intn(len(etcdObj.Spec.ExternallyManagedMemberAddresses))]
+	etcdObj, err := e.Get(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get etcd object %s: %w", client.ObjectKeyFromObject(e.etcd), err)
 	}
 
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("https://%s:%d/snapshot/full?final=true", address, etcdconstants.PortBackupRestore), nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("https://%s:%d/snapshot/full?final=true", druidcorev1alpha1.GetClientHostname(etcdObj), etcdconstants.PortBackupRestore), nil)
 	if err != nil {
 		return err
 	}
@@ -1171,7 +1169,7 @@ func (e *etcd) computeCompactionJobContainerResources() *corev1.ResourceRequirem
 
 func (e *etcd) computeReplicas(existingEtcd *druidcorev1alpha1.Etcd) int32 {
 	if e.values.StaticPodConfig != nil {
-		// In static pod mode, replicas should be derived from spec.externallyManagedMemberAddresses, not from
+		// In static pod mode, replicas should be derived from spec.etcd.externallyManagedMembers.addresses, not from
 		// values.Replicas.
 		if existingEtcd != nil {
 			return existingEtcd.Spec.Replicas

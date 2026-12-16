@@ -23,7 +23,7 @@ import (
 	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
 )
 
-// Reconciler ensures the control plane machine's address is added to Etcd's `.spec.externallyManagedMemberAddresses[]`
+// Reconciler ensures the control plane machine's address is added to Etcd's `.spec.etcd.externallyManagedMembers.addresses[]`
 // list and a finalizer is placed on the machine. When instance deletion is suspended (machine is being deleted and
 // MCM is waiting for our signal), it removes the address from ETCD, then removes the finalizer and the suspend
 // annotation so MCM can proceed with deleting the instance.
@@ -33,7 +33,7 @@ type Reconciler struct {
 	Recorder events.EventRecorder
 }
 
-// Reconcile ensures the control plane machine's address is added to Etcd's `.spec.externallyManagedMemberAddresses[]`
+// Reconcile ensures the control plane machine's address is added to Etcd's `.spec.etcd.externallyManagedMembers.addresses[]`
 // list and manages the machine finalizer for orderly ETCD membership cleanup on deletion.
 func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (reconcile.Result, error) {
 	log := logf.FromContext(ctx)
