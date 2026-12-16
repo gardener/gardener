@@ -109,8 +109,7 @@ func (r *Reconciler) InstanceDeletionSuspendedPredicate() predicate.Predicate {
 
 func instanceDeletionSuspended(machine *machinev1alpha1.Machine) bool {
 	index := slices.IndexFunc(machine.Status.Conditions, func(condition corev1.NodeCondition) bool {
-		// TODO(rfranzke): Use machinev1alpha1.ConditionInstanceDeletionSuspended once MCM is revendored.
-		return condition.Type == "InstanceDeletionSuspended"
+		return condition.Type == machinev1alpha1.ConditionInstanceDeletionSuspended
 	})
 	return index >= 0 && machine.Status.Conditions[index].Status == corev1.ConditionTrue
 }
