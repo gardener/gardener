@@ -194,7 +194,7 @@ func (b *GardenadmBotanist) ReconcileExtensionControllerInstallations(ctx contex
 
 // TimeoutManagedResourceHealthCheck is the timeout for the health check of the managed resources.
 // Exposed for testing.
-var TimeoutManagedResourceHealthCheck = 2 * time.Minute
+var TimeoutManagedResourceHealthCheck = 5 * time.Minute
 
 // WaitUntilExtensionControllerInstallationsHealthy waits until all ControllerInstallation resources used for
 // extension controller deployments are healthy.
