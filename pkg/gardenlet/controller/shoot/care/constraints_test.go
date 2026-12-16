@@ -1074,10 +1074,11 @@ var _ = Describe("Constraints", func() {
 					Expect(message).To(Equal(fmt.Sprintf("The Shoot's Kubernetes version is classified as %s in the CloudProfile.", expectedClassification)))
 				}
 
-				expectUnknownCondition = func(status gardencorev1beta1.ConditionStatus, reason, message string, expectedVersion string) {
-					Expect(status).To(Equal(gardencorev1beta1.ConditionFalse))
+				expectUnknownCondition = func(status gardencorev1beta1.ConditionStatus, reason, message string, err error, expectedVersion string) {
+					Expect(status).To(Equal(gardencorev1beta1.ConditionUnknown))
 					Expect(reason).To(Equal("KubernetesVersionLifecycleClassificationUnknown"))
 					Expect(message).To(Equal("Unknown lifecycle classification of the Shoot's Kubernetes version: " + expectedVersion))
+					Expect(err).To(MatchError("unknown lifecycle classification of the Shoot's Kubernetes version: " + expectedVersion))
 				}
 
 				createConstraint = func(offsetSupported, offsetDeprecated, offsetExpired, offsetPreview time.Duration, kubernetesVersion string) *Constraint {
@@ -1173,11 +1174,21 @@ var _ = Describe("Constraints", func() {
 				expectFalseCondition(status, reason, message, gardencorev1beta1.ClassificationUnavailable, "KubernetesVersionLifecycleClassificationUnavailable")
 			})
 
-			It("should return a 'false' condition when the Kubernetes version is not found in the lifecycle classification of the CloudProfile", func() {
+			It("should return an error when the Kubernetes version is not found in the CloudProfile", func() {
 				constraint = createConstraint(-24, 24, 24, 24, "0.43")
 				status, reason, message, err := constraint.CheckIfControlPlaneKubernetesVersionIsSupported(ctx, gardenClient)
-				Expect(err).NotTo(HaveOccurred())
-				expectUnknownCondition(status, reason, message, "0.43")
+				expectUnknownCondition(status, reason, message, err, "0.43")
+			})
+
+			It("should return an error when the Kubernetes version has an unknown classification", func() {
+				constraint = createConstraint(-24, 24, 24, 24, "0.42")
+				cloudProfile := &gardencorev1beta1.CloudProfile{}
+				Expect(gardenClient.Get(ctx, client.ObjectKey{Name: "test-profile"}, cloudProfile)).To(Succeed())
+				cloudProfile.Spec.Kubernetes.Versions[0].Lifecycle = []gardencorev1beta1.LifecycleStage{{Classification: "new-classification"}}
+				Expect(gardenClient.Update(ctx, cloudProfile)).To(Succeed())
+
+				status, reason, message, err := constraint.CheckIfControlPlaneKubernetesVersionIsSupported(ctx, gardenClient)
+				expectUnknownCondition(status, reason, message, err, "0.42")
 			})
 
 			It("should not panic when the CloudProfile* is nil", func() {
@@ -1201,16 +1212,18 @@ var _ = Describe("Constraints", func() {
 					Expect(message).To(Equal(fmt.Sprintf("At least one MachineImage version of the Shoot is not classified as supported (found: MachineImage gardenlinux2 with version 0.43 classified as %s; there might be more, this list is not exhaustive).", expectedClassification)))
 				}
 
-				expectUnknownMachineImageCondition = func(status gardencorev1beta1.ConditionStatus, reason, message string, expectedMachineImage string) {
-					Expect(status).To(Equal(gardencorev1beta1.ConditionFalse))
+				expectUnknownMachineImageCondition = func(status gardencorev1beta1.ConditionStatus, reason, message string, err error, expectedMachineImage string) {
+					Expect(status).To(Equal(gardencorev1beta1.ConditionUnknown))
 					Expect(reason).To(Equal("MachineImageVersionsLifecycleClassificationUnknown"))
 					Expect(message).To(Equal(fmt.Sprintf("At least one MachineImage of the Shoot is not found in the CloudProfile (MachineImage %s not found; there might be more, this list is not exhaustive).", expectedMachineImage)))
+					Expect(err).To(MatchError(fmt.Sprintf("at least one MachineImage of the Shoot is not found in the CloudProfile (MachineImage %s not found; there might be more, this list is not exhaustive)", expectedMachineImage)))
 				}
 
-				expectUnknownMachineImageVersionCondition = func(status gardencorev1beta1.ConditionStatus, reason, message string, expectedMachineImage, expectedVersion string) {
-					Expect(status).To(Equal(gardencorev1beta1.ConditionFalse))
+				expectUnknownMachineImageVersionCondition = func(status gardencorev1beta1.ConditionStatus, reason, message string, err error, expectedMachineImage, expectedVersion string) {
+					Expect(status).To(Equal(gardencorev1beta1.ConditionUnknown))
 					Expect(reason).To(Equal("MachineImageVersionsLifecycleClassificationUnknown"))
 					Expect(message).To(Equal(fmt.Sprintf("At least one MachineImage version of the Shoot is not found in the CloudProfile (MachineImage %s with version %s not found; there might be more, this list is not exhaustive).", expectedMachineImage, expectedVersion)))
+					Expect(err).To(MatchError(fmt.Sprintf("at least one MachineImage version of the Shoot is not found in the CloudProfile (MachineImage %s with version %s not found; there might be more, this list is not exhaustive)", expectedMachineImage, expectedVersion)))
 				}
 
 				createConstraint = func(offsetSupported, offsetDeprecated, offsetExpired, offsetPreview time.Duration, machineImage2, machineImage2Version string) *Constraint {
@@ -1355,18 +1368,16 @@ var _ = Describe("Constraints", func() {
 				expectFalseCondition(status, reason, message, gardencorev1beta1.ClassificationUnavailable, "MachineImageVersionsLifecycleClassificationUnavailable")
 			})
 
-			It("should return a 'false' condition when one MachineImage is not found in the lifecycle classification of the CloudProfile", func() {
+			It("should return an error when one MachineImage is not found in the CloudProfile", func() {
 				constraint = createConstraint(24, 24, 24, 24, "gardenlinux3", "0.43")
 				status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
-				Expect(err).NotTo(HaveOccurred())
-				expectUnknownMachineImageCondition(status, reason, message, "gardenlinux3")
+				expectUnknownMachineImageCondition(status, reason, message, err, "gardenlinux3")
 			})
 
-			It("should return a 'false' condition when the MachineImage version is not found in the lifecycle classification of the CloudProfile", func() {
+			It("should return an error when the MachineImage version is not found in the CloudProfile", func() {
 				constraint = createConstraint(-24, 24, 24, 24, "gardenlinux2", "0.44")
 				status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
-				Expect(err).NotTo(HaveOccurred())
-				expectUnknownMachineImageVersionCondition(status, reason, message, "gardenlinux2", "0.44")
+				expectUnknownMachineImageVersionCondition(status, reason, message, err, "gardenlinux2", "0.44")
 			})
 
 			It("should not panic when the CloudProfile* is nil", func() {
@@ -1375,23 +1386,30 @@ var _ = Describe("Constraints", func() {
 			})
 
 			Context("urgency ordering", func() {
-				orderedCases := []struct {
+				var hibernationEnabled bool
+
+				BeforeEach(func() {
+					hibernationEnabled = false
+				})
+
+				testCases := []struct {
 					classification gardencorev1beta1.VersionClassification
 					reasonSuffix   string
+					isError        bool
 				}{
-					{gardencorev1beta1.ClassificationSupported, "Supported"},
-					{gardencorev1beta1.ClassificationPreview, "Preview"},
-					{"missing-machine", "Unknown"},
-					{"missing-version", "Unknown"},
-					{"new-classification", "New-classification"},
-					{gardencorev1beta1.ClassificationUnavailable, "Unavailable"},
-					{gardencorev1beta1.ClassificationDeprecated, "Deprecated"},
-					{gardencorev1beta1.ClassificationExpired, "Expired"},
+					{gardencorev1beta1.ClassificationSupported, "Supported", false},
+					{gardencorev1beta1.ClassificationPreview, "Preview", false},
+					{gardencorev1beta1.ClassificationUnavailable, "Unavailable", false},
+					{gardencorev1beta1.ClassificationDeprecated, "Deprecated", false},
+					{gardencorev1beta1.ClassificationExpired, "Expired", false},
+					{"missing-machine", "Unknown", true},
+					{"missing-version", "Unknown", true},
+					{"new-classification", "Unknown", true},
 				}
 
 				createConstraintForClassifications := func(classifications ...gardencorev1beta1.VersionClassification) *Constraint {
 					machineImage := gardencorev1beta1.MachineImage{Name: "gardenlinux"}
-					for _, testCase := range orderedCases {
+					for _, testCase := range testCases {
 						if testCase.classification == "missing-machine" || testCase.classification == "missing-version" {
 							continue
 						}
@@ -1424,6 +1442,7 @@ var _ = Describe("Constraints", func() {
 					}
 
 					shoot := &shootpkg.Shoot{
+						HibernationEnabled: hibernationEnabled,
 						CloudProfile: &gardencorev1beta1.CloudProfile{
 							Spec: gardencorev1beta1.CloudProfileSpec{MachineImages: []gardencorev1beta1.MachineImage{machineImage}},
 						},
@@ -1438,31 +1457,37 @@ var _ = Describe("Constraints", func() {
 				}
 
 				var entries []TableEntry
-				for firstIndex, first := range orderedCases {
-					for secondIndex, second := range orderedCases {
-						mostUrgent := first
-						if secondIndex > firstIndex {
-							mostUrgent = second
+				for firstIndex, first := range testCases {
+					for secondIndex, second := range testCases {
+						expected := first
+						// The first error takes precedence over all valid lifecycle classifications.
+						if !first.isError && (second.isError || secondIndex > firstIndex) {
+							expected = second
 						}
 						entries = append(entries, Entry(fmt.Sprintf("%s before %s", first.classification, second.classification),
-							first.classification, second.classification, mostUrgent.classification, mostUrgent.reasonSuffix))
+							first.classification, second.classification, expected.classification, expected.reasonSuffix))
 					}
 				}
 
-				DescribeTable("should report the most urgent classification regardless of worker order",
+				DescribeTable("should return the first error or the most urgent valid classification",
 					func(first, second, expectedClassification gardencorev1beta1.VersionClassification, expectedReasonSuffix string) {
 						constraint = createConstraintForClassifications(first, second)
 						status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
-						Expect(err).NotTo(HaveOccurred())
-
 						switch expectedClassification {
 						case gardencorev1beta1.ClassificationSupported:
+							Expect(err).NotTo(HaveOccurred())
 							expectTrueCondition(status, reason, message)
 						case "missing-machine":
-							expectUnknownMachineImageCondition(status, reason, message, "missing-image")
+							expectUnknownMachineImageCondition(status, reason, message, err, "missing-image")
 						case "missing-version":
-							expectUnknownMachineImageVersionCondition(status, reason, message, "gardenlinux", "missing-version")
+							expectUnknownMachineImageVersionCondition(status, reason, message, err, "gardenlinux", "missing-version")
+						case "new-classification":
+							Expect(status).To(Equal(gardencorev1beta1.ConditionUnknown))
+							Expect(reason).To(Equal("MachineImageVersionsLifecycleClassificationUnknown"))
+							Expect(message).To(Equal("At least one MachineImage version of the Shoot has an unknown classification (MachineImage gardenlinux with version new-classification is classified as new-classification; there might be more, this list is not exhaustive)."))
+							Expect(err).To(MatchError("at least one MachineImage version of the Shoot has an unknown classification (MachineImage gardenlinux with version new-classification is classified as new-classification; there might be more, this list is not exhaustive)"))
 						default:
+							Expect(err).NotTo(HaveOccurred())
 							Expect(status).To(Equal(gardencorev1beta1.ConditionFalse))
 							Expect(reason).To(Equal("MachineImageVersionsLifecycleClassification" + expectedReasonSuffix))
 							Expect(message).To(Equal(fmt.Sprintf("At least one MachineImage version of the Shoot is not classified as supported (found: MachineImage gardenlinux with version %s classified as %s; there might be more, this list is not exhaustive).", expectedClassification, expectedClassification)))
@@ -1478,12 +1503,36 @@ var _ = Describe("Constraints", func() {
 					expectTrueCondition(status, reason, message)
 				})
 
-				It("should handle a nil MachineImage version without panicking", func() {
+				It("should return an error for a nil MachineImage version without panicking", func() {
 					constraint = createConstraintForClassifications("nil-version")
 					status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
-					Expect(err).NotTo(HaveOccurred())
-					expectUnknownMachineImageCondition(status, reason, message, "gardenlinux")
+					expectUnknownMachineImageCondition(status, reason, message, err, "gardenlinux")
 				})
+
+				DescribeTable("should expose errors as unknown constraints even after an expired version",
+					func(classification gardencorev1beta1.VersionClassification, hibernated bool) {
+						hibernationEnabled = hibernated
+						constraint = createConstraintForClassifications(gardencorev1beta1.ClassificationExpired, classification)
+						_, _, _, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
+						Expect(err).To(HaveOccurred())
+
+						constraints := NewShootConstraints(clock, &gardencorev1beta1.Shoot{})
+						Expect(constraint.Check(ctx, constraints)).To(ContainCondition(
+							OfType(gardencorev1beta1.ShootMachineImagesVersionSupported),
+							WithStatus(gardencorev1beta1.ConditionUnknown),
+							WithReason(gardencorev1beta1.ConditionCheckError),
+							WithMessage(err.Error()),
+						))
+					},
+					Entry("missing machine", gardencorev1beta1.VersionClassification("missing-machine"), false),
+					Entry("missing version", gardencorev1beta1.VersionClassification("missing-version"), false),
+					Entry("unknown classification", gardencorev1beta1.VersionClassification("new-classification"), false),
+					Entry("nil version", gardencorev1beta1.VersionClassification("nil-version"), false),
+					Entry("missing machine while hibernated", gardencorev1beta1.VersionClassification("missing-machine"), true),
+					Entry("missing version while hibernated", gardencorev1beta1.VersionClassification("missing-version"), true),
+					Entry("unknown classification while hibernated", gardencorev1beta1.VersionClassification("new-classification"), true),
+					Entry("nil version while hibernated", gardencorev1beta1.VersionClassification("nil-version"), true),
+				)
 			})
 
 		})

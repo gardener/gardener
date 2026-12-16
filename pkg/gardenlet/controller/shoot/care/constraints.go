@@ -48,11 +48,9 @@ const (
 	// control plane controllers.
 	WebhookMaximumTimeoutSecondsNotProblematicForLeases = 3
 
-	classificationMachineImageMissing gardencorev1beta1.VersionClassification = "machine_image_not_found"
-	classificationVersionMissing      gardencorev1beta1.VersionClassification = "version_not_found"
-	stringKubernetesVersion                                                   = "KubernetesVersion"
-	stringMachineImageVersions                                                = "MachineImageVersions"
-	stringKubeletVersion                                                      = "KubeletVersion"
+	stringKubernetesVersion    = "KubernetesVersion"
+	stringMachineImageVersions = "MachineImageVersions"
+	stringKubeletVersion       = "KubeletVersion"
 )
 
 func shootHibernatedConstraints(clock clock.Clock, conditions ...gardencorev1beta1.Condition) []gardencorev1beta1.Condition {
@@ -424,10 +422,10 @@ func (c *Constraint) CheckIfControlPlaneKubernetesVersionIsSupported(ctx context
 			fmt.Sprintf("The Shoot's Kubernetes version is classified as %s in the CloudProfile.", classification),
 			nil
 	default: // either someone added a classification to the VersionClassification constants or empty string
-		return gardencorev1beta1.ConditionFalse,
-			reasonForLifecycleClassification(stringKubernetesVersion, string(corev1.ConditionUnknown)),
+		return gardencorev1beta1.ConditionUnknown,
+			reasonForLifecycleClassification(stringKubernetesVersion, string(gardencorev1beta1.ConditionUnknown)),
 			fmt.Sprintf("Unknown lifecycle classification of the Shoot's Kubernetes version: %s", versionFromShoot),
-			nil
+			fmt.Errorf("unknown lifecycle classification of the Shoot's Kubernetes version: %s", versionFromShoot)
 	}
 }
 
@@ -437,18 +435,14 @@ func classificationToUrgencyScore(classification gardencorev1beta1.VersionClassi
 		return 0
 	case gardencorev1beta1.ClassificationPreview:
 		return 1
-	case classificationMachineImageMissing:
-		return 2
-	case classificationVersionMissing:
-		return 3
 	case gardencorev1beta1.ClassificationUnavailable:
-		return 5
+		return 2
 	case gardencorev1beta1.ClassificationDeprecated:
-		return 6
+		return 3
 	case gardencorev1beta1.ClassificationExpired:
-		return 7
-	default: // unknown classification
 		return 4
+	default:
+		return 99
 	}
 }
 
@@ -478,33 +472,33 @@ func (c *Constraint) CheckIfMachineImageVersionIsSupported(ctx context.Context, 
 	for _, worker := range workers {
 		versions, foundMachine := machineImages[worker.Machine.Image.Name]
 		if !foundMachine || worker.Machine.Image.Version == nil {
-			if classificationToUrgencyScore(classificationMachineImageMissing) > mostUrgentClassificationScore {
-				mostUrgentClassificationScore = classificationToUrgencyScore(classificationMachineImageMissing)
-				status = gardencorev1beta1.ConditionFalse
-				reason = reasonForLifecycleClassification(stringMachineImageVersions, string(corev1.ConditionUnknown))
-				message = fmt.Sprintf("At least one MachineImage of the Shoot is not found in the CloudProfile (MachineImage %s not found; there might be more, this list is not exhaustive).", worker.Machine.Image.Name)
-			}
-			continue
+			return gardencorev1beta1.ConditionUnknown,
+				reasonForLifecycleClassification(stringMachineImageVersions, string(gardencorev1beta1.ConditionUnknown)),
+				fmt.Sprintf("At least one MachineImage of the Shoot is not found in the CloudProfile (MachineImage %s not found; there might be more, this list is not exhaustive).", worker.Machine.Image.Name),
+				fmt.Errorf("at least one MachineImage of the Shoot is not found in the CloudProfile (MachineImage %s not found; there might be more, this list is not exhaustive)", worker.Machine.Image.Name)
 		}
 		version, foundVersion := versions[*worker.Machine.Image.Version]
 		if !foundVersion {
-			if classificationToUrgencyScore(classificationVersionMissing) > mostUrgentClassificationScore {
-				mostUrgentClassificationScore = classificationToUrgencyScore(classificationVersionMissing)
-				status = gardencorev1beta1.ConditionFalse
-				reason = reasonForLifecycleClassification(stringMachineImageVersions, string(corev1.ConditionUnknown))
-				message = fmt.Sprintf("At least one MachineImage version of the Shoot is not found in the CloudProfile (MachineImage %s with version %s not found; there might be more, this list is not exhaustive).", worker.Machine.Image.Name, *worker.Machine.Image.Version)
-			}
-			continue
+			return gardencorev1beta1.ConditionUnknown,
+				reasonForLifecycleClassification(stringMachineImageVersions, string(gardencorev1beta1.ConditionUnknown)),
+				fmt.Sprintf("At least one MachineImage version of the Shoot is not found in the CloudProfile (MachineImage %s with version %s not found; there might be more, this list is not exhaustive).", worker.Machine.Image.Name, *worker.Machine.Image.Version),
+				fmt.Errorf("at least one MachineImage version of the Shoot is not found in the CloudProfile (MachineImage %s with version %s not found; there might be more, this list is not exhaustive)", worker.Machine.Image.Name, *worker.Machine.Image.Version)
 		}
 		classification := v1beta1helper.CurrentLifecycleClassification(version.ExpirableVersion)
+		switch classification {
+		case gardencorev1beta1.ClassificationSupported, gardencorev1beta1.ClassificationDeprecated, gardencorev1beta1.ClassificationExpired, gardencorev1beta1.ClassificationPreview, gardencorev1beta1.ClassificationUnavailable:
+		default:
+			return gardencorev1beta1.ConditionUnknown,
+				reasonForLifecycleClassification(stringMachineImageVersions, string(gardencorev1beta1.ConditionUnknown)),
+				fmt.Sprintf("At least one MachineImage version of the Shoot has an unknown classification (MachineImage %s with version %s is classified as %s; there might be more, this list is not exhaustive).", worker.Machine.Image.Name, *worker.Machine.Image.Version, classification),
+				fmt.Errorf("at least one MachineImage version of the Shoot has an unknown classification (MachineImage %s with version %s is classified as %s; there might be more, this list is not exhaustive)", worker.Machine.Image.Name, *worker.Machine.Image.Version, classification)
+		}
+
 		if classificationToUrgencyScore(classification) > mostUrgentClassificationScore {
 			mostUrgentClassificationScore = classificationToUrgencyScore(classification)
 			status = gardencorev1beta1.ConditionFalse
 			reason = reasonForLifecycleClassification(stringMachineImageVersions, string(classification))
 			message = fmt.Sprintf("At least one MachineImage version of the Shoot is not classified as supported (found: MachineImage %s with version %s classified as %s; there might be more, this list is not exhaustive).", worker.Machine.Image.Name, *worker.Machine.Image.Version, classification)
-		}
-		if classification == gardencorev1beta1.ClassificationExpired {
-			break
 		}
 	}
 	return status, reason, message, nil
@@ -534,23 +528,26 @@ func (c *Constraint) CheckIfWorkerPoolKubeletVersionIsSupported(ctx context.Cont
 		}
 		expirableVersion, found := kubernetesVersions[version]
 		if !found {
-			if classificationToUrgencyScore(classificationVersionMissing) > mostUrgentClassificationScore {
-				mostUrgentClassificationScore = classificationToUrgencyScore(classificationVersionMissing)
-				status = gardencorev1beta1.ConditionFalse
-				reason = reasonForLifecycleClassification(stringKubeletVersion, string(corev1.ConditionUnknown))
-				message = fmt.Sprintf("At least one kubelet version of the Shoot's worker pool is not found in the CloudProfile (version %s not found; there might be more, this list is not exhaustive).", version)
-			}
-			continue
+			return gardencorev1beta1.ConditionUnknown,
+				reasonForLifecycleClassification(stringKubeletVersion, string(gardencorev1beta1.ConditionUnknown)),
+				fmt.Sprintf("At least one kubelet version of the Shoot's worker pool is not found in the CloudProfile (version %s not found; there might be more, this list is not exhaustive).", version),
+				fmt.Errorf("at least one kubelet version of the Shoot's worker pool is not found in the CloudProfile (version %s not found; there might be more, this list is not exhaustive)", version)
 		}
 		classification := v1beta1helper.CurrentLifecycleClassification(*expirableVersion)
+		switch classification {
+		case gardencorev1beta1.ClassificationSupported, gardencorev1beta1.ClassificationDeprecated, gardencorev1beta1.ClassificationExpired, gardencorev1beta1.ClassificationPreview, gardencorev1beta1.ClassificationUnavailable:
+		default:
+			return gardencorev1beta1.ConditionUnknown,
+				reasonForLifecycleClassification(stringKubeletVersion, string(gardencorev1beta1.ConditionUnknown)),
+				fmt.Sprintf("At least one workerpool kublet version of the Shoot has an unknown classification (kublet version %s is classified as %s; there might be more, this list is not exhaustive).", version, classification),
+				fmt.Errorf("at least one workerpool kublet version of the Shoot has an unknown classification (kublet version %s is classified as %s; there might be more, this list is not exhaustive)", version, classification)
+		}
+
 		if classificationToUrgencyScore(classification) > mostUrgentClassificationScore {
 			mostUrgentClassificationScore = classificationToUrgencyScore(classification)
 			status = gardencorev1beta1.ConditionFalse
 			reason = reasonForLifecycleClassification(stringKubeletVersion, string(classification))
 			message = fmt.Sprintf("At least one kubelet version of the Shoot's worker pool is not classified as supported (found: version %s classified as %s; there might be more, this list is not exhaustive).", version, classification)
-		}
-		if classification == gardencorev1beta1.ClassificationExpired {
-			break
 		}
 	}
 	return status, reason, message, nil
