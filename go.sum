@@ -639,8 +639,8 @@ github.com/pelletier/go-toml/v2 v2.4.3 h1:GTRvJQutkOSftxIFD5xw9aepkYNuPWmVJpffdD
 github.com/pelletier/go-toml/v2 v2.4.3/go.mod h1:2gIqNv+qfxSVS7cM2xJQKtLSTLUE9V8t9Stt+h56mCY=
 github.com/perses/common v0.31.2 h1:klsl0KfWn6wVVG4rDJvsTvFO8Owf5ed4nj2VjbQST60=
 github.com/perses/common v0.31.2/go.mod h1:KgLB0ojBFzg93UwTNK8uAE1yuGexBiwqHiAvTFcHRDI=
-github.com/perses/perses v0.55.1 h1:FuXS5KB1gT4OGx/GJS7u/UVhZ1aGqVlDRSjIzEaYXcY=
-github.com/perses/perses v0.55.1/go.mod h1:/8Ow2NFrG3ViGK0KgTau6L9a1WVLpB293oQ5x5Bhe50=
+github.com/perses/perses v0.55.2 h1:hs9oGtxvPAV4nkkexgdswTUl6m74ARIFE/ZPHxKUwZc=
+github.com/perses/perses v0.55.2/go.mod h1:gsF86snWFgWGwn/acOTw/BQdmXPyPimGWB09iHOesRU=
 github.com/perses/perses-operator v0.6.1 h1:SOLWGbb4mkDJT4r+orZo4CbPCDhiTXkvE4POlfJSB0U=
 github.com/perses/perses-operator v0.6.1/go.mod h1:6DKFxg70O6FsXk9AzPbFwuh4JqiM5KXq1zClCjfbrfA=
 github.com/perses/spec v0.3.0 h1:pAkpwX32lQpdz1YLmGmmAMItdgtuVDVrkAQfWEqX6ZI=
