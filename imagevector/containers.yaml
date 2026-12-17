@@ -402,7 +402,7 @@ images:
   - name: perses
     sourceRepository: github.com/perses/perses
     repository: europe-docker.pkg.dev/gardener-project/releases/3rd/persesdev/perses
-    tag: "v0.55.1"
+    tag: "v0.55.2"
     labels:
       - name: gardener.cloud/cve-categorisation
         value:
