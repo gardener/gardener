@@ -27,8 +27,11 @@ var _ = Describe("Component", func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			containerdUnit := extensionsv1alpha1.Unit{
-				Name:      "containerd.service",
-				FilePaths: []string{"/var/lib/ca-certificates-local/ROOTcerts.crt"},
+				Name: "containerd.service",
+				FilePaths: []string{
+					"/var/lib/ca-certificates-local/ROOTcerts.crt",
+					"/var/lib/ca-certificates-local/registry-ca.crt",
+				},
 			}
 
 			logrotateUnit := extensionsv1alpha1.Unit{
