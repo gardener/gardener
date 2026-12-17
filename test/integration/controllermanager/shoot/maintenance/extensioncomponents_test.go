@@ -18,6 +18,7 @@ import (
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	kubernetesutils "github.com/gardener/gardener/pkg/utils/kubernetes"
+	. "github.com/gardener/gardener/pkg/utils/test/matchers"
 )
 
 var _ = Describe("Shoot Maintenance controller extension component tests", func() {
@@ -123,7 +124,11 @@ var _ = Describe("Shoot Maintenance controller extension component tests", func(
 		Expect(testClient.Create(ctx, extensionProfile)).To(Succeed())
 		DeferCleanup(func() {
 			By("Delete ExtensionProfile")
-			Expect(client.IgnoreNotFound(testClient.Delete(ctx, extensionProfile))).To(Succeed())
+			// The ExtensionProfile admission plugin checks for shoots pinning a version via an informer cache, which
+			// might not have observed the shoot deletion yet, hence retry.
+			Eventually(func() error {
+				return client.IgnoreNotFound(testClient.Delete(ctx, extensionProfile))
+			}).Should(Succeed())
 		})
 
 		By("Create Shoot")
@@ -133,6 +138,9 @@ var _ = Describe("Shoot Maintenance controller extension component tests", func(
 		DeferCleanup(func() {
 			By("Delete Shoot")
 			Expect(client.IgnoreNotFound(testClient.Delete(ctx, shoot))).To(Succeed())
+			Eventually(func() error {
+				return testClient.Get(ctx, client.ObjectKeyFromObject(shoot), shoot)
+			}).Should(BeNotFoundError())
 		})
 	})
 
