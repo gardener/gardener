@@ -541,12 +541,12 @@ var _ = Describe("VPA", func() {
 							},
 							{
 								SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_container_port_name"},
-								Regex:        "metrics",
+								Regex:        new("metrics"),
 								Action:       "keep",
 							},
 							{
 								Action: "labelmap",
-								Regex:  `__meta_kubernetes_pod_label_(.+)`,
+								Regex:  new(`__meta_kubernetes_pod_label_(.+)`),
 							},
 						},
 					}},
@@ -567,7 +567,7 @@ var _ = Describe("VPA", func() {
 					obj.Spec.Endpoints[0].MetricRelabelConfigs = []monitoringv1.RelabelConfig{
 						{
 							SourceLabels: []monitoringv1.LabelName{"vpa_namespace"},
-							Regex:        "(kube-system|)",
+							Regex:        new("(kube-system|)"),
 							Action:       "keep",
 						},
 					}
@@ -1004,12 +1004,12 @@ var _ = Describe("VPA", func() {
 							},
 							{
 								SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_container_port_name"},
-								Regex:        "metrics",
+								Regex:        new("metrics"),
 								Action:       "keep",
 							},
 							{
 								Action: "labelmap",
-								Regex:  `__meta_kubernetes_pod_label_(.+)`,
+								Regex:  new(`__meta_kubernetes_pod_label_(.+)`),
 							},
 						},
 					}},
@@ -1365,12 +1365,12 @@ var _ = Describe("VPA", func() {
 							},
 							{
 								SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_container_port_name"},
-								Regex:        "metrics",
+								Regex:        new("metrics"),
 								Action:       "keep",
 							},
 							{
 								Action: "labelmap",
-								Regex:  `__meta_kubernetes_pod_label_(.+)`,
+								Regex:  new(`__meta_kubernetes_pod_label_(.+)`),
 							},
 						},
 					}},

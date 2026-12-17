@@ -58,7 +58,7 @@ func CentralScrapeConfigs() []*monitoringv1alpha1.ScrapeConfig {
 							"__meta_kubernetes_service_name",
 							"__meta_kubernetes_service_port_name",
 						},
-						Regex:  "prometheus-cache;" + prometheus.ServicePorts().Web.Name,
+						Regex:  new("prometheus-cache;" + prometheus.ServicePorts().Web.Name),
 						Action: "keep",
 					},
 					{

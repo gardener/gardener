@@ -258,12 +258,12 @@ var _ = Describe("KubeControllerManager", func() {
 						},
 						RelabelConfigs: []monitoringv1.RelabelConfig{{
 							Action: "labelmap",
-							Regex:  `__meta_kubernetes_service_label_(.+)`,
+							Regex:  new(`__meta_kubernetes_service_label_(.+)`),
 						}},
 						MetricRelabelConfigs: []monitoringv1.RelabelConfig{{
 							SourceLabels: []monitoringv1.LabelName{"__name__"},
 							Action:       "keep",
-							Regex:        `^(rest_client_requests_total|process_max_fds|process_open_fds)$`,
+							Regex:        new(`^(rest_client_requests_total|process_max_fds|process_open_fds)$`),
 						}},
 					}},
 				},

@@ -540,7 +540,7 @@ func (k *kubeControllerManager) Deploy(ctx context.Context) error {
 				},
 				RelabelConfigs: []monitoringv1.RelabelConfig{{
 					Action: "labelmap",
-					Regex:  `__meta_kubernetes_service_label_(.+)`,
+					Regex:  new(`__meta_kubernetes_service_label_(.+)`),
 				}},
 				MetricRelabelConfigs: monitoringutils.StandardMetricRelabelConfig(
 					"rest_client_requests_total",

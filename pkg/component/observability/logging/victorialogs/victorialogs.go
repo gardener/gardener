@@ -440,7 +440,7 @@ func (v *victoriaLogs) getServiceMonitor() *monitoringv1.ServiceMonitor {
 					},
 					{
 						Action: "labelmap",
-						Regex:  `__meta_kubernetes_service_label_(.+)`,
+						Regex:  new(`__meta_kubernetes_service_label_(.+)`),
 					},
 				},
 				Scheme: new(monitoringv1.SchemeHTTPS),

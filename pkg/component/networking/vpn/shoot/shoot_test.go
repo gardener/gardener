@@ -112,12 +112,12 @@ var _ = Describe("VPNShoot", func() {
 					{
 						SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_name", "__meta_kubernetes_pod_container_name"},
 						Action:       "keep",
-						Regex:        `vpn-shoot-(0|.+-.+);vpn-shoot-init`,
+						Regex:        new(`vpn-shoot-(0|.+-.+);vpn-shoot-init`),
 					},
 					{
 						SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_name", "__meta_kubernetes_pod_container_name"},
 						TargetLabel:  "__param_target",
-						Regex:        `(.+);(.+)`,
+						Regex:        new(`(.+);(.+)`),
 						Replacement:  new("https://kube-apiserver:443/api/v1/namespaces/kube-system/pods/${1}/log?container=${2}&tailLines=1"),
 						Action:       "replace",
 					},
@@ -140,7 +140,7 @@ var _ = Describe("VPNShoot", func() {
 				MetricRelabelConfigs: []monitoringv1.RelabelConfig{{
 					SourceLabels: []monitoringv1.LabelName{"__name__"},
 					Action:       "keep",
-					Regex:        `^(probe_http_status_code|probe_success)$`,
+					Regex:        new(`^(probe_http_status_code|probe_success)$`),
 				}},
 			},
 		}

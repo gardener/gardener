@@ -124,11 +124,11 @@ var _ = Describe("APIServerProxy", func() {
 					{
 						SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_service_name", "__meta_kubernetes_endpoint_port_name"},
 						Action:       "keep",
-						Regex:        "apiserver-proxy;metrics",
+						Regex:        new("apiserver-proxy;metrics"),
 					},
 					{
 						Action: "labelmap",
-						Regex:  `__meta_kubernetes_service_label_(.+)`,
+						Regex:  new(`__meta_kubernetes_service_label_(.+)`),
 					},
 					{
 						SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_name"},
@@ -144,7 +144,7 @@ var _ = Describe("APIServerProxy", func() {
 					},
 					{
 						SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_name", "__meta_kubernetes_pod_container_port_number"},
-						Regex:        `(.+);(.+)`,
+						Regex:        new(`(.+);(.+)`),
 						TargetLabel:  "__metrics_path__",
 						Replacement:  new("/api/v1/namespaces/kube-system/pods/${1}:${2}/proxy/metrics"),
 					},
@@ -153,16 +153,16 @@ var _ = Describe("APIServerProxy", func() {
 					{
 						SourceLabels: []monitoringv1.LabelName{"__name__"},
 						Action:       "keep",
-						Regex:        `^(envoy_cluster_bind_errors|envoy_cluster_lb_healthy_panic|envoy_cluster_update_attempt|envoy_cluster_update_failure|envoy_cluster_upstream_cx_connect_ms_bucket|envoy_cluster_upstream_cx_length_ms_bucket|envoy_cluster_upstream_cx_none_healthy|envoy_cluster_upstream_cx_rx_bytes_total|envoy_cluster_upstream_cx_tx_bytes_total|envoy_listener_downstream_cx_destroy|envoy_listener_downstream_cx_length_ms_bucket|envoy_listener_downstream_cx_overflow|envoy_listener_downstream_cx_total|envoy_tcp_downstream_cx_no_route|envoy_tcp_downstream_cx_rx_bytes_total|envoy_tcp_downstream_cx_total|envoy_tcp_downstream_cx_tx_bytes_total)$`,
+						Regex:        new(`^(envoy_cluster_bind_errors|envoy_cluster_lb_healthy_panic|envoy_cluster_update_attempt|envoy_cluster_update_failure|envoy_cluster_upstream_cx_connect_ms_bucket|envoy_cluster_upstream_cx_length_ms_bucket|envoy_cluster_upstream_cx_none_healthy|envoy_cluster_upstream_cx_rx_bytes_total|envoy_cluster_upstream_cx_tx_bytes_total|envoy_listener_downstream_cx_destroy|envoy_listener_downstream_cx_length_ms_bucket|envoy_listener_downstream_cx_overflow|envoy_listener_downstream_cx_total|envoy_tcp_downstream_cx_no_route|envoy_tcp_downstream_cx_rx_bytes_total|envoy_tcp_downstream_cx_total|envoy_tcp_downstream_cx_tx_bytes_total)$`),
 					},
 					{
 						SourceLabels: []monitoringv1.LabelName{"envoy_cluster_name"},
-						Regex:        `^uds_admin$`,
+						Regex:        new(`^uds_admin$`),
 						Action:       "drop",
 					},
 					{
 						SourceLabels: []monitoringv1.LabelName{"envoy_listener_address"},
-						Regex:        `^^0.0.0.0_16910$`,
+						Regex:        new(`^^0.0.0.0_16910$`),
 						Action:       "drop",
 					},
 				},

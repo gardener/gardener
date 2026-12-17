@@ -1260,21 +1260,21 @@ func (r *Reconciler) deployGardenPrometheus(ctx context.Context, prometheus prom
 	additionalAlertRelabelConfigs := []monitoringv1.RelabelConfig{
 		{
 			SourceLabels: []monitoringv1.LabelName{"project", "name"},
-			Regex:        "(.+);(.+)",
+			Regex:        new("(.+);(.+)"),
 			Action:       "replace",
 			Replacement:  new("https://" + dashboardDomain + "/namespace/garden-$1/shoots/$2"),
 			TargetLabel:  "dashboard_url",
 		},
 		{
 			SourceLabels: []monitoringv1.LabelName{"project", "name"},
-			Regex:        "garden;(.+)",
+			Regex:        new("garden;(.+)"),
 			Action:       "replace",
 			Replacement:  new("https://" + dashboardDomain + "/namespace/garden/shoots/$1"),
 			TargetLabel:  "dashboard_url",
 		},
 		{
 			SourceLabels: []monitoringv1.LabelName{"project", "name"},
-			Regex:        ";(" + strings.Join(managedSeedNames, "|") + ")",
+			Regex:        new(";(" + strings.Join(managedSeedNames, "|") + ")"),
 			Action:       "replace",
 			Replacement:  new("https://" + dashboardDomain + "/namespace/garden/shoots/$1"),
 			TargetLabel:  "dashboard_url",

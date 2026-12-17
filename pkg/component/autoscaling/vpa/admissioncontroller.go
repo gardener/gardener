@@ -363,12 +363,12 @@ func (v *vpa) reconcileAdmissionControllerServiceMonitor(serviceMonitor *monitor
 				},
 				{
 					SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_container_port_name"},
-					Regex:        metricsPortName,
+					Regex:        new(metricsPortName),
 					Action:       "keep",
 				},
 				{
 					Action: "labelmap",
-					Regex:  `__meta_kubernetes_pod_label_(.+)`,
+					Regex:  new(`__meta_kubernetes_pod_label_(.+)`),
 				},
 			},
 		}},

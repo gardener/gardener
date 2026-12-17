@@ -354,12 +354,12 @@ func (v *vpa) reconcileUpdaterServiceMonitor(serviceMonitor *monitoringv1.Servic
 				},
 				{
 					SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_container_port_name"},
-					Regex:        metricsPortName,
+					Regex:        new(metricsPortName),
 					Action:       "keep",
 				},
 				{
 					Action: "labelmap",
-					Regex:  `__meta_kubernetes_pod_label_(.+)`,
+					Regex:  new(`__meta_kubernetes_pod_label_(.+)`),
 				},
 			},
 		}},
@@ -369,7 +369,7 @@ func (v *vpa) reconcileUpdaterServiceMonitor(serviceMonitor *monitoringv1.Servic
 		serviceMonitor.Spec.Endpoints[0].MetricRelabelConfigs = []monitoringv1.RelabelConfig{
 			{
 				SourceLabels: []monitoringv1.LabelName{"vpa_namespace"},
-				Regex:        "(kube-system|)",
+				Regex:        new("(kube-system|)"),
 				Action:       "keep",
 			},
 		}

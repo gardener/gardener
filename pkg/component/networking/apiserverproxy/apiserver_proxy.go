@@ -142,12 +142,12 @@ func (a *apiserverProxy) Deploy(ctx context.Context) error {
 		scrapeConfig.Spec.MetricRelabelConfigs = append(scrapeConfig.Spec.MetricRelabelConfigs,
 			monitoringv1.RelabelConfig{
 				SourceLabels: []monitoringv1.LabelName{"envoy_cluster_name"},
-				Regex:        `^uds_admin$`,
+				Regex:        new(`^uds_admin$`),
 				Action:       "drop",
 			},
 			monitoringv1.RelabelConfig{
 				SourceLabels: []monitoringv1.LabelName{"envoy_listener_address"},
-				Regex:        `^^0.0.0.0_16910$`,
+				Regex:        new(`^^0.0.0.0_16910$`),
 				Action:       "drop",
 			},
 		)

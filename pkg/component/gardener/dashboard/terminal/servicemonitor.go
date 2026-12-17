@@ -34,7 +34,7 @@ func (t *terminal) serviceMonitor() *monitoringv1.ServiceMonitor {
 				},
 				MetricRelabelConfigs: []monitoringv1.RelabelConfig{{
 					Action: "labeldrop",
-					Regex:  `url`,
+					Regex:  new(`url`),
 				}},
 			}},
 		},

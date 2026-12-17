@@ -50,7 +50,7 @@ var _ = Describe("ServiceMonitors", func() {
 							},
 							{
 								SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_namespace"},
-								Regex:        `shoot-(.+)`,
+								Regex:        new(`shoot-(.+)`),
 								Action:       "keep",
 							},
 						},

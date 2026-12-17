@@ -362,12 +362,12 @@ func (k *kubeStateMetrics) standardScrapeConfigSpec() monitoringv1alpha1.ScrapeC
 					"__meta_kubernetes_service_label_" + labelKeyComponent,
 					"__meta_kubernetes_service_port_name",
 				},
-				Regex:  labelValueComponent + k.values.NameSuffix + ";" + portNameMetrics,
+				Regex:  new(labelValueComponent + k.values.NameSuffix + ";" + portNameMetrics),
 				Action: "keep",
 			},
 			{
 				SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_service_label_" + labelKeyType},
-				Regex:        `(.+)`,
+				Regex:        new(`(.+)`),
 				Replacement:  new(`${1}`),
 				TargetLabel:  labelKeyType,
 			},
@@ -383,7 +383,7 @@ func (k *kubeStateMetrics) standardScrapeConfigSpec() monitoringv1alpha1.ScrapeC
 		},
 		MetricRelabelConfigs: []monitoringv1.RelabelConfig{{
 			SourceLabels: []monitoringv1.LabelName{"pod"},
-			Regex:        `^.+\.tf-pod.+$`,
+			Regex:        new(`^.+\.tf-pod.+$`),
 			Action:       "drop",
 		}},
 	}
@@ -553,7 +553,7 @@ func (k *kubeStateMetrics) scrapeConfigSeed() *monitoringv1alpha1.ScrapeConfig {
 					"__meta_kubernetes_service_label_component",
 					"__meta_kubernetes_service_port_name",
 				},
-				Regex:  "kube-state-metrics" + k.values.NameSuffix + ";" + portNameMetrics,
+				Regex:  new("kube-state-metrics" + k.values.NameSuffix + ";" + portNameMetrics),
 				Action: "keep",
 			},
 			{
@@ -568,7 +568,7 @@ func (k *kubeStateMetrics) scrapeConfigSeed() *monitoringv1alpha1.ScrapeConfig {
 		},
 		MetricRelabelConfigs: []monitoringv1.RelabelConfig{{
 			SourceLabels: []monitoringv1.LabelName{"namespace"},
-			Regex:        `shoot-.+`,
+			Regex:        new(`shoot-.+`),
 			Action:       "drop",
 		}},
 	}
@@ -590,7 +590,7 @@ func (k *kubeStateMetrics) scrapeConfigGarden() *monitoringv1alpha1.ScrapeConfig
 					"__meta_kubernetes_service_label_component",
 					"__meta_kubernetes_service_port_name",
 				},
-				Regex:  "kube-state-metrics" + k.values.NameSuffix + ";" + portNameMetrics,
+				Regex:  new("kube-state-metrics" + k.values.NameSuffix + ";" + portNameMetrics),
 				Action: "keep",
 			},
 			{
@@ -606,12 +606,12 @@ func (k *kubeStateMetrics) scrapeConfigGarden() *monitoringv1alpha1.ScrapeConfig
 		MetricRelabelConfigs: []monitoringv1.RelabelConfig{
 			{
 				SourceLabels: []monitoringv1.LabelName{"namespace"},
-				Regex:        `shoot-.+`,
+				Regex:        new(`shoot-.+`),
 				Action:       "drop",
 			},
 			{
 				SourceLabels: []monitoringv1.LabelName{"pod"},
-				Regex:        `^.+\.tf-pod.+$`,
+				Regex:        new(`^.+\.tf-pod.+$`),
 				Action:       "drop",
 			},
 		},

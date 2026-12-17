@@ -56,7 +56,7 @@ func ScrapeConfig(namespace string) []*monitoringv1alpha1.ScrapeConfig {
 				{
 					SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_service_name"},
 					Action:       "keep",
-					Regex:        "blackbox-exporter",
+					Regex:        new("blackbox-exporter"),
 				},
 				{
 					TargetLabel: "__address__",
@@ -65,7 +65,7 @@ func ScrapeConfig(namespace string) []*monitoringv1alpha1.ScrapeConfig {
 				},
 				{
 					SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_service_name"},
-					Regex:        `(.+)`,
+					Regex:        new(`(.+)`),
 					TargetLabel:  "__metrics_path__",
 					Replacement:  new(`/api/v1/namespaces/kube-system/services/${1}:probe/proxy/probe`),
 				},

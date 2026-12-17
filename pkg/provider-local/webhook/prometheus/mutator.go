@@ -70,12 +70,12 @@ func (m *mutator) Mutate(_ context.Context, newObj, _ client.Object) error {
 			WriteRelabelConfigs: []monitoringv1.RelabelConfig{
 				{
 					SourceLabels: []monitoringv1.LabelName{"job"},
-					Regex:        "gardenlet",
+					Regex:        new("gardenlet"),
 					Action:       "keep",
 				},
 				{
 					SourceLabels: []monitoringv1.LabelName{"__name__"},
-					Regex:        "(up|flow_.+|gardenlet_.+)",
+					Regex:        new("(up|flow_.+|gardenlet_.+)"),
 					Action:       "keep",
 				},
 			},

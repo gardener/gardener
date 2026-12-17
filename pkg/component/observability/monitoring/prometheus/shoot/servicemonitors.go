@@ -25,7 +25,7 @@ func CentralServiceMonitors(wantsAlertmanager bool) []*monitoringv1.ServiceMonit
 					Port: alertmanager.PortNameMetrics,
 					RelabelConfigs: []monitoringv1.RelabelConfig{{
 						Action: "labelmap",
-						Regex:  `__meta_kubernetes_service_label_(.+)`,
+						Regex:  new(`__meta_kubernetes_service_label_(.+)`),
 					}},
 					MetricRelabelConfigs: monitoringutils.StandardMetricRelabelConfig(
 						"alertmanager_config_hash",

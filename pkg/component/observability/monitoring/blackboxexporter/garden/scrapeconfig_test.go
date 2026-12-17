@@ -48,7 +48,7 @@ var _ = Describe("ScrapeConfig", func() {
 							{
 								SourceLabels: []monitoringv1.LabelName{"__address__"},
 								Separator:    new(";"),
-								Regex:        `(.*)`,
+								Regex:        new(`(.*)`),
 								TargetLabel:  "__param_target",
 								Replacement:  new(`$1`),
 								Action:       "replace",
@@ -56,14 +56,14 @@ var _ = Describe("ScrapeConfig", func() {
 							{
 								SourceLabels: []monitoringv1.LabelName{"__param_target"},
 								Separator:    new(";"),
-								Regex:        `(.*)`,
+								Regex:        new(`(.*)`),
 								TargetLabel:  "instance",
 								Replacement:  new(`$1`),
 								Action:       "replace",
 							},
 							{
 								Separator:   new(";"),
-								Regex:       `(.*)`,
+								Regex:       new(`(.*)`),
 								TargetLabel: "__address__",
 								Replacement: new("blackbox-exporter:9115"),
 								Action:      "replace",
@@ -77,7 +77,7 @@ var _ = Describe("ScrapeConfig", func() {
 						MetricRelabelConfigs: []monitoringv1.RelabelConfig{{
 							SourceLabels: []monitoringv1.LabelName{"__name__"},
 							Action:       "keep",
-							Regex:        `^(probe_success|probe_http_status_code|probe_http_duration_seconds)$`,
+							Regex:        new(`^(probe_success|probe_http_status_code|probe_http_duration_seconds)$`),
 						}},
 					},
 				},
@@ -98,7 +98,7 @@ var _ = Describe("ScrapeConfig", func() {
 							{
 								SourceLabels: []monitoringv1.LabelName{"__address__"},
 								Separator:    new(";"),
-								Regex:        `https://api\..*`,
+								Regex:        new(`https://api\..*`),
 								TargetLabel:  "__param_module",
 								Replacement:  new("http_kube_apiserver_root_cas"),
 								Action:       "replace",
@@ -106,7 +106,7 @@ var _ = Describe("ScrapeConfig", func() {
 							{
 								SourceLabels: []monitoringv1.LabelName{"__address__"},
 								Separator:    new(";"),
-								Regex:        `(.*)`,
+								Regex:        new(`(.*)`),
 								TargetLabel:  "__param_target",
 								Replacement:  new(`$1`),
 								Action:       "replace",
@@ -114,14 +114,14 @@ var _ = Describe("ScrapeConfig", func() {
 							{
 								SourceLabels: []monitoringv1.LabelName{"__param_target"},
 								Separator:    new(";"),
-								Regex:        `(.*)`,
+								Regex:        new(`(.*)`),
 								TargetLabel:  "instance",
 								Replacement:  new(`$1`),
 								Action:       "replace",
 							},
 							{
 								Separator:   new(";"),
-								Regex:       `(.*)`,
+								Regex:       new(`(.*)`),
 								TargetLabel: "__address__",
 								Replacement: new("blackbox-exporter:9115"),
 								Action:      "replace",
@@ -135,7 +135,7 @@ var _ = Describe("ScrapeConfig", func() {
 						MetricRelabelConfigs: []monitoringv1.RelabelConfig{{
 							SourceLabels: []monitoringv1.LabelName{"__name__"},
 							Action:       "keep",
-							Regex:        `^(probe_success|probe_http_status_code|probe_http_duration_seconds)$`,
+							Regex:        new(`^(probe_success|probe_http_status_code|probe_http_duration_seconds)$`),
 						}},
 					},
 				},
@@ -156,7 +156,7 @@ var _ = Describe("ScrapeConfig", func() {
 							{
 								SourceLabels: []monitoringv1.LabelName{"__address__"},
 								Separator:    new(";"),
-								Regex:        `(.*)`,
+								Regex:        new(`(.*)`),
 								TargetLabel:  "__param_target",
 								Replacement:  new(`$1`),
 								Action:       "replace",
@@ -164,14 +164,14 @@ var _ = Describe("ScrapeConfig", func() {
 							{
 								SourceLabels: []monitoringv1.LabelName{"__param_target"},
 								Separator:    new(";"),
-								Regex:        `(.*)`,
+								Regex:        new(`(.*)`),
 								TargetLabel:  "instance",
 								Replacement:  new(`$1`),
 								Action:       "replace",
 							},
 							{
 								Separator:   new(";"),
-								Regex:       `(.*)`,
+								Regex:       new(`(.*)`),
 								TargetLabel: "__address__",
 								Replacement: new("blackbox-exporter:9115"),
 								Action:      "replace",
@@ -185,7 +185,7 @@ var _ = Describe("ScrapeConfig", func() {
 						MetricRelabelConfigs: []monitoringv1.RelabelConfig{{
 							SourceLabels: []monitoringv1.LabelName{"__name__"},
 							Action:       "keep",
-							Regex:        `^(probe_success|probe_http_status_code|probe_http_duration_seconds)$`,
+							Regex:        new(`^(probe_success|probe_http_status_code|probe_http_duration_seconds)$`),
 						}},
 					},
 				},
@@ -214,7 +214,7 @@ var _ = Describe("ScrapeConfig", func() {
 							{
 								SourceLabels: []monitoringv1.LabelName{"__address__"},
 								Separator:    new(";"),
-								Regex:        `(.*)`,
+								Regex:        new(`(.*)`),
 								TargetLabel:  "__param_target",
 								Replacement:  new(`$1`),
 								Action:       "replace",
@@ -222,14 +222,14 @@ var _ = Describe("ScrapeConfig", func() {
 							{
 								SourceLabels: []monitoringv1.LabelName{"__param_target"},
 								Separator:    new(";"),
-								Regex:        `(.*)`,
+								Regex:        new(`(.*)`),
 								TargetLabel:  "instance",
 								Replacement:  new(`$1`),
 								Action:       "replace",
 							},
 							{
 								Separator:   new(";"),
-								Regex:       `(.*)`,
+								Regex:       new(`(.*)`),
 								TargetLabel: "__address__",
 								Replacement: new("blackbox-exporter:9115"),
 								Action:      "replace",
@@ -243,7 +243,7 @@ var _ = Describe("ScrapeConfig", func() {
 						MetricRelabelConfigs: []monitoringv1.RelabelConfig{{
 							SourceLabels: []monitoringv1.LabelName{"__name__"},
 							Action:       "keep",
-							Regex:        `^(probe_success|probe_http_status_code|probe_http_duration_seconds)$`,
+							Regex:        new(`^(probe_success|probe_http_status_code|probe_http_duration_seconds)$`),
 						}},
 					},
 				},
@@ -264,7 +264,7 @@ var _ = Describe("ScrapeConfig", func() {
 							{
 								SourceLabels: []monitoringv1.LabelName{"__address__"},
 								Separator:    new(";"),
-								Regex:        `https://api\..*`,
+								Regex:        new(`https://api\..*`),
 								TargetLabel:  "__param_module",
 								Replacement:  new("http_kube_apiserver_root_cas"),
 								Action:       "replace",
@@ -272,7 +272,7 @@ var _ = Describe("ScrapeConfig", func() {
 							{
 								SourceLabels: []monitoringv1.LabelName{"__address__"},
 								Separator:    new(";"),
-								Regex:        `(.*)`,
+								Regex:        new(`(.*)`),
 								TargetLabel:  "__param_target",
 								Replacement:  new(`$1`),
 								Action:       "replace",
@@ -280,14 +280,14 @@ var _ = Describe("ScrapeConfig", func() {
 							{
 								SourceLabels: []monitoringv1.LabelName{"__param_target"},
 								Separator:    new(";"),
-								Regex:        `(.*)`,
+								Regex:        new(`(.*)`),
 								TargetLabel:  "instance",
 								Replacement:  new(`$1`),
 								Action:       "replace",
 							},
 							{
 								Separator:   new(";"),
-								Regex:       `(.*)`,
+								Regex:       new(`(.*)`),
 								TargetLabel: "__address__",
 								Replacement: new("blackbox-exporter:9115"),
 								Action:      "replace",
@@ -301,7 +301,7 @@ var _ = Describe("ScrapeConfig", func() {
 						MetricRelabelConfigs: []monitoringv1.RelabelConfig{{
 							SourceLabels: []monitoringv1.LabelName{"__name__"},
 							Action:       "keep",
-							Regex:        `^(probe_success|probe_http_status_code|probe_http_duration_seconds)$`,
+							Regex:        new(`^(probe_success|probe_http_status_code|probe_http_duration_seconds)$`),
 						}},
 					},
 				},
@@ -322,7 +322,7 @@ var _ = Describe("ScrapeConfig", func() {
 							{
 								SourceLabels: []monitoringv1.LabelName{"__address__"},
 								Separator:    new(";"),
-								Regex:        `(.*)`,
+								Regex:        new(`(.*)`),
 								TargetLabel:  "__param_target",
 								Replacement:  new(`$1`),
 								Action:       "replace",
@@ -330,14 +330,14 @@ var _ = Describe("ScrapeConfig", func() {
 							{
 								SourceLabels: []monitoringv1.LabelName{"__param_target"},
 								Separator:    new(";"),
-								Regex:        `(.*)`,
+								Regex:        new(`(.*)`),
 								TargetLabel:  "instance",
 								Replacement:  new(`$1`),
 								Action:       "replace",
 							},
 							{
 								Separator:   new(";"),
-								Regex:       `(.*)`,
+								Regex:       new(`(.*)`),
 								TargetLabel: "__address__",
 								Replacement: new("blackbox-exporter:9115"),
 								Action:      "replace",
@@ -351,7 +351,7 @@ var _ = Describe("ScrapeConfig", func() {
 						MetricRelabelConfigs: []monitoringv1.RelabelConfig{{
 							SourceLabels: []monitoringv1.LabelName{"__name__"},
 							Action:       "keep",
-							Regex:        `^(probe_success|probe_http_status_code|probe_http_duration_seconds)$`,
+							Regex:        new(`^(probe_success|probe_http_status_code|probe_http_duration_seconds)$`),
 						}},
 					},
 				},
@@ -375,7 +375,7 @@ var _ = Describe("ScrapeConfig", func() {
 							{
 								SourceLabels: []monitoringv1.LabelName{"__address__"},
 								Separator:    new(";"),
-								Regex:        `(.*)`,
+								Regex:        new(`(.*)`),
 								TargetLabel:  "__param_target",
 								Replacement:  new(`$1`),
 								Action:       "replace",
@@ -383,14 +383,14 @@ var _ = Describe("ScrapeConfig", func() {
 							{
 								SourceLabels: []monitoringv1.LabelName{"__param_target"},
 								Separator:    new(";"),
-								Regex:        `(.*)`,
+								Regex:        new(`(.*)`),
 								TargetLabel:  "instance",
 								Replacement:  new(`$1`),
 								Action:       "replace",
 							},
 							{
 								Separator:   new(";"),
-								Regex:       `(.*)`,
+								Regex:       new(`(.*)`),
 								TargetLabel: "__address__",
 								Replacement: new("blackbox-exporter:9115"),
 								Action:      "replace",
@@ -404,7 +404,7 @@ var _ = Describe("ScrapeConfig", func() {
 						MetricRelabelConfigs: []monitoringv1.RelabelConfig{{
 							SourceLabels: []monitoringv1.LabelName{"__name__"},
 							Action:       "keep",
-							Regex:        `^(probe_success|probe_http_status_code|probe_http_duration_seconds)$`,
+							Regex:        new(`^(probe_success|probe_http_status_code|probe_http_duration_seconds)$`),
 						}},
 					},
 				},

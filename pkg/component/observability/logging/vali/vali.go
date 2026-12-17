@@ -951,7 +951,7 @@ func (v *vali) getServiceMonitor() *monitoringv1.ServiceMonitor {
 					},
 					{
 						Action: "labelmap",
-						Regex:  `__meta_kubernetes_service_label_(.+)`,
+						Regex:  new(`__meta_kubernetes_service_label_(.+)`),
 					},
 				},
 				MetricRelabelConfigs: monitoringutils.StandardMetricRelabelConfig(
@@ -998,13 +998,13 @@ func (v *vali) getServiceMonitor() *monitoringv1.ServiceMonitor {
 				},
 				{
 					Action: "labelmap",
-					Regex:  `__meta_kubernetes_service_label_(.+)`,
+					Regex:  new(`__meta_kubernetes_service_label_(.+)`),
 				},
 			},
 			MetricRelabelConfigs: []monitoringv1.RelabelConfig{{
 				SourceLabels: []monitoringv1.LabelName{"__name__"},
 				TargetLabel:  "__name__",
-				Regex:        `iptables_(.+)`,
+				Regex:        new(`iptables_(.+)`),
 				Action:       "replace",
 				Replacement:  new("shoot_node_logging_incoming_$1"),
 			}},

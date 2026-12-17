@@ -143,19 +143,19 @@ func (r *Reconciler) runDeleteSeedFlow(
 		})
 		destroyCachePrometheus = g.Add(flow.Task{
 			Name: "Destroying cache Prometheus",
-			Fn:   c.cachePrometheus.Destroy,
+			Fn:   component.OpDestroyAndWait(c.cachePrometheus).Destroy,
 		})
 		destroySeedPrometheus = g.Add(flow.Task{
 			Name: "Destroying seed Prometheus",
-			Fn:   c.seedPrometheus.Destroy,
+			Fn:   component.OpDestroyAndWait(c.seedPrometheus).Destroy,
 		})
 		destroyAggregatePrometheus = g.Add(flow.Task{
 			Name: "Destroying aggregate Prometheus",
-			Fn:   c.aggregatePrometheus.Destroy,
+			Fn:   component.OpDestroyAndWait(c.aggregatePrometheus).Destroy,
 		})
 		destroyAlertManager = g.Add(flow.Task{
 			Name: "Destroying AlertManager",
-			Fn:   c.alertManager.Destroy,
+			Fn:   component.OpDestroyAndWait(c.alertManager).Destroy,
 		})
 		destroyDWDWeeder = g.Add(flow.Task{
 			Name: "Destroy dependency-watchdog-weeder",
@@ -211,9 +211,10 @@ func (r *Reconciler) runDeleteSeedFlow(
 			Fn:   component.OpDestroyAndWait(c.kubeStateMetrics).Destroy,
 		})
 		destroyPrometheusOperator = g.Add(flow.Task{
-			Name:   "Destroy Prometheus Operator",
-			Fn:     component.OpDestroyAndWait(c.prometheusOperator).Destroy,
-			SkipIf: seedIsGarden,
+			Name:         "Destroy Prometheus Operator",
+			Fn:           component.OpDestroyAndWait(c.prometheusOperator).Destroy,
+			SkipIf:       seedIsGarden,
+			Dependencies: flow.NewTaskIDs(destroyCachePrometheus, destroySeedPrometheus, destroyAggregatePrometheus, destroyAlertManager),
 		})
 		destroyOpenTelemetryCollector = g.Add(flow.Task{
 			Name:   "Destroying OpenTelemetry Collector",
