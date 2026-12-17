@@ -1204,6 +1204,9 @@ This prevents a compromised `gardener-node-agent` from requesting a client certi
 > [!NOTE]
 > `Lease` `create` requests are deliberately not hardened by this webhook. The `node-agent-authorizer` derives the allowed `Lease` names from `Node` labels (made immutable above) and the operating system config secret annotation, never from existing `Lease`s. It already restricts `get`/`update`/`patch` by name, and `create` can neither seize an existing leader-election `Lease` (it already exists) nor feed any authorization input.
 
+The webhook only acts on requests from `gardener-node-agent` users, hence its `matchConditions` select requests whose username starts with `gardener.cloud:node-agent:machine:` and whose groups contain `gardener.cloud:node-agents`.
+This way, the `kube-apiserver` does not call it for requests from other users, e.g., `CertificateSigningRequest`s created by `kubelet`s.
+
 Its `failurePolicy` is `Fail`: the webhook enforces a security boundary, so an `Ignore` policy would let a compromised `gardener-node-agent` widen its authorization scope during any `gardener-resource-manager` downtime, defeating the hardening.
 
 ### Authorization Webhooks
