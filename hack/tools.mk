@@ -130,6 +130,22 @@ version_gomod = $(shell $(SET_GOWORK) go list $(MODFILE_TOOL_MOD) -f '{{ .Versio
 # https://github.com/golang/go/issues/72824
 go_tool_copy = $(shell cp $$( GOCACHEPROG= $(SET_GOWORK) go tool $(MODFILE_TOOL_MOD) -n $$(basename $(1))) $(1))
 
+# Build a generator package from github.com/gardener/gardener using Gardener's own go.mod/go.sum instead of the
+# consuming repo's. Because Gardener's root go.mod replaces pkg/apis with ./pkg/apis (excluded from cached module zips),
+# a temporary go.work overrides that replace with the resolved pkg/apis module directory.
+# Note: keep this in sync if Gardener's root go.mod adds further local replace directives.
+define build_gardener_generator
+	@set -e; \
+	go mod download github.com/gardener/gardener github.com/gardener/gardener/pkg/apis; \
+	gardener_dir=$$(go list -m -f '{{.Dir}}' github.com/gardener/gardener); \
+	apis_dir=$$(go list -m -f '{{.Dir}}' github.com/gardener/gardener/pkg/apis); \
+	tmp_work=$$(mktemp -d); \
+	trap 'rm -rf "$$tmp_work"' EXIT; \
+	(cd "$$tmp_work" && GOWORK=off go work init "$$gardener_dir"); \
+	printf '\nreplace github.com/gardener/gardener/pkg/apis => "%s"\n' "$$apis_dir" >> "$$tmp_work/go.work"; \
+	(cd "$$gardener_dir" && GOWORK="$$tmp_work/go.work" go build -o "$(abspath $(1))" $(2))
+endef
+
 # This target cleans up any previous version files for the given tool and creates the given version file.
 # This way, we can generically determine, which version was installed without calling each and every binary explicitly.
 $(TOOLS_BIN_DIR)/.version_%:
@@ -251,7 +267,8 @@ $(REPORT_COLLECTOR): $(GARDENER_TOOL_DIR)/report-collector/*.go
 	go build -o $(REPORT_COLLECTOR) $(GARDENER_TOOL_DIR)/report-collector
 else
 $(REPORT_COLLECTOR): go.mod
-	go build -o $(REPORT_COLLECTOR) github.com/gardener/gardener/hack/tools/report-collector
+	@[ -n "$(GARDENER_TOOL_DIR)" ] || { echo "GARDENER_TOOL_DIR is not set, cannot build report-collector. Consider adding github.com/gardener/gardener/hack/tools as dependency if errors occur." >&2; exit 1; }
+	cd $(GARDENER_TOOL_DIR) && $(SET_GOWORK) go build -o $(abspath $(REPORT_COLLECTOR)) ./report-collector
 endif
 
 ifeq ($(IS_GARDENER),true)
@@ -259,7 +276,7 @@ $(OIDC_METADATA): $(GARDENER_HACK_DIR)/generators/oidcmeta/*.go
 	go build -o $(OIDC_METADATA) $(GARDENER_HACK_DIR)/generators/oidcmeta
 else
 $(OIDC_METADATA): go.mod
-	go build -o $(OIDC_METADATA) github.com/gardener/gardener/hack/generators/oidcmeta
+	$(call build_gardener_generator,$(OIDC_METADATA),./hack/generators/oidcmeta)
 endif
 
 ifeq ($(IS_GARDENER),true)
@@ -267,7 +284,7 @@ $(EXTENSION_GEN): $(GARDENER_HACK_DIR)/generators/extension-generator/*.go
 	go build -o $(EXTENSION_GEN) $(GARDENER_HACK_DIR)/generators/extension-generator
 else
 $(EXTENSION_GEN): go.mod
-	go build -o $(EXTENSION_GEN) github.com/gardener/gardener/hack/generators/extension-generator
+	$(call build_gardener_generator,$(EXTENSION_GEN),./hack/generators/extension-generator)
 endif
 
 $(SETUP_ENVTEST): $(call tool_version_file,$(SETUP_ENVTEST),$(CONTROLLER_RUNTIME_VERSION))
