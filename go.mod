@@ -1,6 +1,6 @@
 module github.com/gardener/gardener
 
-go 1.27.3
+go 1.27.5
 
 replace github.com/gardener/gardener/pkg/apis => ./pkg/apis
 
@@ -58,7 +58,7 @@ require (
 	github.com/open-telemetry/opentelemetry-operator/apis v0.162.0
 	github.com/opencontainers/image-spec v1.1.1
 	github.com/pelletier/go-toml v1.9.5
-	github.com/perses/perses v0.55.1
+	github.com/perses/perses v0.55.2
 	github.com/perses/perses-operator v0.6.1
 	github.com/perses/spec v0.3.0
 	github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring v0.94.2
