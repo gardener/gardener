@@ -107,6 +107,13 @@ var _ = Describe("Metadata subresource", func() {
 			Expect(updatedSeed.Annotations).NotTo(HaveKey("gardener.cloud/operation"))
 			Expect(updatedSeed.Generation).To(Equal(generationBeforePatch + 1))
 		})
+
+		It("should run the parent strategy's validation when updating via the metadata subresource", func() {
+			patch := client.MergeFrom(seed.DeepCopy())
+			metav1.SetMetaDataAnnotation(&seed.ObjectMeta, "gardener.cloud/operation", "foo")
+
+			Expect(testClient.SubResource("metadata").Patch(ctx, seed, patch)).To(MatchError(ContainSubstring(`metadata.annotations[gardener.cloud/operation]: Unsupported value: "foo"`)))
+		})
 	})
 
 	Context("namespaced resource (Project)", func() {

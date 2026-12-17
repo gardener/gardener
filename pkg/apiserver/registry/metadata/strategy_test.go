@@ -9,6 +9,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	. "github.com/onsi/gomega/gstruct"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
@@ -174,8 +175,15 @@ var _ = Describe("Strategy", func() {
 	})
 
 	Describe("#ValidateUpdate", func() {
-		It("should not return any errors", func() {
-			Expect(s.ValidateUpdate(ctx, newShoot, oldShoot)).To(BeEmpty())
+		It("should return the errors of the parent strategy", func() {
+			s = newStrategy(fakeParentStrategy{validateUpdate: func(context.Context, runtime.Object, runtime.Object) field.ErrorList {
+				return field.ErrorList{field.Invalid(field.NewPath("metadata", "annotations"), "foo", "bar")}
+			}})
+
+			Expect(s.ValidateUpdate(ctx, newShoot, oldShoot)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":  Equal(field.ErrorTypeInvalid),
+				"Field": Equal("metadata.annotations"),
+			}))))
 		})
 	})
 
@@ -190,6 +198,7 @@ type fakeParentStrategy struct {
 	rest.RESTUpdateStrategy
 
 	prepareForUpdate func(context.Context, runtime.Object, runtime.Object)
+	validateUpdate   func(context.Context, runtime.Object, runtime.Object) field.ErrorList
 }
 
 func (fakeParentStrategy) NamespaceScoped() bool { return true }
@@ -200,6 +209,9 @@ func (f fakeParentStrategy) PrepareForUpdate(ctx context.Context, obj, old runti
 	}
 }
 
-func (fakeParentStrategy) ValidateUpdate(context.Context, runtime.Object, runtime.Object) field.ErrorList {
+func (f fakeParentStrategy) ValidateUpdate(ctx context.Context, obj, old runtime.Object) field.ErrorList {
+	if f.validateUpdate != nil {
+		return f.validateUpdate(ctx, obj, old)
+	}
 	return nil
 }

@@ -10,7 +10,6 @@ import (
 
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/apiserver/pkg/registry/rest"
 )
 
@@ -23,7 +22,9 @@ type strategy struct {
 }
 
 // newStrategy returns an update strategy for the metadata subresource wrapping the given parent update strategy.
-// The parent strategy is reused for namespace scope, name generation, and object typing.
+// The parent strategy is reused for namespace scope, name generation, object typing, and validation. The latter
+// ensures that resource-specific metadata validation (e.g. of the operation annotation) also applies to requests
+// against the metadata subresource.
 func newStrategy(parent rest.RESTUpdateStrategy) strategy {
 	return strategy{RESTUpdateStrategy: parent}
 }
@@ -95,12 +96,6 @@ func overlayMetadata(from, old runtime.Object) runtime.Object {
 	mergedMeta.SetManagedFields(fromMeta.GetManagedFields())
 
 	return merged
-}
-
-// ValidateUpdate performs no resource-specific validation: object metadata is already validated by the generic
-// update path (`rest.BeforeUpdate`), and `.spec`/`.status` cannot change through this subresource.
-func (strategy) ValidateUpdate(_ context.Context, _, _ runtime.Object) field.ErrorList {
-	return nil
 }
 
 // WarningsOnUpdate returns no warnings; warnings about `.spec` do not apply to a metadata-only update.
