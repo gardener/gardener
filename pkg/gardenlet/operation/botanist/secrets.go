@@ -206,39 +206,10 @@ func (b *Botanist) caCertGenerateOptionsFor(configName string) []secretsmanager.
 }
 
 func (b *Botanist) generateCertificateAuthorities(ctx context.Context) error {
-	var caClientSecret *corev1.Secret
-
 	for _, config := range caCertConfigurations(b.Shoot.IsWorkerless, b.Shoot.IsSelfHosted()) {
-		caSecret, err := b.SecretsManager.Generate(ctx, config, b.caCertGenerateOptionsFor(config.GetName())...)
-		if err != nil {
+		if _, err := b.SecretsManager.Generate(ctx, config, b.caCertGenerateOptionsFor(config.GetName())...); err != nil {
 			return err
 		}
-		if config.GetName() == v1beta1constants.SecretNameCAClient {
-			caClientSecret = caSecret.DeepCopy()
-		}
-	}
-
-	caBundleSecret, found := b.SecretsManager.Get(v1beta1constants.SecretNameCACluster)
-	if !found {
-		return fmt.Errorf("secret %q not found", v1beta1constants.SecretNameCACluster)
-	}
-
-	caBundle := caBundleSecret.Data[secretsutils.DataKeyCertificateBundle]
-
-	if err := b.syncShootConfigMapToGarden(
-		ctx,
-		gardenerutils.ShootProjectConfigMapSuffixCACluster,
-		map[string]string{
-			v1beta1constants.GardenRole:             v1beta1constants.GardenRoleCACluster,
-			v1beta1constants.LabelDiscoveryPublic:   v1beta1constants.DiscoveryShootCA,
-			v1beta1constants.LabelShootName:         b.Shoot.GetInfo().Name,
-			v1beta1constants.LabelShootUID:          string(b.Shoot.GetInfo().UID),
-			v1beta1constants.LabelUpdateRestriction: "true",
-		},
-		nil,
-		map[string]string{secretsutils.DataKeyCertificateCA: string(caBundle)},
-	); err != nil {
-		return err
 	}
 
 	if !b.Shoot.IsWorkerless {
@@ -265,6 +236,39 @@ func (b *Botanist) generateCertificateAuthorities(ctx context.Context) error {
 		}
 	}
 
+	return nil
+}
+
+// SyncCAsToGarden syncs the cluster CA bundle and the client CA to the project namespace in the garden cluster. It must
+// only be called after the `kube-apiserver` has been rolled out:
+//   - When the CA rotation is preparing, client certificates get signed with the new client CA, but the
+//     `kube-apiserver` only trusts it after it has been rolled out.
+//   - When the CA rotation is completing, the cluster CA bundle no longer contains the old CA, but the `kube-apiserver`
+//     keeps serving a certificate signed by it until it has been rolled out.
+func (b *Botanist) SyncCAsToGarden(ctx context.Context) error {
+	caBundleSecret, found := b.SecretsManager.Get(v1beta1constants.SecretNameCACluster)
+	if !found {
+		return fmt.Errorf("secret %q not found", v1beta1constants.SecretNameCACluster)
+	}
+
+	caBundle := caBundleSecret.Data[secretsutils.DataKeyCertificateBundle]
+
+	if err := b.syncShootConfigMapToGarden(
+		ctx,
+		gardenerutils.ShootProjectConfigMapSuffixCACluster,
+		map[string]string{
+			v1beta1constants.GardenRole:             v1beta1constants.GardenRoleCACluster,
+			v1beta1constants.LabelDiscoveryPublic:   v1beta1constants.DiscoveryShootCA,
+			v1beta1constants.LabelShootName:         b.Shoot.GetInfo().Name,
+			v1beta1constants.LabelShootUID:          string(b.Shoot.GetInfo().UID),
+			v1beta1constants.LabelUpdateRestriction: "true",
+		},
+		nil,
+		map[string]string{secretsutils.DataKeyCertificateCA: string(caBundle)},
+	); err != nil {
+		return err
+	}
+
 	// TODO(petersutter): Remove this code and cleanup Secret after v1.135 has been released. The caBundle is now being stored in a <shootname>.ca-cluster ConfigMap.
 	if err := b.syncShootCredentialToGarden(
 		ctx,
@@ -274,6 +278,11 @@ func (b *Botanist) generateCertificateAuthorities(ctx context.Context) error {
 		map[string][]byte{secretsutils.DataKeyCertificateCA: caBundle},
 	); err != nil {
 		return err
+	}
+
+	caClientSecret, found := b.SecretsManager.Get(v1beta1constants.SecretNameCAClient, secretsmanager.Current)
+	if !found {
+		return fmt.Errorf("secret %q not found", v1beta1constants.SecretNameCAClient)
 	}
 
 	return b.syncInternalSecretToGarden(
@@ -361,14 +370,22 @@ func (b *Botanist) generateSSHKeypair(ctx context.Context) error {
 }
 
 func (b *Botanist) generateObservabilityIngressPassword(ctx context.Context) error {
-	secret, err := b.SecretsManager.Generate(ctx, &secretsutils.BasicAuthSecretConfig{
+	_, err := b.SecretsManager.Generate(ctx, &secretsutils.BasicAuthSecretConfig{
 		Name:           v1beta1constants.SecretNameObservabilityIngressUsers,
 		Format:         secretsutils.BasicAuthFormatNormal,
 		Username:       "admin",
 		PasswordLength: 32,
 	}, secretsmanager.Persist(), secretsmanager.Rotate(secretsmanager.InPlace))
-	if err != nil {
-		return err
+	return err
+}
+
+// SyncObservabilityCredentialsToGarden syncs the observability ingress credentials to the project namespace in the
+// garden cluster. It must only be called after the `istio-basic-auth-server` has been rolled out: When the credentials
+// are rotated, it keeps accepting only the old password until it has been rolled out.
+func (b *Botanist) SyncObservabilityCredentialsToGarden(ctx context.Context) error {
+	secret, found := b.SecretsManager.Get(v1beta1constants.SecretNameObservabilityIngressUsers)
+	if !found {
+		return fmt.Errorf("secret %q not found", v1beta1constants.SecretNameObservabilityIngressUsers)
 	}
 
 	annotations := map[string]string{

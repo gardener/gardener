@@ -263,7 +263,7 @@ var _ = Describe("Secrets", func() {
 
 	Describe("#InitializeSecretsManagement", func() {
 		Context("when shoot is not in restoration phase", func() {
-			It("should generate the certificate authorities and sync cluster and client CA to the garden", func() {
+			It("should generate the certificate authorities but not sync the cluster CA bundle and the client CA to the garden", func() {
 				Expect(botanist.InitializeSecretsManagement(ctx)).To(Succeed())
 
 				for _, name := range caSecretNames {
@@ -272,17 +272,7 @@ var _ = Describe("Secrets", func() {
 					verifyCASecret(name, secret, And(HaveKey("ca.crt"), HaveKey("ca.key")))
 				}
 
-				gardenConfigMap := &corev1.ConfigMap{}
-				Expect(gardenClient.Get(ctx, client.ObjectKey{Namespace: gardenNamespace, Name: shootName + ".ca-cluster"}, gardenConfigMap)).To(Succeed())
-				Expect(gardenConfigMap.Labels).To(Equal(
-					map[string]string{
-						"discovery.gardener.cloud/public":   "shoot-ca",
-						"gardener.cloud/role":               "ca-cluster",
-						"gardener.cloud/update-restriction": "true",
-						"shoot.gardener.cloud/name":         "bar",
-						"shoot.gardener.cloud/uid":          "daa71cd9-c81a-45ac-a3d3-8bc2f4926a30",
-					},
-				))
+				Expect(gardenClient.Get(ctx, client.ObjectKey{Namespace: gardenNamespace, Name: shootName + ".ca-cluster"}, &corev1.ConfigMap{})).To(BeNotFoundError())
 
 				if !botanist.Shoot.IsWorkerless {
 					gardenConfigMapKubelet := &corev1.ConfigMap{}
@@ -297,14 +287,9 @@ var _ = Describe("Secrets", func() {
 					))
 				}
 
-				gardenSecret := &corev1.Secret{}
-				Expect(gardenClient.Get(ctx, client.ObjectKey{Namespace: gardenNamespace, Name: shootName + ".ca-cluster"}, gardenSecret)).To(Succeed())
-				Expect(gardenSecret.Labels).To(HaveKeyWithValue("gardener.cloud/role", "ca-cluster"))
+				Expect(gardenClient.Get(ctx, client.ObjectKey{Namespace: gardenNamespace, Name: shootName + ".ca-cluster"}, &corev1.Secret{})).To(BeNotFoundError())
 
-				internalSecret := &gardencorev1beta1.InternalSecret{}
-				Expect(gardenClient.Get(ctx, client.ObjectKey{Namespace: gardenNamespace, Name: shootName + ".ca-client"}, internalSecret)).To(Succeed())
-				Expect(internalSecret.Labels).To(HaveKeyWithValue("gardener.cloud/role", "ca-client"))
-				Expect(internalSecret.Data).To(And(HaveKey("ca.crt"), HaveKey("ca.key")))
+				Expect(gardenClient.Get(ctx, client.ObjectKey{Namespace: gardenNamespace, Name: shootName + ".ca-client"}, &gardencorev1beta1.InternalSecret{})).To(BeNotFoundError())
 			})
 
 			It("should generate the generic token kubeconfig", func() {
@@ -434,9 +419,7 @@ var _ = Describe("Secrets", func() {
 			})
 
 			Context("observability credentials", func() {
-				It("should generate the password and sync it to the garden", func() {
-					botanist.Shoot.WantsAlertmanager = true
-
+				It("should generate the password but not sync it to the garden", func() {
 					Expect(botanist.InitializeSecretsManagement(ctx)).To(Succeed())
 
 					secretList := &corev1.SecretList{}
@@ -455,13 +438,7 @@ var _ = Describe("Secrets", func() {
 						HaveKey("last-rotation-initiation-time"),
 					))
 
-					gardenSecret := &corev1.Secret{}
-					Expect(gardenClient.Get(ctx, client.ObjectKey{Namespace: gardenNamespace, Name: shootName + ".monitoring"}, gardenSecret)).To(Succeed())
-					Expect(gardenSecret.Annotations).To(HaveKeyWithValue("plutono-url", "https://gu-foo--bar.example.com"))
-					Expect(gardenSecret.Annotations).To(HaveKeyWithValue("prometheus-url", "https://p-foo--bar.example.com"))
-					Expect(gardenSecret.Annotations).To(HaveKeyWithValue("alertmanager-url", "https://au-foo--bar.example.com"))
-					Expect(gardenSecret.Labels).To(HaveKeyWithValue("gardener.cloud/role", "monitoring"))
-					Expect(gardenSecret.Data).To(And(HaveKey("username"), HaveKey("password"), HaveKey("auth")))
+					Expect(gardenClient.Get(ctx, client.ObjectKey{Namespace: gardenNamespace, Name: shootName + ".monitoring"}, &corev1.Secret{})).To(BeNotFoundError())
 				})
 
 				It("should not generate the password in case no observability components are needed", func() {
@@ -616,6 +593,106 @@ var _ = Describe("Secrets", func() {
 				By("Verify unrelated data not to be restored")
 				Expect(seedClient.Get(ctx, client.ObjectKey{Namespace: controlPlaneNamespace, Name: "some-other-data"}, &corev1.Secret{})).To(BeNotFoundError())
 			})
+		})
+	})
+
+	Describe("#SyncObservabilityCredentialsToGarden", func() {
+		It("should sync the observability credentials to the garden", func() {
+			botanist.Shoot.WantsAlertmanager = true
+
+			Expect(seedClient.Create(ctx, &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: "observability-ingress-users", Namespace: controlPlaneNamespace},
+				Data:       map[string][]byte{"username": []byte("admin"), "password": []byte("new-password"), "auth": []byte("admin:new-password-hash")},
+			})).To(Succeed())
+
+			Expect(botanist.SyncObservabilityCredentialsToGarden(ctx)).To(Succeed())
+
+			gardenSecret := &corev1.Secret{}
+			Expect(gardenClient.Get(ctx, client.ObjectKey{Namespace: gardenNamespace, Name: shootName + ".monitoring"}, gardenSecret)).To(Succeed())
+			Expect(gardenSecret.Annotations).To(Equal(map[string]string{
+				"plutono-url":      "https://gu-foo--bar.example.com",
+				"prometheus-url":   "https://p-foo--bar.example.com",
+				"alertmanager-url": "https://au-foo--bar.example.com",
+			}))
+			Expect(gardenSecret.Labels).To(HaveKeyWithValue("gardener.cloud/role", "monitoring"))
+			Expect(gardenSecret.Data).To(Equal(map[string][]byte{
+				"username": []byte("admin"),
+				"password": []byte("new-password"),
+				"auth":     []byte("admin:new-password-hash"),
+				"data-for": []byte("observability-ingress-users"),
+			}))
+		})
+
+		It("should not add the alertmanager URL if the shoot does not want an alertmanager", func() {
+			Expect(seedClient.Create(ctx, &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: "observability-ingress-users", Namespace: controlPlaneNamespace},
+			})).To(Succeed())
+
+			Expect(botanist.SyncObservabilityCredentialsToGarden(ctx)).To(Succeed())
+
+			gardenSecret := &corev1.Secret{}
+			Expect(gardenClient.Get(ctx, client.ObjectKey{Namespace: gardenNamespace, Name: shootName + ".monitoring"}, gardenSecret)).To(Succeed())
+			Expect(gardenSecret.Annotations).NotTo(HaveKey("alertmanager-url"))
+		})
+
+		It("should fail if the observability ingress users secret does not exist", func() {
+			Expect(botanist.SyncObservabilityCredentialsToGarden(ctx)).To(MatchError(`secret "observability-ingress-users" not found`))
+		})
+	})
+
+	Describe("#SyncCAsToGarden", func() {
+		BeforeEach(func() {
+			Expect(seedClient.Create(ctx, &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: "ca", Namespace: controlPlaneNamespace},
+				Data:       map[string][]byte{"bundle.crt": []byte("new-ca")},
+			})).To(Succeed())
+			Expect(seedClient.Create(ctx, &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: "ca-client-current", Namespace: controlPlaneNamespace},
+				Data:       map[string][]byte{"ca.crt": []byte("new-client-ca"), "ca.key": []byte("new-client-ca-key")},
+			})).To(Succeed())
+		})
+
+		It("should sync the cluster CA bundle and the client CA to the garden", func() {
+			Expect(botanist.SyncCAsToGarden(ctx)).To(Succeed())
+
+			gardenConfigMap := &corev1.ConfigMap{}
+			Expect(gardenClient.Get(ctx, client.ObjectKey{Namespace: gardenNamespace, Name: shootName + ".ca-cluster"}, gardenConfigMap)).To(Succeed())
+			Expect(gardenConfigMap.Labels).To(Equal(
+				map[string]string{
+					"discovery.gardener.cloud/public":   "shoot-ca",
+					"gardener.cloud/role":               "ca-cluster",
+					"gardener.cloud/update-restriction": "true",
+					"shoot.gardener.cloud/name":         "bar",
+					"shoot.gardener.cloud/uid":          "daa71cd9-c81a-45ac-a3d3-8bc2f4926a30",
+				},
+			))
+			Expect(gardenConfigMap.Data).To(Equal(map[string]string{"ca.crt": "new-ca"}))
+
+			gardenSecret := &corev1.Secret{}
+			Expect(gardenClient.Get(ctx, client.ObjectKey{Namespace: gardenNamespace, Name: shootName + ".ca-cluster"}, gardenSecret)).To(Succeed())
+			Expect(gardenSecret.Labels).To(HaveKeyWithValue("gardener.cloud/role", "ca-cluster"))
+			Expect(gardenSecret.Data).To(Equal(map[string][]byte{"ca.crt": []byte("new-ca")}))
+
+			internalSecret := &gardencorev1beta1.InternalSecret{}
+			Expect(gardenClient.Get(ctx, client.ObjectKey{Namespace: gardenNamespace, Name: shootName + ".ca-client"}, internalSecret)).To(Succeed())
+			Expect(internalSecret.Labels).To(HaveKeyWithValue("gardener.cloud/role", "ca-client"))
+			Expect(internalSecret.Data).To(Equal(map[string][]byte{
+				"ca.crt":   []byte("new-client-ca"),
+				"ca.key":   []byte("new-client-ca-key"),
+				"data-for": []byte("ca-client"),
+			}))
+		})
+
+		It("should fail if the cluster CA secret does not exist", func() {
+			Expect(seedClient.Delete(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "ca", Namespace: controlPlaneNamespace}})).To(Succeed())
+
+			Expect(botanist.SyncCAsToGarden(ctx)).To(MatchError(`secret "ca" not found`))
+		})
+
+		It("should fail if the client CA secret does not exist", func() {
+			Expect(seedClient.Delete(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "ca-client-current", Namespace: controlPlaneNamespace}})).To(Succeed())
+
+			Expect(botanist.SyncCAsToGarden(ctx)).To(MatchError(`secret "ca-client" not found`))
 		})
 	})
 })
