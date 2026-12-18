@@ -602,7 +602,7 @@ images:
   - name: alpine-iptables
     sourceRepository: github.com/gardener/alpine-iptables
     repository: europe-docker.pkg.dev/gardener-project/releases/gardener/alpine-iptables
-    tag: "3.24.4"
+    tag: "3.25.0"
   # Logging
   - name: fluent-operator
     sourceRepository: github.com/fluent/fluent-operator
