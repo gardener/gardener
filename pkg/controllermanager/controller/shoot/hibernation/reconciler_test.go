@@ -41,6 +41,7 @@ var _ = Describe("Shoot Hibernation", func() {
 		everyDayAt7      = "00 07 * * 1,2,3,4,5,6,0"
 		everyWeekDayAt8  = "00 08 * * 1,2,3,4,5"
 		everyWeekDayAt19 = "00 19 * * 1,2,3,4,5"
+		neverFires       = "35 15 30 2 *"
 
 		locationEUBerlin = "Europe/Berlin"
 		locationEUSofia  = "Europe/Sofia"
@@ -369,6 +370,42 @@ var _ = Describe("Shoot Hibernation", func() {
 						shoot.Status.Gardener.Version = version.Get().GitVersion
 					},
 					triggerDeadlineDuration:     shortDeadline,
+					expectedRequeueDurationFunc: requeueAfterBasedOnSchedule(everyDayAt2, "UTC"),
+				}),
+				Entry("when the only hibernation schedule never fires nothing should be done and shoot must not be requeued", testEntry{
+					timeNow: timeWithOffset(weekDayAt7, 0),
+					shootSettings: func(shoot *gardencorev1beta1.Shoot) {
+						shoot.CreationTimestamp = metav1.Time{Time: timeWithOffset(weekDayAt7, -24*time.Hour)()}
+						shoot.Spec.Hibernation.Schedules = []gardencorev1beta1.HibernationSchedule{{
+							Start: &neverFires,
+						}}
+					},
+					triggerDeadlineDuration: noDeadLine,
+				}),
+				Entry("when shoot is in failed state and the only hibernation schedule never fires the shoot must not be requeued", testEntry{
+					timeNow: timeWithOffset(weekDayAt7, 0),
+					shootSettings: func(shoot *gardencorev1beta1.Shoot) {
+						shoot.CreationTimestamp = metav1.Time{Time: timeWithOffset(weekDayAt7, -24*time.Hour)()}
+						shoot.Spec.Hibernation.Schedules = []gardencorev1beta1.HibernationSchedule{{
+							Start: &neverFires,
+						}}
+						shoot.Status.LastOperation = &gardencorev1beta1.LastOperation{State: gardencorev1beta1.LastOperationStateFailed}
+						shoot.Status.Gardener.Version = version.Get().GitVersion
+					},
+					triggerDeadlineDuration: noDeadLine,
+				}),
+				Entry("when one hibernation schedule never fires the shoot should be requeued based on the other schedules", testEntry{
+					timeNow: timeWithOffset(weekDayAt7, -1*time.Second),
+					shootSettings: func(shoot *gardencorev1beta1.Shoot) {
+						shoot.CreationTimestamp = metav1.Time{Time: timeWithOffset(weekDayAt7, -24*time.Hour)()}
+						shoot.Spec.Hibernation.Schedules = []gardencorev1beta1.HibernationSchedule{{
+							Start: &neverFires,
+							End:   &everyDayAt2,
+						}}
+					},
+					triggerDeadlineDuration:     noDeadLine,
+					triggerHibernationOrWakeup:  true,
+					expectedHibernationEnabled:  false,
 					expectedRequeueDurationFunc: requeueAfterBasedOnSchedule(everyDayAt2, "UTC"),
 				}),
 			)
