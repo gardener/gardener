@@ -34,7 +34,7 @@ func (cloudProfileStrategy) PrepareForCreate(_ context.Context, obj runtime.Obje
 	cloudProfile := obj.(*core.CloudProfile)
 	cloudProfile.Status = core.CloudProfileStatus{}
 
-	dropInactiveVersions(cloudProfile)
+	dropExpiredVersions(cloudProfile)
 }
 
 func (cloudProfileStrategy) Validate(_ context.Context, obj runtime.Object) field.ErrorList {
@@ -96,11 +96,11 @@ func (cloudProfileStatusStrategy) ValidateUpdate(_ context.Context, newObj, oldO
 	return validation.ValidateCloudProfileStatusUpdate(&oldCloudProfile.Status, &newCloudProfile.Status)
 }
 
-func dropInactiveVersions(cloudProfile *core.CloudProfile) {
+func dropExpiredVersions(cloudProfile *core.CloudProfile) {
 	var validKubernetesVersions []core.ExpirableVersion
 
 	for _, version := range cloudProfile.Spec.Kubernetes.Versions {
-		if !gardencorehelper.VersionIsActive(version) {
+		if gardencorehelper.VersionIsExpired(version) {
 			continue
 		}
 		validKubernetesVersions = append(validKubernetesVersions, version)
