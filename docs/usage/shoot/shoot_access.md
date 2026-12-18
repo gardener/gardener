@@ -233,7 +233,6 @@ spec:
 
 > [!WARNING]
 > Enabling anonymous authentication allows unauthenticated requests to reach your API server. Use with caution and ensure appropriate authorization policies are in place.
-    ```
 
 ## Structured Authorization
 

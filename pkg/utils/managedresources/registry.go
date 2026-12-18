@@ -77,7 +77,7 @@ func NewRegistry(scheme *runtime.Scheme, codec serializer.CodecFactory, serializ
 		return cmp.Compare(a.Group, b.Group)
 	})
 
-	// A workaround to incosistent/unstable ordering in yaml.v2 when encoding maps
+	// A workaround to inconsistent/unstable ordering in yaml.v2 when encoding maps
 	// Can be removed once k8s.io/apimachinery/pkg/runtime/serializer/json migrates to yaml.v3
 	// or the issue is resolved upstream in yaml.v2
 	// Please see https://github.com/go-yaml/yaml/pull/736
