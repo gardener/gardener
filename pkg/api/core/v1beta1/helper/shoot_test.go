@@ -262,6 +262,31 @@ var _ = Describe("Helper", func() {
 			BeTrue()),
 	)
 
+	DescribeTable("#HasAbortLiveMigrationAnnotation",
+		func(objectMeta metav1.ObjectMeta, match gomegatypes.GomegaMatcher) {
+			Expect(HasAbortLiveMigrationAnnotation(objectMeta.Annotations)).To(match)
+		},
+
+		Entry("annotations not set",
+			metav1.ObjectMeta{},
+			BeFalse()),
+		Entry("abort-live-migrate annotation not present",
+			metav1.ObjectMeta{Annotations: map[string]string{}},
+			BeFalse()),
+		Entry("abort-live-migrate annotation present but value is false",
+			metav1.ObjectMeta{Annotations: map[string]string{v1beta1constants.AnnotationMigrationAbortLiveMigrate: "false"}},
+			BeFalse()),
+		Entry("abort-live-migrate annotation present but value is unparsable",
+			metav1.ObjectMeta{Annotations: map[string]string{v1beta1constants.AnnotationMigrationAbortLiveMigrate: "yes"}},
+			BeFalse()),
+		Entry("abort-live-migrate annotation present and value is true",
+			metav1.ObjectMeta{Annotations: map[string]string{v1beta1constants.AnnotationMigrationAbortLiveMigrate: "true"}},
+			BeTrue()),
+		Entry("abort-live-migrate annotation present and value is 1",
+			metav1.ObjectMeta{Annotations: map[string]string{v1beta1constants.AnnotationMigrationAbortLiveMigrate: "1"}},
+			BeTrue()),
+	)
+
 	var (
 		liveMigratingShoot = func(sourceSeed, destinationSeed string, annotate bool) *gardencorev1beta1.Shoot {
 			shoot := &gardencorev1beta1.Shoot{
