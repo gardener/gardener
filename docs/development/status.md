@@ -57,6 +57,22 @@ Seed conditions:
 
 Condition types are deliberately stable. Before introducing a new `ConditionType`, check whether an existing type can be reused — many health checks naturally fit under `SystemComponentsHealthy` or `ControlPlaneHealthy`. Fragmenting health checks into many narrow types makes the overall status harder to read. Additionally, since the Gardener Dashboard always displays all conditions, having too many narrow types would clutter the cluster overview.
 
+### kstatus Conditions
+
+Following the [`kstatus`](https://github.com/kubernetes-sigs/cli-utils/blob/master/pkg/kstatus/README.md) conventions, Gardener controllers set `Reconciling` and `Stalled` lifecycle conditions on several core resources:
+- `Garden`
+- `Gardenlet`
+- `Seed`
+- `Shoot`
+- `Extension`
+
+Unlike health check conditions, these conditions are only present in `.status.conditions` when their status is `True`:
+
+- **`Reconciling`**: Set to `True` when reconciliation starts, and removed upon successful reconciliation. For transient, retriable errors, `Reconciling=True` remains on the resource across retry runs.
+- **`Stalled`**: Set to `True` (and `Reconciling` removed) only when a controller encounters a terminal, non-retriable failure (such as when `LastOperation.State` is `Failed`). It remains `True` until a subsequent reconciliation succeeds. Generic reasons and messages are used on `Stalled`; refer to `.status.lastOperation` for failure details. Note that some resources that do not encounter terminal failure states (such as `Garden`) do not set the `Stalled` condition.
+
+Controllers should use `v1beta1helper.MergeConditionsKStatus` to manage these conditions idempotently.
+
 ## Constraints
 
 Constraints use the same [`Condition` type and struct](https://github.com/gardener/gardener/blob/master/pkg/apis/core/v1beta1/types_utils.go) type and struct as health check conditions but serve a different purpose: they carry **operational signals and informational state** that may gate or influence controller behavior, or that surface relevant cluster information to operators and users.
