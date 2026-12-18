@@ -107,6 +107,8 @@ type Values struct {
 	DefaultUnreachableTolerationSeconds *int64
 	// EventTTL is the amount of time to retain events.
 	EventTTL *metav1.Duration
+	// EndpointReconcilerDisabled states whether the kube-apiserver's built-in endpoint reconciler should be disabled.
+	EndpointReconcilerDisabled bool
 	// TLSMinVersion is the minimum TLS version accepted by the kube-apiserver.
 	TLSMinVersion *string
 	// ExternalHostname is the external hostname which should be exposed by the kube-apiserver.

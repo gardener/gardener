@@ -17,6 +17,7 @@ import (
 	"go.uber.org/mock/gomock"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	apiserverv1beta1 "k8s.io/apiserver/pkg/apis/apiserver/v1beta1"
@@ -26,6 +27,7 @@ import (
 	gardenletconfigv1alpha1 "github.com/gardener/gardener/pkg/apis/config/gardenlet/v1alpha1"
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
+	resourcesv1alpha1 "github.com/gardener/gardener/pkg/apis/resources/v1alpha1"
 	seedmanagementv1alpha1 "github.com/gardener/gardener/pkg/apis/seedmanagement/v1alpha1"
 	"github.com/gardener/gardener/pkg/client/kubernetes"
 	fakeclientmap "github.com/gardener/gardener/pkg/client/kubernetes/clientmap/fake"
@@ -40,6 +42,7 @@ import (
 	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
 	secretsmanager "github.com/gardener/gardener/pkg/utils/secrets/manager"
 	fakesecretsmanager "github.com/gardener/gardener/pkg/utils/secrets/manager/fake"
+	. "github.com/gardener/gardener/pkg/utils/test/matchers"
 )
 
 var _ = Describe("KubeAPIServer", func() {
@@ -288,6 +291,61 @@ var _ = Describe("KubeAPIServer", func() {
 				),
 			)
 		})
+
+		Describe("EndpointReconcilerDisabled", func() {
+			DescribeTable("should set EndpointReconcilerDisabled as expected",
+				func(prepTest func(), expected bool) {
+					if prepTest != nil {
+						prepTest()
+					}
+
+					kubeAPIServer, err := botanist.DefaultKubeAPIServer(ctx)
+					Expect(err).NotTo(HaveOccurred())
+					Expect(kubeAPIServer.GetValues().EndpointReconcilerDisabled).To(Equal(expected))
+				},
+
+				Entry("no need for internal DNS",
+					nil,
+					false,
+				),
+				Entry("no need for external DNS",
+					func() {
+						botanist.Shoot.GetInfo().Spec.DNS.Providers = []gardencorev1beta1.DNSProvider{{Type: new("unmanaged")}}
+						botanist.Shoot.ExternalClusterDomain = nil
+						botanist.Garden.InternalDomain = &gardenerutils.Domain{}
+					},
+					false,
+				),
+				Entry("both DNS needed",
+					func() {
+						botanist.Garden.InternalDomain = &gardenerutils.Domain{}
+						botanist.Shoot.ExternalDomain = &gardenerutils.Domain{}
+						botanist.Shoot.ExternalClusterDomain = new("some-domain")
+						botanist.Shoot.GetInfo().Spec.DNS = &gardencorev1beta1.DNS{
+							Domain:    new("some-domain"),
+							Providers: []gardencorev1beta1.DNSProvider{{}},
+						}
+					},
+					true,
+				),
+				Entry("both DNS needed for self-hosted shoot",
+					func() {
+						botanist.Garden.InternalDomain = &gardenerutils.Domain{}
+						botanist.Shoot.ExternalDomain = &gardenerutils.Domain{}
+						botanist.Shoot.ExternalClusterDomain = new("some-domain")
+						botanist.Shoot.GetInfo().Spec.DNS = &gardencorev1beta1.DNS{
+							Domain:    new("some-domain"),
+							Providers: []gardencorev1beta1.DNSProvider{{}},
+						}
+						botanist.Shoot.GetInfo().Spec.Provider.Workers = []gardencorev1beta1.Worker{{
+							Name:         "control-plane",
+							ControlPlane: &gardencorev1beta1.WorkerControlPlane{},
+						}}
+					},
+					false,
+				),
+			)
+		})
 	})
 
 	Describe("#DeployKubeAPIServer", func() {
@@ -407,6 +465,25 @@ var _ = Describe("KubeAPIServer", func() {
 							Domain:    new("some-domain"),
 							Providers: []gardencorev1beta1.DNSProvider{{}},
 						}
+					},
+					kubeapiserver.SNIConfig{
+						Enabled:          true,
+						AdvertiseAddress: apiServerClusterIP,
+					},
+				),
+				Entry("both DNS needed for self-hosted shoot",
+					func() {
+						botanist.Garden.InternalDomain = &gardenerutils.Domain{}
+						botanist.Shoot.ExternalDomain = &gardenerutils.Domain{}
+						botanist.Shoot.ExternalClusterDomain = new("some-domain")
+						botanist.Shoot.GetInfo().Spec.DNS = &gardencorev1beta1.DNS{
+							Domain:    new("some-domain"),
+							Providers: []gardencorev1beta1.DNSProvider{{}},
+						}
+						botanist.Shoot.GetInfo().Spec.Provider.Workers = []gardencorev1beta1.Worker{{
+							Name:         "control-plane",
+							ControlPlane: &gardencorev1beta1.WorkerControlPlane{},
+						}}
 					},
 					kubeapiserver.SNIConfig{
 						Enabled:          true,
@@ -671,5 +748,125 @@ users:
 			Expect(seedClient.Get(ctx, client.ObjectKeyFromObject(deployment), deployment)).To(Succeed())
 			Expect(deployment.Spec.Replicas).To(PointTo(Equal(int32(1))))
 		})
+	})
+
+	Describe("#DeployKubeAPIServerEndpoints", func() {
+		var (
+			managedResource *resourcesv1alpha1.ManagedResource
+			consistOf       func(...client.Object) OmegaMatcher
+
+			enableDNS = func() {
+				botanist.Garden.InternalDomain = &gardenerutils.Domain{}
+				botanist.Shoot.ExternalDomain = &gardenerutils.Domain{}
+				botanist.Shoot.ExternalClusterDomain = new("some-domain")
+				botanist.Shoot.GetInfo().Spec.DNS = &gardencorev1beta1.DNS{
+					Domain:    new("some-domain"),
+					Providers: []gardencorev1beta1.DNSProvider{{}},
+				}
+			}
+		)
+
+		BeforeEach(func() {
+			managedResource = &resourcesv1alpha1.ManagedResource{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      kubeAPIServerEndpointsManagedResourceName,
+					Namespace: controlPlaneNamespace,
+				},
+			}
+			consistOf = NewManagedResourceConsistOfObjectsMatcher(seedClient)
+		})
+
+		It("should delete the ManagedResource when shoot does not use DNS", func() {
+			existingSecret := &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "managedresource-shoot-core-kube-apiserver-endpoints-1234",
+					Namespace: controlPlaneNamespace,
+				},
+			}
+			managedResource.Spec.SecretRefs = []corev1.LocalObjectReference{{Name: existingSecret.Name}}
+			Expect(seedClient.Create(ctx, existingSecret)).To(Succeed())
+			Expect(seedClient.Create(ctx, managedResource)).To(Succeed())
+
+			Expect(botanist.DeployKubeAPIServerEndpoints(ctx)).To(Succeed())
+
+			Expect(seedClient.Get(ctx, client.ObjectKeyFromObject(managedResource), managedResource)).To(BeNotFoundError())
+			Expect(seedClient.Get(ctx, client.ObjectKeyFromObject(existingSecret), existingSecret)).To(BeNotFoundError())
+		})
+
+		It("should succeed when shoot does not use DNS and ManagedResource does not exist", func() {
+			Expect(botanist.DeployKubeAPIServerEndpoints(ctx)).To(Succeed())
+			Expect(seedClient.Get(ctx, client.ObjectKeyFromObject(managedResource), managedResource)).To(BeNotFoundError())
+		})
+
+		It("should return an error when APIServerClusterIP is invalid", func() {
+			enableDNS()
+			botanist.APIServerClusterIP = "not-an-ip"
+
+			Expect(botanist.DeployKubeAPIServerEndpoints(ctx)).To(MatchError(ContainSubstring(`failed parsing kube-apiserver cluster IP "not-an-ip"`)))
+		})
+
+		DescribeTable("should deploy the ManagedResource with keepObjects=true and expected Endpoints and EndpointSlice",
+			func(clusterIP, expectedIP string, expectedAddressType discoveryv1.AddressType) {
+				enableDNS()
+				botanist.APIServerClusterIP = clusterIP
+
+				Expect(botanist.DeployKubeAPIServerEndpoints(ctx)).To(Succeed())
+
+				Expect(seedClient.Get(ctx, client.ObjectKeyFromObject(managedResource), managedResource)).To(Succeed())
+				Expect(managedResource.Labels).To(Equal(map[string]string{"origin": "gardener"}))
+				Expect(managedResource.Spec.Class).To(BeNil())
+				Expect(managedResource.Spec.KeepObjects).To(PointTo(BeTrue()))
+				Expect(managedResource.Spec.InjectLabels).To(Equal(map[string]string{"shoot.gardener.cloud/no-cleanup": "true"}))
+				Expect(managedResource).To(consistOf(
+					&corev1.Endpoints{
+						ObjectMeta: metav1.ObjectMeta{
+							Name:      "kubernetes",
+							Namespace: metav1.NamespaceDefault,
+							Labels: map[string]string{
+								"endpointslice.kubernetes.io/skip-mirror": "true",
+							},
+						},
+						Subsets: []corev1.EndpointSubset{{
+							Addresses: []corev1.EndpointAddress{{
+								IP: expectedIP,
+							}},
+							Ports: []corev1.EndpointPort{{
+								Name:     "https",
+								Port:     443,
+								Protocol: corev1.ProtocolTCP,
+							}},
+						}},
+					},
+					&discoveryv1.EndpointSlice{
+						ObjectMeta: metav1.ObjectMeta{
+							Name:      "kubernetes",
+							Namespace: metav1.NamespaceDefault,
+							Labels: map[string]string{
+								"kubernetes.io/service-name": "kubernetes",
+							},
+							Annotations: map[string]string{
+								"resources.gardener.cloud/delete-on-invalid-update": "true",
+							},
+						},
+						AddressType: expectedAddressType,
+						Endpoints: []discoveryv1.Endpoint{{
+							Addresses: []string{expectedIP},
+							Conditions: discoveryv1.EndpointConditions{
+								Ready: new(true),
+							},
+						}},
+						Ports: []discoveryv1.EndpointPort{{
+							Name:     new("https"),
+							Port:     new(int32(443)),
+							Protocol: new(corev1.ProtocolTCP),
+						}},
+					},
+				))
+			},
+
+			Entry("IPv4 address", "240.168.102.23", "240.168.102.23", discoveryv1.AddressTypeIPv4),
+			Entry("IPv6 address", "2001:db8::1", "2001:db8::1", discoveryv1.AddressTypeIPv6),
+			Entry("NAT64 translated IPv6 address is canonicalized", "64:ff9b:1::10.0.0.1", "64:ff9b:1::a00:1", discoveryv1.AddressTypeIPv6),
+		)
 	})
 })
