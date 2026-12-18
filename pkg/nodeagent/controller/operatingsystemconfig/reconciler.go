@@ -144,6 +144,10 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 	secret := &corev1.Secret{}
 	if err := r.Client.Get(ctx, request.NamespacedName, secret); err != nil {
 		if apierrors.IsNotFound(err) {
+			if request.Name == r.Config.SecretName {
+				log.Error(err, "OperatingSystemConfig secret not found, requeuing", "requeueAfter", r.Config.SyncPeriod.Duration)
+				return reconcile.Result{RequeueAfter: r.Config.SyncPeriod.Duration}, nil
+			}
 			log.V(1).Info("Object is gone, stop reconciling")
 			return reconcile.Result{}, nil
 		}

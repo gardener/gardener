@@ -73,6 +73,15 @@ func (r *Reconciler) AddToManager(ctx context.Context, mgr manager.Manager) erro
 	controller := builder.
 		ControllerManagedBy(mgr).
 		Named(ControllerName).
+		WatchesRawSource(
+			source.Func(func(_ context.Context, q workqueue.TypedRateLimitingInterface[reconcile.Request]) error {
+				q.Add(reconcile.Request{NamespacedName: types.NamespacedName{
+					Name:      r.Config.SecretName,
+					Namespace: metav1.NamespaceSystem,
+				}})
+				return nil
+			}),
+		).
 		Watches(
 			&corev1.Secret{},
 			r.EnqueueWithJitterDelay(ctx, log.WithName("reconciliation-delayer")),

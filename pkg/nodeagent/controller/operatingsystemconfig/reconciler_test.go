@@ -18,15 +18,19 @@ import (
 	"github.com/go-logr/logr"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/gbytes"
 	. "github.com/onsi/gomega/gstruct"
 	"github.com/spf13/afero"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
 	"k8s.io/component-base/version"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/event"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	logzap "sigs.k8s.io/controller-runtime/pkg/log/zap"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/yaml"
 
@@ -36,6 +40,7 @@ import (
 	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
 	"github.com/gardener/gardener/pkg/client/kubernetes"
 	kubeletcomponent "github.com/gardener/gardener/pkg/component/extensions/operatingsystemconfig/original/components/kubelet"
+	"github.com/gardener/gardener/pkg/logger"
 	healthcheckcontroller "github.com/gardener/gardener/pkg/nodeagent/controller/healthcheck"
 	fakedbus "github.com/gardener/gardener/pkg/nodeagent/dbus/fake"
 	"github.com/gardener/gardener/pkg/utils"
@@ -113,6 +118,51 @@ kind: Config
 
 		kubeletCertPath = filepath.Join(kubeletcomponent.PathKubeletDirectory, "pki", "kubelet-client-current.pem")
 		kubeletCertDir = filepath.Join(kubeletcomponent.PathKubeletDirectory, "pki")
+	})
+
+	Context("Reconcile", func() {
+		var (
+			request    reconcile.Request
+			logBuffer  *gbytes.Buffer
+			syncPeriod = 10 * time.Minute
+		)
+
+		BeforeEach(func() {
+			logBuffer = gbytes.NewBuffer()
+			ctx = logf.IntoContext(ctx, logger.MustNewZapLogger(logger.InfoLevel, logger.FormatJSON, logzap.WriteTo(logBuffer)))
+
+			reconciler.Config = nodeagentconfigv1alpha1.OperatingSystemConfigControllerConfig{
+				SecretName: "gardener-node-agent-osc",
+				SyncPeriod: &metav1.Duration{Duration: syncPeriod},
+			}
+			reconciler.HostName = "test-host"
+			reconciler.NodeName = node.Name
+			reconciler.CancelContext = func() {}
+		})
+
+		It("should log an error and requeue when the expected OSC secret does not exist", func() {
+			request = reconcile.Request{NamespacedName: types.NamespacedName{
+				Name:      "gardener-node-agent-osc",
+				Namespace: metav1.NamespaceSystem,
+			}}
+
+			result, err := reconciler.Reconcile(ctx, request)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(result).To(Equal(reconcile.Result{RequeueAfter: syncPeriod}))
+			Expect(logBuffer).To(gbytes.Say(`"level":"error".*"msg":"OperatingSystemConfig secret not found, requeuing"`))
+		})
+
+		It("should neither log an error nor requeue when an unrelated secret does not exist", func() {
+			request = reconcile.Request{NamespacedName: types.NamespacedName{
+				Name:      "some-other-secret",
+				Namespace: metav1.NamespaceSystem,
+			}}
+
+			result, err := reconciler.Reconcile(ctx, request)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(result).To(Equal(reconcile.Result{}))
+			Expect(logBuffer.Contents()).NotTo(ContainSubstring("OperatingSystemConfig secret not found"))
+		})
 	})
 
 	Context("#GetOSVersion", func() {
