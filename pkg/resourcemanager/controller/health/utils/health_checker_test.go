@@ -5,9 +5,12 @@
 package utils_test
 
 import (
+	victoriametricsv1 "github.com/VictoriaMetrics/operator/api/operator/v1"
+	victoriametricsv1beta1 "github.com/VictoriaMetrics/operator/api/operator/v1beta1"
 	certv1alpha1 "github.com/gardener/cert-management/pkg/apis/cert/v1alpha1"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	otelv1beta1 "github.com/open-telemetry/opentelemetry-operator/apis/v1beta1"
 	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
@@ -566,6 +569,64 @@ var _ = Describe("CheckHealth", func() {
 					Annotations: map[string]string{
 						resourcesv1alpha1.SkipHealthCheck: "true",
 					},
+				},
+			}
+		})
+
+		testSuite()
+	})
+
+	Context("VLSingle", func() {
+		BeforeEach(func() {
+			healthy = &victoriametricsv1.VLSingle{
+				Status: victoriametricsv1.VLSingleStatus{
+					StatusMetadata: victoriametricsv1beta1.StatusMetadata{UpdateStatus: victoriametricsv1beta1.UpdateStatusOperational},
+				},
+			}
+
+			unhealthy = &victoriametricsv1.VLSingle{
+				Status: victoriametricsv1.VLSingleStatus{
+					StatusMetadata: victoriametricsv1beta1.StatusMetadata{UpdateStatus: victoriametricsv1beta1.UpdateStatusFailed},
+				},
+			}
+
+			unhealthyWithSkipHealthCheckAnnotation = &victoriametricsv1.VLSingle{
+				ObjectMeta: metav1.ObjectMeta{
+					Annotations: map[string]string{
+						resourcesv1alpha1.SkipHealthCheck: "true",
+					},
+				},
+				Status: victoriametricsv1.VLSingleStatus{
+					StatusMetadata: victoriametricsv1beta1.StatusMetadata{UpdateStatus: victoriametricsv1beta1.UpdateStatusFailed},
+				},
+			}
+		})
+
+		testSuite()
+	})
+
+	Context("OpenTelemetryCollector", func() {
+		BeforeEach(func() {
+			healthy = &otelv1beta1.OpenTelemetryCollector{
+				Status: otelv1beta1.OpenTelemetryCollectorStatus{
+					Scale: otelv1beta1.ScaleSubresourceStatus{StatusReplicas: "1/1"},
+				},
+			}
+
+			unhealthy = &otelv1beta1.OpenTelemetryCollector{
+				Status: otelv1beta1.OpenTelemetryCollectorStatus{
+					Scale: otelv1beta1.ScaleSubresourceStatus{StatusReplicas: "0/1"},
+				},
+			}
+
+			unhealthyWithSkipHealthCheckAnnotation = &otelv1beta1.OpenTelemetryCollector{
+				ObjectMeta: metav1.ObjectMeta{
+					Annotations: map[string]string{
+						resourcesv1alpha1.SkipHealthCheck: "true",
+					},
+				},
+				Status: otelv1beta1.OpenTelemetryCollectorStatus{
+					Scale: otelv1beta1.ScaleSubresourceStatus{StatusReplicas: "0/1"},
 				},
 			}
 		})
