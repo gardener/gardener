@@ -251,7 +251,7 @@ var _ = Describe("Seed Care Control", func() {
 		})
 
 		Describe("kstatus condition preservation", func() {
-			// The care controller must not touch Reconciling or Stalled conditions because those are owned by the seed reconciler.
+			// The care controller must not touch kstatus Reconciling condition because that is owned by the seed reconciler.
 			BeforeEach(func() {
 				seed = &gardencorev1beta1.Seed{
 					ObjectMeta: metav1.ObjectMeta{Name: seedName},
@@ -313,7 +313,6 @@ var _ = Describe("Seed Care Control", func() {
 				Expect(updated.Status.Conditions).To(ConsistOf(healthCondition, kstatusCondition))
 			},
 				Entry("Reconciling=True", gardencorev1beta1.ConditionReconciling),
-				Entry("Stalled=True", gardencorev1beta1.ConditionStalled),
 			)
 
 			DescribeTable("preserves pre-existing kstatus conditions updated by the seed reconciler immediately before the care status patch", func(conditionType gardencorev1beta1.ConditionType) {
@@ -359,46 +358,7 @@ var _ = Describe("Seed Care Control", func() {
 				Expect(updated.Status.Conditions).To(ConsistOf(kstatusCondition, healthCondition))
 			},
 				Entry("Reconciling=True", gardencorev1beta1.ConditionReconciling),
-				Entry("Stalled=True", gardencorev1beta1.ConditionStalled),
 			)
-
-			It("preserves Stalled=True when the health check returns conditions", func() {
-				patch := client.MergeFrom(seed.DeepCopy())
-				seed.Status.Conditions = []gardencorev1beta1.Condition{
-					{
-						Type:               gardencorev1beta1.ConditionStalled,
-						Status:             gardencorev1beta1.ConditionTrue,
-						Reason:             "Error",
-						Message:            "reconcile error",
-						LastTransitionTime: metav1.NewTime(fakeClock.Now()),
-						LastUpdateTime:     metav1.NewTime(fakeClock.Now()),
-					},
-				}
-				Expect(gardenClient.Status().Patch(ctx, seed, patch)).To(Succeed())
-
-				DeferCleanup(test.WithVars(&NewHealthCheck,
-					healthCheckFunc(func(_ SeedConditions) []gardencorev1beta1.Condition {
-						return []gardencorev1beta1.Condition{
-							{
-								Type:   gardencorev1beta1.SeedSystemComponentsHealthy,
-								Status: gardencorev1beta1.ConditionTrue,
-								Reason: "AllHealthy",
-							},
-						}
-					}),
-				))
-
-				Expect(reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: client.ObjectKey{Name: seedName}})).
-					To(Equal(reconcile.Result{RequeueAfter: careSyncPeriod}))
-
-				updated := &gardencorev1beta1.Seed{}
-				Expect(gardenClient.Get(ctx, client.ObjectKey{Name: seedName}, updated)).To(Succeed())
-
-				Expect(updated.Status.Conditions).To(ContainElement(MatchFields(IgnoreExtras, Fields{
-					"Type":   Equal(gardencorev1beta1.ConditionStalled),
-					"Status": Equal(gardencorev1beta1.ConditionTrue),
-				})), "care controller must not remove Stalled condition set by the reconciler")
-			})
 		})
 	})
 })

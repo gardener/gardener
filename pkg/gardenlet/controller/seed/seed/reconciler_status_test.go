@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package seed_test
+package seed
 
 import (
 	"context"
@@ -16,7 +16,6 @@ import (
 	testclock "k8s.io/utils/clock/testing"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
-	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -24,17 +23,15 @@ import (
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	"github.com/gardener/gardener/pkg/client/kubernetes"
 	fakekubernetes "github.com/gardener/gardener/pkg/client/kubernetes/fake"
-	seedcontroller "github.com/gardener/gardener/pkg/gardenlet/controller/seed/seed"
 )
 
 var _ = Describe("Seed reconciler kstatus conditions", func() {
 	var (
-		ctx           context.Context
-		gardenClient  client.Client
-		reconciler    *seedcontroller.Reconciler
-		seed          *gardencorev1beta1.Seed
-		fakeClock     *testclock.FakeClock
-		statusUpdates []gardencorev1beta1.SeedStatus
+		ctx          context.Context
+		gardenClient client.Client
+		reconciler   *Reconciler
+		seed         *gardencorev1beta1.Seed
+		fakeClock    *testclock.FakeClock
 	)
 
 	BeforeEach(func() {
@@ -42,7 +39,6 @@ var _ = Describe("Seed reconciler kstatus conditions", func() {
 		logf.IntoContext(ctx, logr.Discard())
 
 		fakeClock = testclock.NewFakeClock(time.Now())
-		statusUpdates = nil
 
 		seed = &gardencorev1beta1.Seed{
 			ObjectMeta: metav1.ObjectMeta{
@@ -54,19 +50,9 @@ var _ = Describe("Seed reconciler kstatus conditions", func() {
 		gardenClient = fakeclient.NewClientBuilder().
 			WithScheme(kubernetes.GardenScheme).
 			WithStatusSubresource(&gardencorev1beta1.Seed{}).
-			WithInterceptorFuncs(interceptor.Funcs{
-				SubResourceUpdate: func(ctx context.Context, c client.Client, subResourceName string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
-					if subResourceName == "status" {
-						if s, ok := obj.(*gardencorev1beta1.Seed); ok {
-							statusUpdates = append(statusUpdates, *s.Status.DeepCopy())
-						}
-					}
-					return c.SubResource(subResourceName).Update(ctx, obj, opts...)
-				},
-			}).
 			Build()
 
-		reconciler = &seedcontroller.Reconciler{
+		reconciler = &Reconciler{
 			GardenClient: gardenClient,
 			SeedClientSet: fakekubernetes.NewClientSetBuilder().
 				WithClient(fakeclient.NewClientBuilder().WithScheme(kubernetes.SeedScheme).Build()).
@@ -92,8 +78,38 @@ var _ = Describe("Seed reconciler kstatus conditions", func() {
 		Expect(gardenClient.Create(ctx, seed)).To(Succeed())
 	})
 
-	Describe("on reconciliation start it errors", func() {
-		It("sets Reconciling=True then transitions to Stalled=True; ObservedGeneration is bumped", func() {
+	Describe("reconciliation start and success", func() {
+		It("sets Reconciling=True when the reconciler starts reconciling and removes the condition upon a successful reconcile", func() {
+			Expect(reconciler.updateStatusOperationStart(ctx, seed, gardencorev1beta1.LastOperationTypeReconcile)).To(Succeed())
+
+			updated := &gardencorev1beta1.Seed{}
+			Expect(gardenClient.Get(ctx, client.ObjectKeyFromObject(seed), updated)).To(Succeed())
+
+			By("ObservedGeneration must equal Generation")
+			Expect(updated.Status.ObservedGeneration).To(Equal(seed.Generation))
+
+			By("Reconciling must be True when the reconciler starts reconciling")
+			Expect(updated.Status.Conditions).To(ContainElement(MatchFields(IgnoreExtras, Fields{
+				"Type":   Equal(gardencorev1beta1.ConditionReconciling),
+				"Status": Equal(gardencorev1beta1.ConditionTrue),
+			})))
+
+			Expect(reconciler.updateStatusOperationSuccess(ctx, updated, gardencorev1beta1.LastOperationTypeReconcile)).To(Succeed())
+
+			Expect(gardenClient.Get(ctx, client.ObjectKeyFromObject(seed), updated)).To(Succeed())
+
+			By("ObservedGeneration must equal Generation")
+			Expect(updated.Status.ObservedGeneration).To(Equal(seed.Generation))
+
+			By("Reconciling condition must be removed upon a successful reconcile")
+			Expect(updated.Status.Conditions).NotTo(ContainElement(MatchFields(IgnoreExtras, Fields{
+				"Type": Equal(gardencorev1beta1.ConditionReconciling),
+			})))
+		})
+	})
+
+	Describe("transient reconciliation failures", func() {
+		It("persists Reconciling=True condition across transient failures and removes it upon a successful reconciliation run", func() {
 			result, err := reconciler.Reconcile(ctx, reconcile.Request{
 				NamespacedName: client.ObjectKey{Name: seed.Name},
 			})
@@ -103,91 +119,41 @@ var _ = Describe("Seed reconciler kstatus conditions", func() {
 			updated := &gardencorev1beta1.Seed{}
 			Expect(gardenClient.Get(ctx, client.ObjectKeyFromObject(seed), updated)).To(Succeed())
 
-			By("ObservedGeneration must equal Generation (set during updateStatusOperationStart)")
+			By("ObservedGeneration must equal Generation")
 			Expect(updated.Status.ObservedGeneration).To(Equal(seed.Generation))
 
-			By("Reconciling condition must be absent (removed by updateStatusOperationError)")
-			Expect(updated.Status.Conditions).NotTo(ContainElement(MatchFields(IgnoreExtras, Fields{
-				"Type": Equal(gardencorev1beta1.ConditionReconciling),
-			})))
+			By("LastOperation.State must be Error")
+			Expect(updated.Status.LastOperation).NotTo(BeNil())
+			Expect(updated.Status.LastOperation.State).To(Equal(gardencorev1beta1.LastOperationStateError))
 
-			By("Stalled condition must be True (set by updateStatusOperationError)")
+			By("Reconciling condition must be set to True despite the transient reconciliation failure")
 			Expect(updated.Status.Conditions).To(ContainElement(MatchFields(IgnoreExtras, Fields{
-				"Type":   Equal(gardencorev1beta1.ConditionStalled),
-				"Status": Equal(gardencorev1beta1.ConditionTrue),
-			})))
-		})
-	})
-
-	Describe("kstatus condition isolation: stale Stalled is replaced on next error", func() {
-		It("a stale Stalled condition is replaced when a new error occurs", func() {
-			patch := client.MergeFrom(seed.DeepCopy())
-			seed.Status.Conditions = []gardencorev1beta1.Condition{
-				{
-					Type:               gardencorev1beta1.ConditionStalled,
-					Status:             gardencorev1beta1.ConditionTrue,
-					Reason:             "Error",
-					Message:            "old error from previous reconcile",
-					LastTransitionTime: metav1.NewTime(fakeClock.Now()),
-					LastUpdateTime:     metav1.NewTime(fakeClock.Now()),
-				},
-			}
-			Expect(gardenClient.Status().Patch(ctx, seed, patch)).To(Succeed())
-
-			_, _ = reconciler.Reconcile(ctx, reconcile.Request{
-				NamespacedName: client.ObjectKey{Name: seed.Name},
-			})
-
-			updated := &gardencorev1beta1.Seed{}
-			Expect(gardenClient.Get(ctx, client.ObjectKeyFromObject(seed), updated)).To(Succeed())
-
-			var stalledCond *gardencorev1beta1.Condition
-			for i := range updated.Status.Conditions {
-				if updated.Status.Conditions[i].Type == gardencorev1beta1.ConditionStalled {
-					stalledCond = &updated.Status.Conditions[i]
-					break
-				}
-			}
-			Expect(stalledCond).NotTo(BeNil())
-			Expect(stalledCond.Message).NotTo(Equal("old error from previous reconcile"),
-				"Stalled must have been cleared by start and re-set with the current error")
-		})
-	})
-
-	Describe("when previously Stalled=True", func() {
-		It("removes the Stalled condition and sets Reconciling=True upon a subsequent reconciliation run", func() {
-			patch := client.MergeFrom(seed.DeepCopy())
-			seed.Status.Conditions = []gardencorev1beta1.Condition{
-				{
-					Type:               gardencorev1beta1.ConditionStalled,
-					Status:             gardencorev1beta1.ConditionTrue,
-					Reason:             "Error",
-					Message:            "previous error",
-					LastTransitionTime: metav1.NewTime(fakeClock.Now()),
-					LastUpdateTime:     metav1.NewTime(fakeClock.Now()),
-				},
-			}
-			Expect(gardenClient.Status().Patch(ctx, seed, patch)).To(Succeed())
-
-			_, _ = reconciler.Reconcile(ctx, reconcile.Request{
-				NamespacedName: client.ObjectKey{Name: seed.Name},
-			})
-
-			Expect(statusUpdates).NotTo(BeEmpty())
-			initialStatus := statusUpdates[0]
-
-			By("ObservedGeneration must equal Generation")
-			Expect(initialStatus.ObservedGeneration).To(Equal(seed.Generation))
-
-			By("Stalled must be absent upon reconciliation run")
-			Expect(initialStatus.Conditions).NotTo(ContainElement(MatchFields(IgnoreExtras, Fields{
-				"Type": Equal(gardencorev1beta1.ConditionStalled),
-			})))
-
-			By("Reconciling must be True upon reconciliation run")
-			Expect(initialStatus.Conditions).To(ContainElement(MatchFields(IgnoreExtras, Fields{
 				"Type":   Equal(gardencorev1beta1.ConditionReconciling),
 				"Status": Equal(gardencorev1beta1.ConditionTrue),
+			})))
+
+			By("Reconciling condition persists across subsequent transient failures")
+			result, err = reconciler.Reconcile(ctx, reconcile.Request{
+				NamespacedName: client.ObjectKey{Name: seed.Name},
+			})
+			Expect(err).To(HaveOccurred())
+			Expect(result).To(Equal(reconcile.Result{}))
+
+			Expect(gardenClient.Get(ctx, client.ObjectKeyFromObject(seed), updated)).To(Succeed())
+			Expect(updated.Status.LastOperation.State).To(Equal(gardencorev1beta1.LastOperationStateError))
+			Expect(updated.Status.Conditions).To(ContainElement(MatchFields(IgnoreExtras, Fields{
+				"Type":   Equal(gardencorev1beta1.ConditionReconciling),
+				"Status": Equal(gardencorev1beta1.ConditionTrue),
+			})))
+
+			By("Reconciling condition is removed upon a successful reconciliation run")
+			Expect(reconciler.updateStatusOperationSuccess(ctx, updated, gardencorev1beta1.LastOperationTypeReconcile)).To(Succeed())
+
+			Expect(gardenClient.Get(ctx, client.ObjectKeyFromObject(seed), updated)).To(Succeed())
+
+			Expect(updated.Status.LastOperation.State).To(Equal(gardencorev1beta1.LastOperationStateSucceeded))
+			Expect(updated.Status.Conditions).NotTo(ContainElement(MatchFields(IgnoreExtras, Fields{
+				"Type": Equal(gardencorev1beta1.ConditionReconciling),
 			})))
 		})
 	})
