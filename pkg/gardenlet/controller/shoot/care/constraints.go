@@ -537,7 +537,16 @@ func (c *Constraint) checkIfAutomaticCredentialsRotationPossible() (gardencorev1
 			"The ETCD encryption key rotation period has not yet passed."
 	}
 
-	if IsShootHibernatedDuringNextMaintenanceWindow(shoot, c.clock.Now()) {
+	switch ShootHibernationStateDuringNextMaintenanceWindow(shoot, c.clock.Now()) {
+	case MaintenanceWindowHibernatedNoWakeUp:
+		return gardencorev1beta1.ConditionFalse,
+			"WakeUpRequiredForRotation",
+			"The ETCD encryption key rotation is overdue, but the Shoot is hibernated and no wake-up is scheduled " +
+				"before the next maintenance window. The rotation waits until the Shoot is awake. " +
+				"Changing the maintenance window does not help. " +
+				"Wake the Shoot up, or add a hibernation schedule that wakes it before a maintenance window " +
+				"and does not hibernate it again within that window."
+	case MaintenanceWindowHibernatedBySchedule:
 		return gardencorev1beta1.ConditionFalse,
 			"MaintenanceWindowDuringHibernation",
 			"The ETCD encryption key rotation is overdue, " +

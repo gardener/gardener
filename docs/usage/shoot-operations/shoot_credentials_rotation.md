@@ -348,7 +348,7 @@ The encryption key has no expiration date.
 **Unless automatic credentials rotation is enabled, it is the responsibility of the end-user to regularly rotate those credentials.**
 Refer to [Automatic Credentials Rotation](../shoot/shoot_maintenance.md#automatic-credentials-rotation) for instructions on enabling automatic rotation for etcd encryption key.
 
-Automatic ETCD encryption key rotation requires a running ETCD and `kube-apiserver`, so it is skipped while the Shoot is hibernated or waking up. If an overdue automatic rotation cannot run during the next maintenance window because of the hibernation schedule, Gardener reports the `AutomaticCredentialsRotationPossible` constraint in the Shoot status. Adjust the maintenance window or hibernation schedule so that maintenance runs while the Shoot is awake.
+Automatic ETCD encryption key rotation requires a running ETCD and `kube-apiserver`, so it is skipped while the Shoot is hibernated or waking up. If an overdue automatic rotation cannot run during the next maintenance window, Gardener reports the `AutomaticCredentialsRotationPossible` constraint in the Shoot status. When the Shoot is hibernated without a scheduled wake-up, wake it up or add a wake-up schedule. When a hibernation schedule conflicts with the maintenance window, adjust the maintenance window or hibernation schedule.
 
 The rotation happens in three stages:
 
