@@ -928,42 +928,98 @@ var _ = Describe("health check", func() {
 				Expect(err).To(MatchError(ContainSubstring("not enough ready worker nodes registered in the cluster")))
 			})
 
-			It("should return an error when the only registered node is ready but unschedulable (cordoned)", func() {
-				machineList := &machinev1alpha1.MachineList{
-					Items: []machinev1alpha1.Machine{
-						{
-							ObjectMeta: metav1.ObjectMeta{GenerateName: "obj-", Namespace: controlPlaneNamespace},
-							Status: machinev1alpha1.MachineStatus{
-								CurrentStatus: machinev1alpha1.CurrentStatus{Phase: machinev1alpha1.MachineRunning},
-							},
+			Context("ready but cordoned node", func() {
+				const nodeName = "foo"
+
+				var (
+					machine               *machinev1alpha1.Machine
+					node                  *corev1.Node
+					machineDeploymentList *machinev1alpha1.MachineDeploymentList
+				)
+
+				BeforeEach(func() {
+					machine = &machinev1alpha1.Machine{
+						ObjectMeta: metav1.ObjectMeta{
+							Name:      "machine",
+							Namespace: controlPlaneNamespace,
+							Labels:    map[string]string{"node": nodeName},
 						},
-					},
-				}
-				for _, machine := range machineList.Items {
-					Expect(fakeClient.Create(ctx, &machine)).To(Succeed())
-				}
-				// One node is registered and Ready but cordoned (unschedulable) - it must NOT count as ready+schedulable.
-				nodeList := []*corev1.Node{
-					{
-						Spec: corev1.NodeSpec{Unschedulable: true},
+						Status: machinev1alpha1.MachineStatus{
+							CurrentStatus: machinev1alpha1.CurrentStatus{Phase: machinev1alpha1.MachineRunning},
+						},
+					}
+					node = &corev1.Node{
+						ObjectMeta: metav1.ObjectMeta{Name: nodeName},
+						Spec:       corev1.NodeSpec{Unschedulable: true},
 						Status: corev1.NodeStatus{
 							Conditions: []corev1.NodeCondition{
 								{Type: corev1.NodeReady, Status: corev1.ConditionTrue},
 							},
 						},
-					},
-				}
-				machineDeploymentList := &machinev1alpha1.MachineDeploymentList{
-					Items: []machinev1alpha1.MachineDeployment{
-						{
-							ObjectMeta: metav1.ObjectMeta{GenerateName: "deploy", Namespace: controlPlaneNamespace},
-							Spec:       machinev1alpha1.MachineDeploymentSpec{Replicas: int32(1)},
+					}
+					machineDeploymentList = &machinev1alpha1.MachineDeploymentList{
+						Items: []machinev1alpha1.MachineDeployment{
+							{
+								ObjectMeta: metav1.ObjectMeta{GenerateName: "deploy", Namespace: controlPlaneNamespace},
+								Spec:       machinev1alpha1.MachineDeploymentSpec{Replicas: int32(1)},
+							},
 						},
-					},
-				}
-				msg, err := CheckNodesScaling(ctx, fakeClient, nodeList, machineDeploymentList, controlPlaneNamespace)
-				Expect(msg).To(Equal("NodesRollOutScalingUp"))
-				Expect(err).To(MatchError(ContainSubstring("not enough ready worker nodes registered in the cluster")))
+					}
+				})
+
+				It("should not return an error when the machine is running", func() {
+					Expect(fakeClient.Create(ctx, machine)).To(Succeed())
+
+					msg, err := CheckNodesScaling(ctx, fakeClient, []*corev1.Node{node}, machineDeploymentList, controlPlaneNamespace)
+					Expect(msg).To(BeEmpty())
+					Expect(err).NotTo(HaveOccurred())
+				})
+
+				It("should not return an error when the in-place update of the node was successful", func() {
+					Expect(fakeClient.Create(ctx, machine)).To(Succeed())
+					node.Status.Conditions = append(node.Status.Conditions, corev1.NodeCondition{Type: machinev1alpha1.NodeInPlaceUpdate, Status: corev1.ConditionTrue, Reason: machinev1alpha1.UpdateSuccessful})
+
+					msg, err := CheckNodesScaling(ctx, fakeClient, []*corev1.Node{node}, machineDeploymentList, controlPlaneNamespace)
+					Expect(msg).To(BeEmpty())
+					Expect(err).NotTo(HaveOccurred())
+				})
+
+				It("should return an error when the machine is not found", func() {
+					machine.Labels["node"] = "bar"
+					Expect(fakeClient.Create(ctx, machine)).To(Succeed())
+
+					msg, err := CheckNodesScaling(ctx, fakeClient, []*corev1.Node{node}, machineDeploymentList, controlPlaneNamespace)
+					Expect(msg).To(Equal("NodesRollOutScalingUp"))
+					Expect(err).To(MatchError(ContainSubstring("not enough ready worker nodes registered in the cluster (0/1)")))
+				})
+
+				It("should return an error when the machine is being deleted", func() {
+					machine.Finalizers = []string{"in-deletion"}
+					Expect(fakeClient.Create(ctx, machine)).To(Succeed())
+					Expect(fakeClient.Delete(ctx, machine)).To(Succeed())
+
+					msg, err := CheckNodesScaling(ctx, fakeClient, []*corev1.Node{node}, machineDeploymentList, controlPlaneNamespace)
+					Expect(msg).To(Equal("NodesRollOutScalingUp"))
+					Expect(err).To(MatchError(ContainSubstring("not enough ready worker nodes registered in the cluster (0/1)")))
+				})
+
+				It("should return an error when the node is drained for an in-place update", func() {
+					Expect(fakeClient.Create(ctx, machine)).To(Succeed())
+					node.Status.Conditions = append(node.Status.Conditions, corev1.NodeCondition{Type: machinev1alpha1.NodeInPlaceUpdate, Status: corev1.ConditionTrue, Reason: machinev1alpha1.SelectedForUpdate})
+
+					msg, err := CheckNodesScaling(ctx, fakeClient, []*corev1.Node{node}, machineDeploymentList, controlPlaneNamespace)
+					Expect(msg).To(Equal("NodesRollOutScalingUp"))
+					Expect(err).To(MatchError(ContainSubstring("not enough ready worker nodes registered in the cluster (0/1)")))
+				})
+
+				It("should return an error when the machine is updated in-place", func() {
+					machine.Status.CurrentStatus.Phase = machinev1alpha1.MachineInPlaceUpdating
+					Expect(fakeClient.Create(ctx, machine)).To(Succeed())
+
+					msg, err := CheckNodesScaling(ctx, fakeClient, []*corev1.Node{node}, machineDeploymentList, controlPlaneNamespace)
+					Expect(msg).To(Equal("NodesRollOutScalingUp"))
+					Expect(err).To(MatchError(ContainSubstring("erroneous")))
+				})
 			})
 
 			It("should return progressing when detecting a regular scale up (pending status)", func() {
