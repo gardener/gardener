@@ -185,17 +185,6 @@ Without this, the default pool would span the full pod network and Calico would 
 
 ### cloud-controller-manager-local
 
-`Services` of type `LoadBalancer` in the local setup are handled by `cloud-controller-manager-local`, a dedicated cloud controller manager implementing the Kubernetes [`cloudprovider.LoadBalancer`](https://pkg.go.dev/k8s.io/cloud-provider#LoadBalancer) interface.
-
-For each `LoadBalancer` service, the cloud controller manager creates a Docker container running [envoy](https://www.envoyproxy.io/) as a Layer 4 proxy.
-The envoy container is connected to the `kind` Docker network and proxies traffic from external IPs to the Kubernetes node ports of the service.
-
-Load balancer IPs are allocated from dedicated CIDR ranges:
-- Internal IPs (within the `kind` network): `172.18.0.224/27` (IPv4), `fd00:10::e0/123` (IPv6)
-- External IPs (bound on the host): `172.18.255.224/27` (IPv4), `fd00:ff::e0/123` (IPv6)
-
-The external IPs are added to the loopback interface of the host machine by `dev-setup/kind.sh up`, making `LoadBalancer` services (e.g., `istio-ingressgateway` and bastion services) reachable from the host.
-
 The cloud-controller-manager is used for both the kind cluster (started automatically during `make kind*-up`) and for the shoot clusters (deployed by provider-local's [`ControlPlane` controller](#controlplane)).
 For the shoot clusters, the cloud-controller-manager is configured to talk to the shoot's API server using a shoot access secret.
 Additionally, it also uses the in-cluster credentials (ServiceAccount in the seed cluster) to look up the machine pods corresponding to the shoot `Node` objects.
@@ -207,6 +196,21 @@ The infrastructure cluster of provider-local (the kind cluster hosting the machi
 Hence, the `ControlPlane` controller deploys the `allow-to-kind-network` `NetworkPolicy` to the shoot's control plane namespace, which allows the cloud-controller-manager and machine-controller-manager pods (labeled with `networking.gardener.cloud/to-kind-network=allowed`) to talk to the API server of the infrastructure cluster.
 The policy allows egress to the `kind` network and to the "load balancer" IPs bound on the host (`172.18.255.0/24`, `fd00:ff::/64`), as the API server of the infrastructure cluster might be exposed by the gind apiserver load balancer (`172.18.255.123`), e.g., if the seed is a self-hosted shoot with unmanaged infrastructure.
 
+#### LoadBalancer
+
+`Services` of type `LoadBalancer` in the local setup are handled by `cloud-controller-manager-local`, a dedicated cloud controller manager implementing the Kubernetes [`cloudprovider.LoadBalancer`](https://pkg.go.dev/k8s.io/cloud-provider#LoadBalancer) interface.
+
+For each `LoadBalancer` service, the cloud controller manager creates a Docker container running [envoy](https://www.envoyproxy.io/) as a Layer 4 proxy.
+The envoy container is connected to the `kind` Docker network and proxies traffic from external IPs to the Kubernetes node ports of the service.
+
+Load balancer IPs are allocated from dedicated CIDR ranges:
+- Internal IPs (within the `kind` network): `172.18.0.224/27` (IPv4), `fd00:10::e0/123` (IPv6)
+- External IPs (bound on the host): `172.18.255.224/27` (IPv4), `fd00:ff::e0/123` (IPv6)
+
+The external IPs are added to the loopback interface of the host machine by `dev-setup/kind.sh up`, making `LoadBalancer` services (e.g., `istio-ingressgateway` and bastion services) reachable from the host.
+
+#### Instances
+
 For shoot clusters with managed infrastructure, `cloud-controller-manager-local` additionally implements the [`cloudprovider.InstancesV2`](https://pkg.go.dev/k8s.io/cloud-provider#InstancesV2) interface, which enables the upstream `cloud-node` and `cloud-node-lifecycle` controllers.
 A shoot `Node` is backed by the machine pod with the same name in the runtime cluster (see [machine-controller-manager-provider-local](#machine-controller-manager-provider-local)).
 The node controller initializes new `Node`s (which are registered with the `node.cloudprovider.kubernetes.io/uninitialized` taint because kubelet runs with `--cloud-provider=external`) by setting `.spec.providerID` to the machine pod name (which is also what the machine provider reports for the `Machine`, as required by cluster-autoscaler), the node addresses (the machine pod IPs), and the `topology.kubernetes.io/{zone,region}` and `node.kubernetes.io/instance-type` labels.
@@ -215,6 +219,29 @@ The well-known `topology.kubernetes.io/*` label keys cannot be used for this pur
 The node lifecycle controller deletes `Node` objects whose machine pod no longer exists.
 
 The node controller is disabled when `cloud-controller-manager-local` runs for the kind cluster itself or for self-hosted shoots with unmanaged infrastructure (where nodes are docker containers).
+
+#### Routes
+
+To support shoot clusters running without overlay encapsulation that natively route packets using shoot pod IPs, provider-local implements the Kubernetes [cloudprovider.Routes](https://pkg.go.dev/k8s.io/cloud-provider#Routes) interface. 
+The corresponding controller is activated when overlay networking is explicitly disabled in a shoot's network `providerConfig`.
+
+The implementation programs the kernel inside the outer kind node container to route traffic destined for shoot pod CIDRs allocated for each shoot node (such as 10.3.0.0/24). To support multiple shoot clusters with overlapping pod CIDRs on the same host, the controller isolates routing logic using Linux IP rules and custom routing tables.
+Each shoot cluster is assigned a dedicated routing table identified by a 24-bit hash of the shoot's UID. IP rules match packets based on their veth interface and direct them to the corresponding shoot's routing table. For example, packets arriving on the veth pair for machine shootA-1 are evaluated against shootA's dedicated routing table, where route entries map the shoot's pod CIDRs to the veth pairs of their respective machine pods.
+
+![Architecture for single node kind cluster](images/provider-local-route-controller-single-node.excalidraw.svg)
+
+Without overlay encapsulation, packets arriving at a machine pod's **veth** pair retain the inner pod's source IP address rather than the machine pod's IP.
+By default, Calico enforces anti-spoofing rules and drops any packet arriving at a **veth** pair whose source IP does not match the machine pod's IP. To permit traffic from inner shoot pods, the route controller annotates all machine pods with [`allowedSourcePrefixes`](https://docs.tigera.io/calico/latest/networking/configuring/allowed-source-prefixes) set to the corresponding shoot pod CIDR.
+
+##### Multi-Node kind Clusters
+
+In multi-node kind clusters, machine pods for a single shoot may be scheduled across different kind node containers, preventing direct local veth routing. To route pod traffic across kind nodes, the controller establishes a VXLAN overlay between the kind node containers.
+
+A dedicated VXLAN interface is created per shoot cluster on each kind node, reusing the 24-bit shoot UID hash (the routing table ID) as the VXLAN Network Identifier (VNI) to maintain traffic isolation for overlapping pod CIDRs. 
+Each kind node container is assigned a VXLAN Tunnel Endpoint (VTEP) IP address on its loopback device. 
+To ensure packets destined for pod IPs on remote machine pods are encapsulated and forwarded to the appropriate kind node, the controller populates the forwarding database (FDB) on each kind node container with the IP-to-MAC mappings of remote VTEPs.
+
+![Architecture for multi node kind cluster](images/provider-local-route-controller-multi-node.excalidraw.svg)
 
 ### machine-controller-manager-provider-local
 

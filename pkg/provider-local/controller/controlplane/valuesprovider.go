@@ -6,17 +6,20 @@ package controlplane
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	"k8s.io/utils/ptr"
 
 	extensionscontroller "github.com/gardener/gardener/extensions/pkg/controller"
 	"github.com/gardener/gardener/extensions/pkg/controller/controlplane/genericactuator"
 	extensionssecretsmanager "github.com/gardener/gardener/extensions/pkg/util/secret/manager"
 	v1beta1helper "github.com/gardener/gardener/pkg/api/core/v1beta1/helper"
+	"github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
 	"github.com/gardener/gardener/pkg/provider-local/apis/local/v1alpha1/helper"
@@ -172,12 +175,20 @@ func (vp *valuesProvider) GetConfigChartValues(
 		}
 	}
 
-	return map[string]any{
+	m := map[string]any{
 		"runtimeCluster": runtimeCluster,
 		"loadBalancer": map[string]any{
 			"image": config.LoadBalancer.Image,
 		},
-	}, nil
+	}
+
+	// only enable for IPv4 shoots as IPv6 is not yet supported.
+	if !v1beta1helper.IsShootUsingOverlay(cluster.Shoot.Spec.Networking) && v1beta1.IsIPv4SingleStack(cluster.Shoot.Spec.Networking.IPFamilies) {
+		m["routes"] = map[string]any{
+			"tableID": routingTableID(cluster.Shoot),
+		}
+	}
+	return m, nil
 }
 
 // GetControlPlaneChartValues returns the values for the control plane chart applied by the generic actuator.
@@ -208,6 +219,7 @@ func (vp *valuesProvider) GetControlPlaneChartValues(
 			"podLabels": map[string]any{
 				v1beta1constants.LabelPodMaintenanceRestart: "true",
 			},
+			"clusterCIDR":       ptr.Deref(cluster.Shoot.Spec.Networking.Pods, ""),
 			"priorityClassName": v1beta1constants.PriorityClassNameShootControlPlane300,
 			"server": map[string]any{
 				"tlsSecret":       serverSecret.Name,
@@ -226,4 +238,12 @@ func (vp *valuesProvider) GetControlPlaneShootChartValues(
 	_ map[string]string,
 ) (map[string]any, error) {
 	return map[string]any{}, nil
+}
+
+// routingTableID uses the shoot UID to generate a 24 bit identifier to use as the route controllers routing table id.
+// Since we use the table ID for the VXLan VNI, we must cut it to 24 bit
+func routingTableID(shoot *v1beta1.Shoot) uint32 {
+	h := sha256.Sum256([]byte(shoot.UID))
+	hash24 := uint32(h[0])<<16 | uint32(h[1])<<8 | uint32(h[2])
+	return hash24
 }
