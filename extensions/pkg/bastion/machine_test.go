@@ -184,7 +184,7 @@ var _ = Describe("Bastion VM Details", func() {
 				},
 			}}, cloudProfile.Spec.MachineTypes...)
 
-			details, err := GetMachineSpecFromCloudProfile(cloudProfile)
+			details, err := GetMachineSpecFromCloudProfile(cloudProfile, nil)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(details).To(DeepEqual(desired))
 		})
@@ -266,7 +266,7 @@ var _ = Describe("Bastion VM Details", func() {
 			cloudProfile.Spec.MachineImages[0].Versions[0].Classification = nil
 			cloudProfile.Spec.Bastion.MachineImage.Version = new(desired.ImageVersion)
 
-			details, err := GetMachineSpecFromCloudProfile(cloudProfile)
+			details, err := GetMachineSpecFromCloudProfile(cloudProfile, nil)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(details).To(DeepEqual(desired))
 		})
@@ -276,7 +276,7 @@ var _ = Describe("Bastion VM Details", func() {
 			cloudProfile.Spec.MachineImages[0].Versions[0].Lifecycle = []gardencorev1beta1.LifecycleStage{{Classification: gardencorev1beta1.ClassificationSupported}}
 			cloudProfile.Spec.Bastion.MachineImage.Version = new(desired.ImageVersion)
 
-			details, err := GetMachineSpecFromCloudProfile(cloudProfile)
+			details, err := GetMachineSpecFromCloudProfile(cloudProfile, nil)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(details).To(DeepEqual(desired))
 		})
@@ -286,7 +286,7 @@ var _ = Describe("Bastion VM Details", func() {
 			cloudProfile.Spec.MachineImages[0].Versions[0].ExpirableVersion = version
 			cloudProfile.Spec.Bastion.MachineImage.Version = new(desired.ImageVersion)
 
-			_, err := GetMachineSpecFromCloudProfile(cloudProfile)
+			_, err := GetMachineSpecFromCloudProfile(cloudProfile, nil)
 			Expect(err).To(MatchError(ContainSubstring("is not classified supported")))
 		},
 			Entry("legacy preview", gardencorev1beta1.ExpirableVersion{Classification: new(gardencorev1beta1.ClassificationPreview)}),
