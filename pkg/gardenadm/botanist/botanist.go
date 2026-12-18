@@ -17,6 +17,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
 	"k8s.io/component-base/version"
@@ -29,6 +30,7 @@ import (
 	gardenletconfigv1alpha1 "github.com/gardener/gardener/pkg/apis/config/gardenlet/v1alpha1"
 	gardencorev1 "github.com/gardener/gardener/pkg/apis/core/v1"
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
+	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
 	"github.com/gardener/gardener/pkg/client/kubernetes"
 	fakekubernetes "github.com/gardener/gardener/pkg/client/kubernetes/fake"
@@ -333,6 +335,15 @@ func initializeFakeGardenResources(
 		objects = append(objects, resources.ShootState.DeepCopy())
 	}
 
+	// BackupBucket/BackupEntry are only provided for `gardenadm restore` (exported by `gardenadm discover existing`).
+	// `gardenadm init` computes them instead and does not need them.
+	if resources.BackupBucket != nil {
+		objects = append(objects, importedBackupBucket(resources.BackupBucket))
+	}
+	if resources.BackupEntry != nil {
+		objects = append(objects, importedBackupEntry(resources.BackupEntry, resources.Shoot))
+	}
+
 	for _, obj := range objects {
 		if err := gardenClient.Create(ctx, obj); client.IgnoreAlreadyExists(err) != nil {
 			return fmt.Errorf("failed creating %T %s: %w", obj, obj.GetName(), err)
@@ -340,6 +351,47 @@ func initializeFakeGardenResources(
 	}
 
 	return nil
+}
+
+// importedBackupBucket prepares the exported BackupBucket for being used in the fake garden client. The object is used as
+// is (spec, labels, annotations), except for:
+//   - status: it describes the state of the source environment and must not leak into the restore, so that the
+//     reconciliation starts as for a new object.
+//   - spec.seedName: gardenadm has no Seed, hence the in-process reconciler is responsible for the object (same as
+//     `.Deploy()` of the BackupBucket component, which only sets it if a Seed is present).
+//   - the `gardener.cloud/operation` and `gardener.cloud/timestamp` annotations: they describe an operation requested in
+//     the source environment (e.g. `migrate`) and take precedence over the status when computing the operation type, so
+//     they must not leak into the restore.
+func importedBackupBucket(in *gardencorev1beta1.BackupBucket) *gardencorev1beta1.BackupBucket {
+	out := in.DeepCopy()
+	out.Status = gardencorev1beta1.BackupBucketStatus{}
+	out.Spec.SeedName = nil
+	removeOperationAnnotations(out)
+	return out
+}
+
+// importedBackupEntry prepares the exported BackupEntry for being used in the fake garden client. Same as for the
+// BackupBucket, the status is dropped, spec.seedName is cleared (self-hosted shoots have no seed), and the operation
+// annotations are removed. Additionally, the owner reference to the Shoot is re-applied since `gardenadm discover
+// existing` drops all owner references, but the BackupEntry reconciler reads the Shoot name from it.
+func importedBackupEntry(in *gardencorev1beta1.BackupEntry, shoot *gardencorev1beta1.Shoot) *gardencorev1beta1.BackupEntry {
+	out := in.DeepCopy()
+	out.Status = gardencorev1beta1.BackupEntryStatus{}
+	out.Spec.SeedName = nil
+	removeOperationAnnotations(out)
+
+	ownerRef := metav1.NewControllerRef(shoot, gardencorev1beta1.SchemeGroupVersion.WithKind("Shoot"))
+	ownerRef.BlockOwnerDeletion = new(false)
+	out.OwnerReferences = []metav1.OwnerReference{*ownerRef}
+
+	return out
+}
+
+func removeOperationAnnotations(obj client.Object) {
+	annotations := obj.GetAnnotations()
+	delete(annotations, v1beta1constants.GardenerOperation)
+	delete(annotations, v1beta1constants.GardenerTimestamp)
+	obj.SetAnnotations(annotations)
 }
 
 func newFakeGardenClient() client.Client {
@@ -439,6 +491,56 @@ func ValidateShootStateForInit(resources gardenadm.Resources) error {
 			"(the ShootState is usually exported by `gardenadm bootstrap` and read by `gardenadm init`): " +
 			"you should either use `gardenadm bootstrap` to create the self-hosted shoot cluster with managed infrastructure or " +
 			"remove the `Shoot.spec.{secret,credentials}BindingName` field to mark the shoot as having unmanaged infrastructure")
+	}
+
+	return nil
+}
+
+// ValidateBackupResourcesForRestore validates that the BackupBucket and BackupEntry manifests exported by
+// `gardenadm discover existing` are present if the Shoot has a backup configuration, and that they are consistent with
+// the Shoot. The etcd backup location is derived from the Shoot (`<BackupEntryName>/etcd-main` in the bucket), so
+// imported objects with diverging names would point `gardenadm restore` to a different location than the one the
+// etcd backup was taken from. Hence, we fail instead of silently using or ignoring them.
+func (b *GardenadmBotanist) ValidateBackupResourcesForRestore() error {
+	backupConfig := v1beta1helper.GetBackupConfigForShoot(b.Shoot.GetInfo(), nil)
+	if backupConfig == nil {
+		return nil
+	}
+
+	backupBucket, backupEntry := b.Resources.BackupBucket, b.Resources.BackupEntry
+	if backupBucket == nil || backupEntry == nil {
+		return fmt.Errorf("shoot has a backup configuration, but the config directory is missing the exported " +
+			"core.gardener.cloud/v1beta1.BackupBucket and/or BackupEntry manifests (they are usually exported by " +
+			"`gardenadm discover existing`, make sure both are present)")
+	}
+
+	// Same naming rule as for computing the BackupBucket (see `DefaultCoreBackupBucket`): the bucket name from the
+	// backup configuration if set, the Shoot status UID otherwise.
+	expectedBucketName := string(b.Shoot.GetInfo().Status.UID)
+	if backupConfig.BucketName != nil {
+		expectedBucketName = *backupConfig.BucketName
+	}
+	if backupBucket.Name != expectedBucketName {
+		return fmt.Errorf("name of the imported BackupBucket (%q) does not match the name derived from the Shoot (%q)", backupBucket.Name, expectedBucketName)
+	}
+	// The BackupBucket and BackupEntry reconcilers dereference `spec.credentialsRef` without a nil check. A manifest
+	// without it (e.g. hand-edited) would make them panic, hence we fail early with a clear error.
+	if backupBucket.Spec.CredentialsRef == nil {
+		return fmt.Errorf("the imported BackupBucket %q has no spec.credentialsRef", backupBucket.Name)
+	}
+	// The etcd backup configuration takes the provider from the Shoot (see `Botanist.DeployEtcd`), while the extension
+	// BackupBucket is reconciled from the imported bucket. Both must agree on the provider.
+	if backupBucket.Spec.Provider.Type != backupConfig.Provider {
+		return fmt.Errorf("provider type of the imported BackupBucket (%q) does not match the provider of the Shoot's backup configuration (%q)", backupBucket.Spec.Provider.Type, backupConfig.Provider)
+	}
+	if backupEntry.Name != b.Shoot.BackupEntryName {
+		return fmt.Errorf("name of the imported BackupEntry (%q) does not match the name derived from the Shoot (%q)", backupEntry.Name, b.Shoot.BackupEntryName)
+	}
+	if backupEntry.Namespace != b.Shoot.GetInfo().Namespace {
+		return fmt.Errorf("namespace of the imported BackupEntry (%q) does not match the Shoot namespace (%q)", backupEntry.Namespace, b.Shoot.GetInfo().Namespace)
+	}
+	if backupEntry.Spec.BucketName != backupBucket.Name {
+		return fmt.Errorf("bucket name of the imported BackupEntry (%q) does not match the name of the imported BackupBucket (%q)", backupEntry.Spec.BucketName, backupBucket.Name)
 	}
 
 	return nil

@@ -59,6 +59,12 @@ type Resources struct {
 	SecretBinding           *gardencorev1beta1.SecretBinding
 	CredentialsBinding      *securityv1alpha1.CredentialsBinding
 	WorkloadIdentities      []*securityv1alpha1.WorkloadIdentity
+	// BackupBucket is the core.gardener.cloud/v1beta1.BackupBucket of the Shoot as exported by
+	// `gardenadm discover existing`. It is only used by `gardenadm restore`.
+	BackupBucket *gardencorev1beta1.BackupBucket
+	// BackupEntry is the core.gardener.cloud/v1beta1.BackupEntry of the Shoot as exported by
+	// `gardenadm discover existing`. It is only used by `gardenadm restore`.
+	BackupEntry *gardencorev1beta1.BackupEntry
 }
 
 // ReadManifests reads Kubernetes and Gardener manifests in YAML or JSON format.
@@ -146,6 +152,18 @@ func ReadManifests(log logr.Logger, fsys fs.FS) (Resources, error) {
 				resources.CredentialsBinding = typedObj
 			case *securityv1alpha1.WorkloadIdentity:
 				resources.WorkloadIdentities = append(resources.WorkloadIdentities, typedObj)
+
+			case *gardencorev1beta1.BackupBucket:
+				if resources.BackupBucket != nil {
+					return fmt.Errorf("found more than one *gardencorev1beta1.BackupBucket resource, but only one is allowed")
+				}
+				resources.BackupBucket = typedObj
+
+			case *gardencorev1beta1.BackupEntry:
+				if resources.BackupEntry != nil {
+					return fmt.Errorf("found more than one *gardencorev1beta1.BackupEntry resource, but only one is allowed")
+				}
+				resources.BackupEntry = typedObj
 			}
 		}
 
