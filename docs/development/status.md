@@ -63,7 +63,6 @@ Following the [`kstatus`](https://github.com/kubernetes-sigs/cli-utils/blob/mast
 - `Garden`
 - `Gardenlet`
 - `Seed`
-- `ManagedSeed`
 - `Shoot`
 - `Extension`
 
