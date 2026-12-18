@@ -22,160 +22,169 @@ var _ = Describe("Strategy", func() {
 	var (
 		ctx      = context.Background()
 		strategy rest.RESTCreateUpdateStrategy
+
+		validExpirationDate1   *metav1.Time
+		validExpirationDate2   *metav1.Time
+		expiredExpirationDate1 *metav1.Time
+		expiredExpirationDate2 *metav1.Time
+		startTimeInTheFuture   *metav1.Time
+		unavailableLifecycle   []core.LifecycleStage
+
+		kubernetesSettings core.KubernetesSettings
+		machineImages      []core.MachineImage
 	)
 
 	BeforeEach(func() {
 		strategy = cloudprofile.Strategy
+
+		validExpirationDate1 = &metav1.Time{Time: time.Now().Add(144 * time.Hour)}
+		validExpirationDate2 = &metav1.Time{Time: time.Now().Add(24 * time.Hour)}
+		expiredExpirationDate1 = &metav1.Time{Time: time.Now().Add(-time.Hour)}
+		expiredExpirationDate2 = &metav1.Time{Time: time.Now().Add(-24 * time.Hour)}
+		startTimeInTheFuture = &metav1.Time{Time: time.Now().Add(144 * time.Hour)}
+		unavailableLifecycle = []core.LifecycleStage{{
+			Classification: core.ClassificationSupported,
+			StartTime:      startTimeInTheFuture,
+		}}
+
+		kubernetesSettings = core.KubernetesSettings{
+			Versions: []core.ExpirableVersion{
+				{
+					Version:   "1.28.0",
+					Lifecycle: unavailableLifecycle,
+				},
+				{
+					Version: "1.27.3",
+				},
+				{
+					Version:        "1.26.4",
+					ExpirationDate: validExpirationDate1,
+				},
+				{
+					Version: "1.25.6",
+					Lifecycle: []core.LifecycleStage{
+						{
+							Classification: core.ClassificationSupported,
+						},
+						{
+							Classification: core.ClassificationExpired,
+							StartTime:      validExpirationDate2,
+						},
+					},
+				},
+				{
+					Version:        "1.24.8",
+					ExpirationDate: expiredExpirationDate1,
+				},
+				{
+					Version: "1.24.6",
+					Lifecycle: []core.LifecycleStage{
+						{
+							Classification: core.ClassificationSupported,
+						},
+						{
+							Classification: core.ClassificationExpired,
+							StartTime:      expiredExpirationDate2,
+						},
+					},
+				},
+			},
+		}
+
+		machineImages = []core.MachineImage{
+			{
+				Name: "machineImage1",
+				Versions: []core.MachineImageVersion{
+					{
+						Version: "2.1.0",
+					},
+					{
+						Version:        "2.0.3",
+						ExpirationDate: validExpirationDate1,
+					},
+					{
+						Version:        "1.9.7",
+						ExpirationDate: expiredExpirationDate2,
+					},
+				},
+			},
+			{
+				Name: "machineImage2",
+				Versions: []core.MachineImageVersion{
+					{
+						Version:        "4.3.0",
+						ExpirationDate: validExpirationDate2,
+					},
+					{
+						Version: "4.2.3",
+					},
+					{
+						Version:        "4.1.8",
+						ExpirationDate: expiredExpirationDate1,
+					},
+				},
+			},
+			{
+				Name: "machineImage3",
+				Versions: []core.MachineImageVersion{
+					{
+						Version:   "1.4.0",
+						Lifecycle: unavailableLifecycle,
+					},
+					{
+						Version: "1.3.0",
+						Lifecycle: []core.LifecycleStage{
+							{
+								Classification: core.ClassificationSupported,
+							},
+							{
+								Classification: core.ClassificationExpired,
+								StartTime:      validExpirationDate1,
+							},
+						},
+					},
+					{
+						Version: "1.2.3",
+						Lifecycle: []core.LifecycleStage{
+							{
+								Classification: core.ClassificationSupported,
+							},
+						},
+					},
+					{
+						Version: "1.1.8",
+						Lifecycle: []core.LifecycleStage{
+							{
+								Classification: core.ClassificationSupported,
+							},
+							{
+								Classification: core.ClassificationExpired,
+								StartTime:      expiredExpirationDate1,
+							},
+						},
+					},
+				},
+			},
+		}
 	})
 
 	Describe("#PrepareForCreate", func() {
 		var cloudProfile *core.CloudProfile
 
-		It("should drop the expired Kubernetes and MachineImage versions from the cloudprofile", func() {
-			var (
-				validExpirationDate1   = &metav1.Time{Time: time.Now().Add(144 * time.Hour)}
-				validExpirationDate2   = &metav1.Time{Time: time.Now().Add(24 * time.Hour)}
-				expiredExpirationDate1 = &metav1.Time{Time: time.Now().Add(-time.Hour)}
-				expiredExpirationDate2 = &metav1.Time{Time: time.Now().Add(-24 * time.Hour)}
-			)
+		BeforeEach(func() {
+			cloudProfile = &core.CloudProfile{}
+		})
 
-			cloudProfile = &core.CloudProfile{
-				Spec: core.CloudProfileSpec{
-					Kubernetes: core.KubernetesSettings{
-						Versions: []core.ExpirableVersion{
-							{
-								Version: "1.27.3",
-							},
-							{
-								Version:        "1.26.4",
-								ExpirationDate: validExpirationDate1,
-							},
-							{
-								Version: "1.25.6",
-								Lifecycle: []core.LifecycleStage{
-									{
-										Classification: core.ClassificationSupported,
-									},
-									{
-										Classification: core.ClassificationExpired,
-										StartTime:      validExpirationDate2,
-									},
-								},
-							},
-							{
-								Version:        "1.24.8",
-								ExpirationDate: expiredExpirationDate1,
-							},
-							{
-								Version: "1.24.6",
-								Lifecycle: []core.LifecycleStage{
-									{
-										Classification: core.ClassificationSupported,
-									},
-									{
-										Classification: core.ClassificationExpired,
-										StartTime:      expiredExpirationDate2,
-									},
-								},
-							},
-						},
-					},
-					MachineImages: []core.MachineImage{
-						{
-							Name: "machineImage1",
-							Versions: []core.MachineImageVersion{
-								{
-									ExpirableVersion: core.ExpirableVersion{
-										Version: "2.1.0",
-									},
-								},
-								{
-									ExpirableVersion: core.ExpirableVersion{
-										Version:        "2.0.3",
-										ExpirationDate: validExpirationDate1,
-									},
-								},
-								{
-									ExpirableVersion: core.ExpirableVersion{
-										Version:        "1.9.7",
-										ExpirationDate: expiredExpirationDate2,
-									},
-								},
-							},
-						},
-						{
-							Name: "machineImage2",
-							Versions: []core.MachineImageVersion{
-								{
-									ExpirableVersion: core.ExpirableVersion{
-										Version:        "4.3.0",
-										ExpirationDate: validExpirationDate2,
-									},
-								},
-								{
-									ExpirableVersion: core.ExpirableVersion{
-										Version: "4.2.3",
-									},
-								},
-								{
-									ExpirableVersion: core.ExpirableVersion{
-										Version:        "4.1.8",
-										ExpirationDate: expiredExpirationDate1,
-									},
-								},
-							},
-						},
-						{
-							Name: "machineImage3",
-							Versions: []core.MachineImageVersion{
-								{
-									ExpirableVersion: core.ExpirableVersion{
-										Version: "1.3.0",
-										Lifecycle: []core.LifecycleStage{
-											{
-												Classification: core.ClassificationSupported,
-											},
-											{
-												Classification: core.ClassificationExpired,
-												StartTime:      validExpirationDate1,
-											},
-										},
-									},
-								},
-								{
-									ExpirableVersion: core.ExpirableVersion{
-										Version: "1.2.3",
-										Lifecycle: []core.LifecycleStage{
-											{
-												Classification: core.ClassificationSupported,
-											},
-										},
-									},
-								},
-								{
-									ExpirableVersion: core.ExpirableVersion{
-										Version: "1.1.8",
-										Lifecycle: []core.LifecycleStage{
-											{
-												Classification: core.ClassificationSupported,
-											},
-											{
-												Classification: core.ClassificationExpired,
-												StartTime:      expiredExpirationDate1,
-											},
-										},
-									},
-								},
-							},
-						},
-					},
-				},
-			}
+		It("should drop expired Kubernetes and MachineImage versions from the CloudProfile", func() {
+			cloudProfile.Spec.Kubernetes = kubernetesSettings
+			cloudProfile.Spec.MachineImages = machineImages
 
 			strategy.PrepareForCreate(ctx, cloudProfile)
 
 			Expect(cloudProfile.Spec.Kubernetes.Versions).To(ConsistOf(
 				MatchFields(IgnoreExtras, Fields{
+					"Version": Equal("1.28.0"),
+				}), MatchFields(IgnoreExtras, Fields{
 					"Version": Equal("1.27.3"),
 				}), MatchFields(IgnoreExtras, Fields{
 					"Version": Equal("1.26.4"),
@@ -210,6 +219,10 @@ var _ = Describe("Strategy", func() {
 				}), MatchFields(IgnoreExtras, Fields{
 					"Name": Equal("machineImage3"),
 					"Versions": ConsistOf(MatchFields(IgnoreExtras, Fields{
+						"ExpirableVersion": MatchFields(IgnoreExtras, Fields{
+							"Version": Equal("1.4.0"),
+						})},
+					), MatchFields(IgnoreExtras, Fields{
 						"ExpirableVersion": MatchFields(IgnoreExtras, Fields{
 							"Version": Equal("1.3.0"),
 						})},
@@ -262,9 +275,7 @@ var _ = Describe("Strategy", func() {
 						{
 							Versions: []core.MachineImageVersion{
 								{
-									ExpirableVersion: core.ExpirableVersion{
-										Version: "1.0.0",
-									},
+									Version:       "1.0.0",
 									Architectures: []string{"amd64"},
 								},
 							},

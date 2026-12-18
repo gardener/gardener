@@ -12,38 +12,47 @@ import (
 	. "github.com/onsi/gomega"
 	. "github.com/onsi/gomega/gstruct"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apiserver/pkg/registry/rest"
 
 	"github.com/gardener/gardener/pkg/apis/core"
-	namespacedcloudprofileregistry "github.com/gardener/gardener/pkg/apiserver/registry/core/namespacedcloudprofile"
+	"github.com/gardener/gardener/pkg/apiserver/registry/core/namespacedcloudprofile"
 )
 
-var _ = Describe("NamespacedCloudProfile Strategy", func() {
+var _ = Describe("Strategy", func() {
 	var (
-		ctx context.Context
-
-		namespacedCloudProfile *core.NamespacedCloudProfile
+		ctx      = context.Background()
+		strategy rest.RESTCreateUpdateStrategy
 
 		validExpirationDate1   *metav1.Time
 		validExpirationDate2   *metav1.Time
 		expiredExpirationDate1 *metav1.Time
 		expiredExpirationDate2 *metav1.Time
+		startTimeInTheFuture   *metav1.Time
+		unavailableLifecycle   []core.LifecycleStage
 
 		kubernetesSettings *core.KubernetesSettings
 		machineImages      []core.MachineImage
 	)
 
 	BeforeEach(func() {
-		ctx = context.Background()
-
-		namespacedCloudProfile = &core.NamespacedCloudProfile{}
+		strategy = namespacedcloudprofile.Strategy
 
 		validExpirationDate1 = &metav1.Time{Time: time.Now().Add(144 * time.Hour)}
 		validExpirationDate2 = &metav1.Time{Time: time.Now().Add(24 * time.Hour)}
 		expiredExpirationDate1 = &metav1.Time{Time: time.Now().Add(-time.Hour)}
 		expiredExpirationDate2 = &metav1.Time{Time: time.Now().Add(-24 * time.Hour)}
+		startTimeInTheFuture = &metav1.Time{Time: time.Now().Add(144 * time.Hour)}
+		unavailableLifecycle = []core.LifecycleStage{{
+			Classification: core.ClassificationSupported,
+			StartTime:      startTimeInTheFuture,
+		}}
 
 		kubernetesSettings = &core.KubernetesSettings{
 			Versions: []core.ExpirableVersion{
+				{
+					Version:   "1.28.0",
+					Lifecycle: unavailableLifecycle,
+				},
 				{
 					Version: "1.27.3",
 				},
@@ -52,16 +61,32 @@ var _ = Describe("NamespacedCloudProfile Strategy", func() {
 					ExpirationDate: validExpirationDate1,
 				},
 				{
-					Version:        "1.25.6",
-					ExpirationDate: validExpirationDate2,
+					Version: "1.25.6",
+					Lifecycle: []core.LifecycleStage{
+						{
+							Classification: core.ClassificationSupported,
+						},
+						{
+							Classification: core.ClassificationExpired,
+							StartTime:      validExpirationDate2,
+						},
+					},
 				},
 				{
 					Version:        "1.24.8",
 					ExpirationDate: expiredExpirationDate1,
 				},
 				{
-					Version:        "1.24.6",
-					ExpirationDate: expiredExpirationDate2,
+					Version: "1.24.6",
+					Lifecycle: []core.LifecycleStage{
+						{
+							Classification: core.ClassificationSupported,
+						},
+						{
+							Classification: core.ClassificationExpired,
+							StartTime:      expiredExpirationDate2,
+						},
+					},
 				},
 			},
 		}
@@ -71,21 +96,15 @@ var _ = Describe("NamespacedCloudProfile Strategy", func() {
 				Name: "machineImage1",
 				Versions: []core.MachineImageVersion{
 					{
-						ExpirableVersion: core.ExpirableVersion{
-							Version: "2.1.0",
-						},
+						Version: "2.1.0",
 					},
 					{
-						ExpirableVersion: core.ExpirableVersion{
-							Version:        "2.0.3",
-							ExpirationDate: validExpirationDate1,
-						},
+						Version:        "2.0.3",
+						ExpirationDate: validExpirationDate1,
 					},
 					{
-						ExpirableVersion: core.ExpirableVersion{
-							Version:        "1.9.7",
-							ExpirationDate: expiredExpirationDate2,
-						},
+						Version:        "1.9.7",
+						ExpirationDate: expiredExpirationDate2,
 					},
 				},
 			},
@@ -93,20 +112,55 @@ var _ = Describe("NamespacedCloudProfile Strategy", func() {
 				Name: "machineImage2",
 				Versions: []core.MachineImageVersion{
 					{
-						ExpirableVersion: core.ExpirableVersion{
-							Version:        "4.3.0",
-							ExpirationDate: validExpirationDate2,
+						Version:        "4.3.0",
+						ExpirationDate: validExpirationDate2,
+					},
+					{
+						Version: "4.2.3",
+					},
+					{
+						Version:        "4.1.8",
+						ExpirationDate: expiredExpirationDate1,
+					},
+				},
+			},
+			{
+				Name: "machineImage3",
+				Versions: []core.MachineImageVersion{
+					{
+						Version:   "1.4.0",
+						Lifecycle: unavailableLifecycle,
+					},
+					{
+						Version: "1.3.0",
+						Lifecycle: []core.LifecycleStage{
+							{
+								Classification: core.ClassificationSupported,
+							},
+							{
+								Classification: core.ClassificationExpired,
+								StartTime:      validExpirationDate1,
+							},
 						},
 					},
 					{
-						ExpirableVersion: core.ExpirableVersion{
-							Version: "4.2.3",
+						Version: "1.2.3",
+						Lifecycle: []core.LifecycleStage{
+							{
+								Classification: core.ClassificationSupported,
+							},
 						},
 					},
 					{
-						ExpirableVersion: core.ExpirableVersion{
-							Version:        "4.1.8",
-							ExpirationDate: expiredExpirationDate1,
+						Version: "1.1.8",
+						Lifecycle: []core.LifecycleStage{
+							{
+								Classification: core.ClassificationSupported,
+							},
+							{
+								Classification: core.ClassificationExpired,
+								StartTime:      expiredExpirationDate1,
+							},
 						},
 					},
 				},
@@ -115,10 +169,14 @@ var _ = Describe("NamespacedCloudProfile Strategy", func() {
 	})
 
 	Describe("#PrepareForCreate", func() {
+		var namespacedCloudProfile *core.NamespacedCloudProfile
+
+		BeforeEach(func() {
+			namespacedCloudProfile = &core.NamespacedCloudProfile{}
+		})
+
 		DescribeTable("should drop expired versions from the NamespacedCloudProfile",
 			func(useKubernetesSettings, useMachineImages bool) {
-				namespacedCloudProfile = &core.NamespacedCloudProfile{}
-
 				if useKubernetesSettings {
 					namespacedCloudProfile.Spec.Kubernetes = kubernetesSettings
 				}
@@ -126,11 +184,13 @@ var _ = Describe("NamespacedCloudProfile Strategy", func() {
 					namespacedCloudProfile.Spec.MachineImages = machineImages
 				}
 
-				namespacedcloudprofileregistry.Strategy.PrepareForCreate(ctx, namespacedCloudProfile)
+				strategy.PrepareForCreate(ctx, namespacedCloudProfile)
 
 				if useKubernetesSettings {
 					Expect(namespacedCloudProfile.Spec.Kubernetes.Versions).To(ConsistOf(
 						MatchFields(IgnoreExtras, Fields{
+							"Version": Equal("1.28.0"),
+						}), MatchFields(IgnoreExtras, Fields{
 							"Version": Equal("1.27.3"),
 						}), MatchFields(IgnoreExtras, Fields{
 							"Version": Equal("1.26.4"),
@@ -163,6 +223,21 @@ var _ = Describe("NamespacedCloudProfile Strategy", func() {
 									"Version": Equal("4.2.3"),
 								})},
 							)),
+						}), MatchFields(IgnoreExtras, Fields{
+							"Name": Equal("machineImage3"),
+							"Versions": ConsistOf(MatchFields(IgnoreExtras, Fields{
+								"ExpirableVersion": MatchFields(IgnoreExtras, Fields{
+									"Version": Equal("1.4.0"),
+								})},
+							), MatchFields(IgnoreExtras, Fields{
+								"ExpirableVersion": MatchFields(IgnoreExtras, Fields{
+									"Version": Equal("1.3.0"),
+								})},
+							), MatchFields(IgnoreExtras, Fields{
+								"ExpirableVersion": MatchFields(IgnoreExtras, Fields{
+									"Version": Equal("1.2.3"),
+								})},
+							)),
 						}),
 					))
 				}
@@ -176,18 +251,18 @@ var _ = Describe("NamespacedCloudProfile Strategy", func() {
 		It("should drop empty machine image entries from NamespacedCloudProfile after dropping expired versions", func() {
 			namespacedCloudProfile.Spec.MachineImages = []core.MachineImage{
 				{Name: "machineImage1", Versions: []core.MachineImageVersion{
-					{ExpirableVersion: core.ExpirableVersion{Version: "1.0.0", ExpirationDate: expiredExpirationDate1}},
+					{Version: "1.0.0", ExpirationDate: expiredExpirationDate1},
 				}},
 				{Name: "machineImage2", Versions: []core.MachineImageVersion{
-					{ExpirableVersion: core.ExpirableVersion{Version: "1.2.0"}},
+					{Version: "1.2.0"},
 				}},
 			}
 
-			namespacedcloudprofileregistry.Strategy.PrepareForCreate(ctx, namespacedCloudProfile)
+			strategy.PrepareForCreate(ctx, namespacedCloudProfile)
 
 			Expect(namespacedCloudProfile.Spec.MachineImages).To(Equal([]core.MachineImage{
 				{Name: "machineImage2", Versions: []core.MachineImageVersion{
-					{ExpirableVersion: core.ExpirableVersion{Version: "1.2.0"}},
+					{Version: "1.2.0"},
 				}},
 			}))
 		})
@@ -198,7 +273,7 @@ var _ = Describe("NamespacedCloudProfile Strategy", func() {
 					Name:           "machineImage1",
 					UpdateStrategy: new(core.UpdateStrategyMajor),
 					Versions: []core.MachineImageVersion{
-						{ExpirableVersion: core.ExpirableVersion{Version: "1.0.0", ExpirationDate: expiredExpirationDate1}},
+						{Version: "1.0.0", ExpirationDate: expiredExpirationDate1},
 					},
 				},
 				{
@@ -207,7 +282,7 @@ var _ = Describe("NamespacedCloudProfile Strategy", func() {
 				},
 			}
 
-			namespacedcloudprofileregistry.Strategy.PrepareForCreate(ctx, namespacedCloudProfile)
+			strategy.PrepareForCreate(ctx, namespacedCloudProfile)
 
 			Expect(namespacedCloudProfile.Spec.MachineImages).To(Equal([]core.MachineImage{
 				{Name: "machineImage1", UpdateStrategy: new(core.UpdateStrategyMajor)},
@@ -217,7 +292,7 @@ var _ = Describe("NamespacedCloudProfile Strategy", func() {
 
 		Describe("generation increment", func() {
 			It("should set generation to 1 initially", func() {
-				namespacedcloudprofileregistry.Strategy.PrepareForCreate(ctx, namespacedCloudProfile)
+				strategy.PrepareForCreate(ctx, namespacedCloudProfile)
 
 				Expect(namespacedCloudProfile.Generation).To(Equal(int64(1)))
 			})
@@ -226,20 +301,24 @@ var _ = Describe("NamespacedCloudProfile Strategy", func() {
 
 	Describe("#PrepareForUpdate", func() {
 		var (
+			newNamespacedCloudProfile *core.NamespacedCloudProfile
 			oldNamespacedCloudProfile *core.NamespacedCloudProfile
 		)
 
 		BeforeEach(func() {
 			oldNamespacedCloudProfile = &core.NamespacedCloudProfile{}
+			newNamespacedCloudProfile = &core.NamespacedCloudProfile{}
 		})
 
 		It("should drop expired Kubernetes versions not already present in the NamespacedCloudProfile", func() {
-			namespacedCloudProfile.Spec.Kubernetes = kubernetesSettings
+			newNamespacedCloudProfile.Spec.Kubernetes = kubernetesSettings
 
-			namespacedcloudprofileregistry.Strategy.PrepareForUpdate(ctx, namespacedCloudProfile, oldNamespacedCloudProfile)
+			strategy.PrepareForUpdate(ctx, newNamespacedCloudProfile, oldNamespacedCloudProfile)
 
-			Expect(namespacedCloudProfile.Spec.Kubernetes.Versions).To(ConsistOf(
+			Expect(newNamespacedCloudProfile.Spec.Kubernetes.Versions).To(ConsistOf(
 				MatchFields(IgnoreExtras, Fields{
+					"Version": Equal("1.28.0"),
+				}), MatchFields(IgnoreExtras, Fields{
 					"Version": Equal("1.27.3"),
 				}), MatchFields(IgnoreExtras, Fields{
 					"Version": Equal("1.26.4"),
@@ -251,12 +330,14 @@ var _ = Describe("NamespacedCloudProfile Strategy", func() {
 
 		It("should not drop expired Kubernetes versions already present in the NamespacedCloudProfile", func() {
 			oldNamespacedCloudProfile.Spec.Kubernetes = kubernetesSettings
-			namespacedCloudProfile.Spec.Kubernetes = kubernetesSettings
+			newNamespacedCloudProfile.Spec.Kubernetes = kubernetesSettings
 
-			namespacedcloudprofileregistry.Strategy.PrepareForUpdate(ctx, namespacedCloudProfile, oldNamespacedCloudProfile)
+			strategy.PrepareForUpdate(ctx, newNamespacedCloudProfile, oldNamespacedCloudProfile)
 
-			Expect(namespacedCloudProfile.Spec.Kubernetes.Versions).To(ConsistOf(
+			Expect(newNamespacedCloudProfile.Spec.Kubernetes.Versions).To(ConsistOf(
 				MatchFields(IgnoreExtras, Fields{
+					"Version": Equal("1.28.0"),
+				}), MatchFields(IgnoreExtras, Fields{
 					"Version": Equal("1.27.3"),
 				}), MatchFields(IgnoreExtras, Fields{
 					"Version": Equal("1.26.4"),
@@ -271,11 +352,11 @@ var _ = Describe("NamespacedCloudProfile Strategy", func() {
 		})
 
 		It("should drop expired MachineImage versions not already present in the NamespacedCloudProfile", func() {
-			namespacedCloudProfile.Spec.MachineImages = machineImages
+			newNamespacedCloudProfile.Spec.MachineImages = machineImages
 
-			namespacedcloudprofileregistry.Strategy.PrepareForUpdate(ctx, namespacedCloudProfile, oldNamespacedCloudProfile)
+			strategy.PrepareForUpdate(ctx, newNamespacedCloudProfile, oldNamespacedCloudProfile)
 
-			Expect(namespacedCloudProfile.Spec.MachineImages).To(ConsistOf(
+			Expect(newNamespacedCloudProfile.Spec.MachineImages).To(ConsistOf(
 				MatchFields(IgnoreExtras, Fields{
 					"Name": Equal("machineImage1"),
 					"Versions": ConsistOf(MatchFields(IgnoreExtras, Fields{
@@ -298,17 +379,32 @@ var _ = Describe("NamespacedCloudProfile Strategy", func() {
 							"Version": Equal("4.2.3"),
 						})},
 					)),
+				}), MatchFields(IgnoreExtras, Fields{
+					"Name": Equal("machineImage3"),
+					"Versions": ConsistOf(MatchFields(IgnoreExtras, Fields{
+						"ExpirableVersion": MatchFields(IgnoreExtras, Fields{
+							"Version": Equal("1.4.0"),
+						})},
+					), MatchFields(IgnoreExtras, Fields{
+						"ExpirableVersion": MatchFields(IgnoreExtras, Fields{
+							"Version": Equal("1.3.0"),
+						})},
+					), MatchFields(IgnoreExtras, Fields{
+						"ExpirableVersion": MatchFields(IgnoreExtras, Fields{
+							"Version": Equal("1.2.3"),
+						})},
+					)),
 				}),
 			))
 		})
 
 		It("should not drop expired MachineImage versions already present in the NamespacedCloudProfile", func() {
 			oldNamespacedCloudProfile.Spec.MachineImages = machineImages
-			namespacedCloudProfile.Spec.MachineImages = machineImages
+			newNamespacedCloudProfile.Spec.MachineImages = machineImages
 
-			namespacedcloudprofileregistry.Strategy.PrepareForUpdate(ctx, namespacedCloudProfile, oldNamespacedCloudProfile)
+			strategy.PrepareForUpdate(ctx, newNamespacedCloudProfile, oldNamespacedCloudProfile)
 
-			Expect(namespacedCloudProfile.Spec.MachineImages).To(ConsistOf(
+			Expect(newNamespacedCloudProfile.Spec.MachineImages).To(ConsistOf(
 				MatchFields(IgnoreExtras, Fields{
 					"Name": Equal("machineImage1"),
 					"Versions": ConsistOf(MatchFields(IgnoreExtras, Fields{
@@ -339,39 +435,58 @@ var _ = Describe("NamespacedCloudProfile Strategy", func() {
 							"Version": Equal("4.1.8"),
 						})},
 					)),
+				}), MatchFields(IgnoreExtras, Fields{
+					"Name": Equal("machineImage3"),
+					"Versions": ConsistOf(MatchFields(IgnoreExtras, Fields{
+						"ExpirableVersion": MatchFields(IgnoreExtras, Fields{
+							"Version": Equal("1.4.0"),
+						})},
+					), MatchFields(IgnoreExtras, Fields{
+						"ExpirableVersion": MatchFields(IgnoreExtras, Fields{
+							"Version": Equal("1.3.0"),
+						})},
+					), MatchFields(IgnoreExtras, Fields{
+						"ExpirableVersion": MatchFields(IgnoreExtras, Fields{
+							"Version": Equal("1.2.3"),
+						})},
+					), MatchFields(IgnoreExtras, Fields{
+						"ExpirableVersion": MatchFields(IgnoreExtras, Fields{
+							"Version": Equal("1.1.8"),
+						})},
+					)),
 				}),
 			))
 		})
 
 		Describe("generation increment", func() {
 			It("should not increment generation if spec has not changed", func() {
-				namespacedcloudprofileregistry.Strategy.PrepareForUpdate(ctx, namespacedCloudProfile, oldNamespacedCloudProfile)
+				strategy.PrepareForUpdate(ctx, newNamespacedCloudProfile, oldNamespacedCloudProfile)
 
-				Expect(namespacedCloudProfile.Generation).To(Equal(oldNamespacedCloudProfile.Generation))
+				Expect(newNamespacedCloudProfile.Generation).To(Equal(oldNamespacedCloudProfile.Generation))
 			})
 
 			It("should increment generation if spec has changed", func() {
-				namespacedCloudProfile.Spec.Parent = core.CloudProfileReference{
+				newNamespacedCloudProfile.Spec.Parent = core.CloudProfileReference{
 					Kind: "abc",
 					Name: "def",
 				}
 
-				namespacedcloudprofileregistry.Strategy.PrepareForUpdate(ctx, namespacedCloudProfile, oldNamespacedCloudProfile)
+				strategy.PrepareForUpdate(ctx, newNamespacedCloudProfile, oldNamespacedCloudProfile)
 
-				Expect(namespacedCloudProfile.Generation).To(Equal(oldNamespacedCloudProfile.Generation + 1))
+				Expect(newNamespacedCloudProfile.Generation).To(Equal(oldNamespacedCloudProfile.Generation + 1))
 			})
 
 			It("should increment generation if deletion timestamp is set", func() {
-				namespacedCloudProfile.DeletionTimestamp = &metav1.Time{Time: time.Now()}
+				newNamespacedCloudProfile.DeletionTimestamp = &metav1.Time{Time: time.Now()}
 
-				namespacedcloudprofileregistry.Strategy.PrepareForUpdate(ctx, namespacedCloudProfile, oldNamespacedCloudProfile)
+				strategy.PrepareForUpdate(ctx, newNamespacedCloudProfile, oldNamespacedCloudProfile)
 
-				Expect(namespacedCloudProfile.Generation).To(Equal(oldNamespacedCloudProfile.Generation + 1))
+				Expect(newNamespacedCloudProfile.Generation).To(Equal(oldNamespacedCloudProfile.Generation + 1))
 			})
 		})
 
-		It("should prevent manual updates of the status field", func() {
-			namespacedCloudProfile.Status = core.NamespacedCloudProfileStatus{
+		It("should not allow editing the status", func() {
+			newNamespacedCloudProfile.Status = core.NamespacedCloudProfileStatus{
 				CloudProfileSpec: core.CloudProfileSpec{
 					Kubernetes: core.KubernetesSettings{Versions: []core.ExpirableVersion{
 						{Version: "1.27.3"},
@@ -379,9 +494,9 @@ var _ = Describe("NamespacedCloudProfile Strategy", func() {
 				},
 			}
 
-			namespacedcloudprofileregistry.Strategy.PrepareForUpdate(ctx, namespacedCloudProfile, oldNamespacedCloudProfile)
+			strategy.PrepareForUpdate(ctx, newNamespacedCloudProfile, oldNamespacedCloudProfile)
 
-			Expect(namespacedCloudProfile.Status).To(Equal(oldNamespacedCloudProfile.Status))
+			Expect(newNamespacedCloudProfile.Status).To(Equal(oldNamespacedCloudProfile.Status))
 		})
 	})
 })
