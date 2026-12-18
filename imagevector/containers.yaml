@@ -888,7 +888,7 @@ images:
   - name: istio-proxy
     sourceRepository: github.com/istio/istio
     repository: europe-docker.pkg.dev/gardener-project/releases/3rd/istio/proxyv2
-    tag: "1.32.1-distroless"
+    tag: "1.32.2"
     labels:
       - name: 'gardener.cloud/cve-categorisation'
         value:
@@ -905,7 +905,7 @@ images:
   - name: istio-istiod
     sourceRepository: github.com/istio/istio
     repository: europe-docker.pkg.dev/gardener-project/releases/3rd/istio/pilot
-    tag: "1.32.1-distroless"
+    tag: "1.32.2"
     labels:
       - name: 'gardener.cloud/cve-categorisation'
         value:
