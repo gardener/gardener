@@ -413,6 +413,10 @@ This section highlights the most prominent fields:
 - `tlsSecretName`: Allows specifying the name of a `Secret` in the `garden` namespace containing a trusted TLS certificate for the dashboard domain.
   If not configured, Gardener falls back to the wildcard certificate (or generates a self-signed certificate if no wildcard certificate is available).
 
+The dashboard can show an announcement banner at the top of every page.
+Users with the required permissions can configure it via the dashboard UI (see [here](https://github.com/gardener/dashboard/blob/master/docs/operations/customization.md#dashboard-announcements)).
+The `gardener-operator` creates the `garden/dashboard-announcements` `ConfigMap` in the virtual garden cluster, where the announcements are stored, if it does not exist yet and grants the dashboard `list` and `watch` permissions on it.
+
 ##### Observability
 
 ###### Garden Prometheus
