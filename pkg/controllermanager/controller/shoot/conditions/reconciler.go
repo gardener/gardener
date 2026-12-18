@@ -51,14 +51,17 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 	// as opposed to seed conditions. Thus, subtract all shoot conditions to filter out the seed conditions.
 	shootConditions := gardenerutils.GetShootConditionTypes(false)
 
-	additionalConditions := []gardencorev1beta1.ConditionType{
+	kstatusConditions := []gardencorev1beta1.ConditionType{
 		gardencorev1beta1.ConditionReconciling,
 		gardencorev1beta1.ConditionStalled,
 	}
 
-	conditions := v1beta1helper.RetainConditions(shoot.Status.Conditions, append(additionalConditions, shootConditions...)...)
+	conditions := v1beta1helper.RetainConditions(shoot.Status.Conditions, append(kstatusConditions, shootConditions...)...)
 	if seed != nil {
-		conditions = v1beta1helper.MergeConditions(conditions, seed.Status.Conditions...)
+		// remove Seed's kstatus conditions before merging them to Shoot conditions
+		// to avoid giving a false kstatus signal for the Shoot resource
+		seedHealthConditions := v1beta1helper.RemoveConditions(seed.Status.Conditions, kstatusConditions...)
+		conditions = v1beta1helper.MergeConditions(conditions, seedHealthConditions...)
 	}
 
 	// Update the shoot conditions if needed

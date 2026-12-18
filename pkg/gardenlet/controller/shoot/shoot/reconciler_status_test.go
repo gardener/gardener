@@ -31,6 +31,7 @@ var _ = Describe("Shoot reconciler kstatus conditions", func() {
 		reconciler   *Reconciler
 		shoot        *gardencorev1beta1.Shoot
 		fakeClock    *testclock.FakeClock
+		technicalID  = "shoot--garden-project--test-shoot"
 	)
 
 	BeforeEach(func() {
@@ -83,10 +84,10 @@ var _ = Describe("Shoot reconciler kstatus conditions", func() {
 		Expect(gardenClient.Create(ctx, shoot)).To(Succeed())
 	})
 
-	Describe("updateShootStatusOperationStart", func() {
-		It("sets Reconciling=True and bumps ObservedGeneration atomically", func() {
+	Describe("reconciliation start and success", func() {
+		It("sets Reconciling=True when the reconciler starts reconciling and removes the condition upon a successful reconcile", func() {
 			Expect(reconciler.updateShootStatusOperationStart(
-				ctx, shoot, "shoot--garden-project--test-shoot", gardencorev1beta1.LastOperationTypeReconcile,
+				ctx, shoot, technicalID, gardencorev1beta1.LastOperationTypeReconcile,
 			)).To(Succeed())
 
 			updated := &gardencorev1beta1.Shoot{}
@@ -95,7 +96,7 @@ var _ = Describe("Shoot reconciler kstatus conditions", func() {
 			By("ObservedGeneration must equal Generation")
 			Expect(updated.Status.ObservedGeneration).To(Equal(shoot.Generation))
 
-			By("Reconciling must be True")
+			By("Reconciling must be True when the reconciler starts reconciling")
 			Expect(updated.Status.Conditions).To(ContainElement(MatchFields(IgnoreExtras, Fields{
 				"Type":   Equal(gardencorev1beta1.ConditionReconciling),
 				"Status": Equal(gardencorev1beta1.ConditionTrue),
@@ -105,58 +106,104 @@ var _ = Describe("Shoot reconciler kstatus conditions", func() {
 			Expect(updated.Status.Conditions).NotTo(ContainElement(MatchFields(IgnoreExtras, Fields{
 				"Type": Equal(gardencorev1beta1.ConditionStalled),
 			})))
-		})
 
-		It("clears a pre-existing Stalled condition on start", func() {
-			By("Pre-seed Stalled condition")
-			patch := client.MergeFrom(shoot.DeepCopy())
-			shoot.Status.Conditions = []gardencorev1beta1.Condition{
-				{
-					Type:               gardencorev1beta1.ConditionStalled,
-					Status:             gardencorev1beta1.ConditionTrue,
-					Reason:             "Error",
-					Message:            "previous error",
-					LastTransitionTime: metav1.NewTime(fakeClock.Now()),
-					LastUpdateTime:     metav1.NewTime(fakeClock.Now()),
-				},
-			}
-			Expect(gardenClient.Status().Patch(ctx, shoot, patch)).To(Succeed())
-
-			Expect(reconciler.updateShootStatusOperationStart(
-				ctx, shoot, "shoot--garden-project--test-shoot", gardencorev1beta1.LastOperationTypeReconcile,
+			Expect(reconciler.patchShootStatusOperationSuccess(
+				ctx, updated, gardencorev1beta1.LastOperationTypeReconcile,
 			)).To(Succeed())
 
-			updated := &gardencorev1beta1.Shoot{}
 			Expect(gardenClient.Get(ctx, client.ObjectKeyFromObject(shoot), updated)).To(Succeed())
 
-			By("Stalled must be absent after start clears it")
-			Expect(updated.Status.Conditions).NotTo(ContainElement(MatchFields(IgnoreExtras, Fields{
-				"Type": Equal(gardencorev1beta1.ConditionStalled),
-			})))
+			By("ObservedGeneration must equal Generation")
+			Expect(updated.Status.ObservedGeneration).To(Equal(shoot.Generation))
 
-			By("Reconciling must be True")
-			Expect(updated.Status.Conditions).To(ContainElement(MatchFields(IgnoreExtras, Fields{
-				"Type":   Equal(gardencorev1beta1.ConditionReconciling),
-				"Status": Equal(gardencorev1beta1.ConditionTrue),
+			By("Reconciling condition must be removed upon a successful reconcile")
+			Expect(updated.Status.Conditions).NotTo(ContainElement(MatchFields(IgnoreExtras, Fields{
+				"Type": Equal(gardencorev1beta1.ConditionReconciling),
 			})))
 		})
 	})
 
-	Describe("patchShootStatusOperationError", func() {
-		BeforeEach(func() {
+	Describe("transient reconciliation failures", func() {
+		It("persists Reconciling=True condition across transient failures and removes it upon a successful reconciliation run", func() {
 			Expect(reconciler.updateShootStatusOperationStart(
-				ctx, shoot, "shoot--garden-project--test-shoot", gardencorev1beta1.LastOperationTypeReconcile,
+				ctx, shoot, technicalID, gardencorev1beta1.LastOperationTypeReconcile,
 			)).To(Succeed())
-		})
 
-		It("removes Reconciling and sets Stalled=True on error", func() {
+			By("First transient error")
 			Expect(reconciler.patchShootStatusOperationError(
-				ctx, shoot, "something went wrong",
-				gardencorev1beta1.LastOperationTypeReconcile, false,
+				ctx, shoot, "transient error", gardencorev1beta1.LastOperationTypeReconcile, false,
 			)).To(Succeed())
 
 			updated := &gardencorev1beta1.Shoot{}
 			Expect(gardenClient.Get(ctx, client.ObjectKeyFromObject(shoot), updated)).To(Succeed())
+
+			By("LastOperation.State must be Error")
+			Expect(updated.Status.LastOperation).NotTo(BeNil())
+			Expect(updated.Status.LastOperation.State).To(Equal(gardencorev1beta1.LastOperationStateError))
+
+			By("Reconciling must remain True and Stalled must be absent")
+			Expect(updated.Status.Conditions).To(ContainElement(MatchFields(IgnoreExtras, Fields{
+				"Type":   Equal(gardencorev1beta1.ConditionReconciling),
+				"Status": Equal(gardencorev1beta1.ConditionTrue),
+			})))
+			Expect(updated.Status.Conditions).NotTo(ContainElement(MatchFields(IgnoreExtras, Fields{
+				"Type": Equal(gardencorev1beta1.ConditionStalled),
+			})))
+
+			By("Subsequent transient error")
+			Expect(reconciler.updateShootStatusOperationStart(
+				ctx, updated, technicalID, gardencorev1beta1.LastOperationTypeReconcile,
+			)).To(Succeed())
+			Expect(reconciler.patchShootStatusOperationError(
+				ctx, updated, "another transient error", gardencorev1beta1.LastOperationTypeReconcile, false,
+			)).To(Succeed())
+
+			Expect(gardenClient.Get(ctx, client.ObjectKeyFromObject(shoot), updated)).To(Succeed())
+			Expect(updated.Status.LastOperation.State).To(Equal(gardencorev1beta1.LastOperationStateError))
+			Expect(updated.Status.Conditions).To(ContainElement(MatchFields(IgnoreExtras, Fields{
+				"Type":   Equal(gardencorev1beta1.ConditionReconciling),
+				"Status": Equal(gardencorev1beta1.ConditionTrue),
+			})))
+			Expect(updated.Status.Conditions).NotTo(ContainElement(MatchFields(IgnoreExtras, Fields{
+				"Type": Equal(gardencorev1beta1.ConditionStalled),
+			})))
+
+			By("Successful reconciliation removes Reconciling")
+			Expect(reconciler.patchShootStatusOperationSuccess(
+				ctx, updated, gardencorev1beta1.LastOperationTypeReconcile,
+			)).To(Succeed())
+
+			Expect(gardenClient.Get(ctx, client.ObjectKeyFromObject(shoot), updated)).To(Succeed())
+			Expect(updated.Status.LastOperation.State).To(Equal(gardencorev1beta1.LastOperationStateSucceeded))
+			Expect(updated.Status.Conditions).NotTo(ContainElement(MatchFields(IgnoreExtras, Fields{
+				"Type": Equal(gardencorev1beta1.ConditionReconciling),
+			})))
+		})
+	})
+
+	Describe("terminal reconciliation failures (Stalled)", func() {
+		var nonRetryableErr = gardencorev1beta1.LastError{
+			Description: "non-retryable configuration error",
+			Codes:       []gardencorev1beta1.ErrorCode{gardencorev1beta1.ErrorConfigurationProblem},
+		}
+
+		BeforeEach(func() {
+			Expect(reconciler.updateShootStatusOperationStart(
+				ctx, shoot, technicalID, gardencorev1beta1.LastOperationTypeReconcile,
+			)).To(Succeed())
+		})
+
+		It("sets Stalled=True and removes Reconciling when LastOperation.State becomes Failed", func() {
+			Expect(reconciler.patchShootStatusOperationError(
+				ctx, shoot, nonRetryableErr.Description,
+				gardencorev1beta1.LastOperationTypeReconcile, false, nonRetryableErr,
+			)).To(Succeed())
+
+			updated := &gardencorev1beta1.Shoot{}
+			Expect(gardenClient.Get(ctx, client.ObjectKeyFromObject(shoot), updated)).To(Succeed())
+
+			Expect(updated.Status.LastOperation).NotTo(BeNil())
+			Expect(updated.Status.LastOperation.State).To(Equal(gardencorev1beta1.LastOperationStateFailed))
 
 			By("Reconciling must be absent")
 			Expect(updated.Status.Conditions).NotTo(ContainElement(MatchFields(IgnoreExtras, Fields{
@@ -170,59 +217,82 @@ var _ = Describe("Shoot reconciler kstatus conditions", func() {
 			})))
 		})
 
-		It("removes both Reconciling and Stalled on success", func() {
-			Expect(reconciler.patchShootStatusOperationSuccess(
-				ctx, shoot, gardencorev1beta1.LastOperationTypeReconcile,
+		It("removes Stalled=True on a subsequent successful reconciliation", func() {
+			Expect(reconciler.patchShootStatusOperationError(
+				ctx, shoot, nonRetryableErr.Description,
+				gardencorev1beta1.LastOperationTypeReconcile, false, nonRetryableErr,
 			)).To(Succeed())
 
 			updated := &gardencorev1beta1.Shoot{}
 			Expect(gardenClient.Get(ctx, client.ObjectKeyFromObject(shoot), updated)).To(Succeed())
+			Expect(updated.Status.Conditions).To(ContainElement(MatchFields(IgnoreExtras, Fields{
+				"Type":   Equal(gardencorev1beta1.ConditionStalled),
+				"Status": Equal(gardencorev1beta1.ConditionTrue),
+			})))
 
-			By("Reconciling must be absent")
+			By("Subsequent reconciliation starts and succeeds")
+			Expect(reconciler.updateShootStatusOperationStart(
+				ctx, updated, technicalID, gardencorev1beta1.LastOperationTypeReconcile,
+			)).To(Succeed())
+			Expect(reconciler.patchShootStatusOperationSuccess(
+				ctx, updated, gardencorev1beta1.LastOperationTypeReconcile,
+			)).To(Succeed())
+
+			Expect(gardenClient.Get(ctx, client.ObjectKeyFromObject(shoot), updated)).To(Succeed())
+			Expect(updated.Status.LastOperation.State).To(Equal(gardencorev1beta1.LastOperationStateSucceeded))
+
+			By("Both Reconciling and Stalled must be absent")
 			Expect(updated.Status.Conditions).NotTo(ContainElement(MatchFields(IgnoreExtras, Fields{
 				"Type": Equal(gardencorev1beta1.ConditionReconciling),
 			})))
-
-			By("Stalled must be absent")
 			Expect(updated.Status.Conditions).NotTo(ContainElement(MatchFields(IgnoreExtras, Fields{
 				"Type": Equal(gardencorev1beta1.ConditionStalled),
 			})))
 		})
 
-		It("overwrites a stale Stalled message with the new error on repeated failures", func() {
-			By("First error")
+		It("removes Stalled=True on a subsequent reconcile attempt and reintroduces Stalled=True if that attempt fails with Failed", func() {
+			By("First terminal failure sets Stalled=True")
 			Expect(reconciler.patchShootStatusOperationError(
-				ctx, shoot, "first error",
-				gardencorev1beta1.LastOperationTypeReconcile, false,
-			)).To(Succeed())
-
-			By("Start a new reconcile (clears old Stalled, sets Reconciling=True)")
-			Expect(reconciler.updateShootStatusOperationStart(
-				ctx, shoot, "shoot--garden-project--test-shoot", gardencorev1beta1.LastOperationTypeReconcile,
-			)).To(Succeed())
-
-			By("Second error")
-			Expect(reconciler.patchShootStatusOperationError(
-				ctx, shoot, "second error",
-				gardencorev1beta1.LastOperationTypeReconcile, false,
+				ctx, shoot, nonRetryableErr.Description,
+				gardencorev1beta1.LastOperationTypeReconcile, false, nonRetryableErr,
 			)).To(Succeed())
 
 			updated := &gardencorev1beta1.Shoot{}
 			Expect(gardenClient.Get(ctx, client.ObjectKeyFromObject(shoot), updated)).To(Succeed())
+			Expect(updated.Status.Conditions).To(ContainElement(MatchFields(IgnoreExtras, Fields{
+				"Type":   Equal(gardencorev1beta1.ConditionStalled),
+				"Status": Equal(gardencorev1beta1.ConditionTrue),
+			})))
 
-			stalledCond := findShootCondition(updated.Status.Conditions, gardencorev1beta1.ConditionStalled)
-			Expect(stalledCond).NotTo(BeNil())
-			Expect(stalledCond.Message).To(ContainSubstring("second error"),
-				"Stalled must have the new error message, not the old one")
+			By("Subsequent reconcile attempt removes Stalled and sets Reconciling=True")
+			Expect(reconciler.updateShootStatusOperationStart(
+				ctx, updated, technicalID, gardencorev1beta1.LastOperationTypeReconcile,
+			)).To(Succeed())
+
+			Expect(gardenClient.Get(ctx, client.ObjectKeyFromObject(shoot), updated)).To(Succeed())
+			Expect(updated.Status.Conditions).NotTo(ContainElement(MatchFields(IgnoreExtras, Fields{
+				"Type": Equal(gardencorev1beta1.ConditionStalled),
+			})))
+			Expect(updated.Status.Conditions).To(ContainElement(MatchFields(IgnoreExtras, Fields{
+				"Type":   Equal(gardencorev1beta1.ConditionReconciling),
+				"Status": Equal(gardencorev1beta1.ConditionTrue),
+			})))
+
+			By("Failing again with Failed reintroduces Stalled=True and removes Reconciling")
+			Expect(reconciler.patchShootStatusOperationError(
+				ctx, updated, nonRetryableErr.Description,
+				gardencorev1beta1.LastOperationTypeReconcile, false, nonRetryableErr,
+			)).To(Succeed())
+
+			Expect(gardenClient.Get(ctx, client.ObjectKeyFromObject(shoot), updated)).To(Succeed())
+			Expect(updated.Status.LastOperation.State).To(Equal(gardencorev1beta1.LastOperationStateFailed))
+			Expect(updated.Status.Conditions).NotTo(ContainElement(MatchFields(IgnoreExtras, Fields{
+				"Type": Equal(gardencorev1beta1.ConditionReconciling),
+			})))
+			Expect(updated.Status.Conditions).To(ContainElement(MatchFields(IgnoreExtras, Fields{
+				"Type":   Equal(gardencorev1beta1.ConditionStalled),
+				"Status": Equal(gardencorev1beta1.ConditionTrue),
+			})))
 		})
 	})
 })
-
-func findShootCondition(conditions []gardencorev1beta1.Condition, condType gardencorev1beta1.ConditionType) *gardencorev1beta1.Condition {
-	for i := range conditions {
-		if conditions[i].Type == condType {
-			return &conditions[i]
-		}
-	}
-	return nil
-}

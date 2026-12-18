@@ -614,7 +614,7 @@ func (r *Reconciler) updateShootStatusOperationStart(
 		description           string
 	)
 
-	shoot.Status.Conditions = v1beta1helper.MergeConditionsKStatus(r.Clock, shoot.Status.Conditions, true, "", "")
+	shoot.Status.Conditions = v1beta1helper.MergeConditionsKStatus(r.Clock, shoot.Status.Conditions, true, false)
 
 	switch operationType {
 	case gardencorev1beta1.LastOperationTypeCreate, gardencorev1beta1.LastOperationTypeReconcile:
@@ -1078,7 +1078,7 @@ func (r *Reconciler) patchShootStatusOperationSuccess(
 		}
 	}
 
-	shoot.Status.Conditions = v1beta1helper.MergeConditionsKStatus(r.Clock, shoot.Status.Conditions, false, "", "")
+	shoot.Status.Conditions = v1beta1helper.MergeConditionsKStatus(r.Clock, shoot.Status.Conditions, false, false)
 	return r.GardenClient.Status().Patch(ctx, shoot, patch)
 }
 
@@ -1117,7 +1117,9 @@ func (r *Reconciler) patchShootStatusOperationError(
 	shoot.Status.LastOperation.Description = errorsutils.TruncateOperationDescription(description)
 	shoot.Status.LastOperation.LastUpdateTime = now
 
-	shoot.Status.Conditions = v1beta1helper.MergeConditionsKStatus(r.Clock, shoot.Status.Conditions, false, string(operationType)+string(shoot.Status.LastOperation.State), shoot.Status.LastOperation.Description)
+	if state == gardencorev1beta1.LastOperationStateFailed {
+		shoot.Status.Conditions = v1beta1helper.MergeConditionsKStatus(r.Clock, shoot.Status.Conditions, false, true)
+	}
 	return r.GardenClient.Status().Patch(ctx, shoot, statusPatch)
 }
 
