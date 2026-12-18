@@ -928,10 +928,12 @@ var _ = Describe("dnsrecord", func() {
 			controlPlaneWorkerPoolName = "cp"
 			healthyControlPlaneNode    = func(name string, addresses ...corev1.NodeAddress) *corev1.Node {
 				return &corev1.Node{
-					Name: name,
-					Labels: map[string]string{
-						v1beta1constants.LabelNodeRoleControlPlane: "",
-						v1beta1constants.LabelWorkerPool:           controlPlaneWorkerPoolName,
+					ObjectMeta: metav1.ObjectMeta{
+						Name: name,
+						Labels: map[string]string{
+							v1beta1constants.LabelNodeRoleControlPlane: "",
+							v1beta1constants.LabelWorkerPool:           controlPlaneWorkerPoolName,
+						},
 					},
 					Status: corev1.NodeStatus{
 						Conditions: []corev1.NodeCondition{{
@@ -1007,8 +1009,10 @@ var _ = Describe("dnsrecord", func() {
 			Context("when DNSRecord already exists", func() {
 				JustBeforeEach(func() {
 					Expect(c.Create(ctx, &extensionsv1alpha1.DNSRecord{
-						Name:      shootName + "-" + v1beta1constants.DNSRecordExternalName,
-						Namespace: controlPlaneNamespace,
+						ObjectMeta: metav1.ObjectMeta{
+							Name:      shootName + "-" + v1beta1constants.DNSRecordExternalName,
+							Namespace: controlPlaneNamespace,
+						},
 						Spec: extensionsv1alpha1.DNSRecordSpec{
 							RecordType: extensionsv1alpha1.DNSRecordTypeA,
 							Values:     []string{"10.0.0.1", "10.0.0.2"},
@@ -1080,8 +1084,10 @@ var _ = Describe("dnsrecord", func() {
 
 					It("should compute values from SelfHostedShootExposure ingress and deploy", func() {
 						Expect(c.Create(ctx, &extensionsv1alpha1.SelfHostedShootExposure{
-							Name:      shootName,
-							Namespace: controlPlaneNamespace,
+							ObjectMeta: metav1.ObjectMeta{
+								Name:      shootName,
+								Namespace: controlPlaneNamespace,
+							},
 							Status: extensionsv1alpha1.SelfHostedShootExposureStatus{
 								Ingress: []corev1.LoadBalancerIngress{
 									{IP: "1.2.3.4"},
