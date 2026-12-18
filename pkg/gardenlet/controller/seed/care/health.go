@@ -57,22 +57,20 @@ func (h *health) Check(
 	managedResources, err := h.listManagedResources(ctx)
 	if err != nil {
 		conditions.systemComponentsHealthy = v1beta1helper.NewConditionOrError(h.clock, conditions.systemComponentsHealthy, nil, err)
+		conditions.observabilityComponentsHealthy = v1beta1helper.NewConditionOrError(h.clock, conditions.observabilityComponentsHealthy, nil, err)
 		return conditions.ConvertToSlice()
 	}
 
 	prometheuses, err := h.listPrometheuses(ctx)
 	if err != nil {
-		conditions.systemComponentsHealthy = v1beta1helper.NewConditionOrError(h.clock, conditions.systemComponentsHealthy, nil, err)
+		conditions.observabilityComponentsHealthy = v1beta1helper.NewConditionOrError(h.clock, conditions.observabilityComponentsHealthy, nil, err)
 		return conditions.ConvertToSlice()
 	}
 
-	var checkedConditions []gardencorev1beta1.Condition
-	checkedConditions = append(checkedConditions, v1beta1helper.NewConditionOrError(h.clock, conditions.systemComponentsHealthy, h.checkSystemComponents(ctx, conditions.systemComponentsHealthy, managedResources, prometheuses), nil))
-	if newEmergencyStopShootReconciliations := h.checkEmergencyStopShootReconciliations(conditions.emergencyStopShootReconciliations); newEmergencyStopShootReconciliations != nil {
-		checkedConditions = append(checkedConditions, v1beta1helper.NewConditionOrError(h.clock, conditions.emergencyStopShootReconciliations, newEmergencyStopShootReconciliations, nil))
-	}
-
-	return checkedConditions
+	conditions.systemComponentsHealthy = v1beta1helper.NewConditionOrError(h.clock, conditions.systemComponentsHealthy, h.checkSystemComponents(conditions.systemComponentsHealthy, managedResources), nil)
+	conditions.observabilityComponentsHealthy = v1beta1helper.NewConditionOrError(h.clock, conditions.observabilityComponentsHealthy, h.checkObservabilityComponents(ctx, conditions.observabilityComponentsHealthy, managedResources, prometheuses), nil)
+	conditions.emergencyStopShootReconciliations = v1beta1helper.NewConditionOrError(h.clock, conditions.emergencyStopShootReconciliations, h.checkEmergencyStopShootReconciliations(conditions.emergencyStopShootReconciliations), nil)
+	return conditions.ConvertToSlice()
 }
 
 func (h *health) listManagedResources(ctx context.Context) ([]resourcesv1alpha1.ManagedResource, error) {
@@ -98,24 +96,40 @@ func (h *health) listPrometheuses(ctx context.Context) (*monitoringv1.Prometheus
 	return prometheusList, nil
 }
 
-func (h *health) checkSystemComponents(ctx context.Context, condition gardencorev1beta1.Condition, managedResources []resourcesv1alpha1.ManagedResource, prometheuses *monitoringv1.PrometheusList) *gardencorev1beta1.Condition {
-	if exitCondition := h.healthChecker.CheckManagedResources(condition, managedResources, func(managedResource resourcesv1alpha1.ManagedResource) bool {
-		return managedResource.Spec.Class != nil
-	}, nil, nil); exitCondition != nil {
+func (h *health) checkSystemComponents(condition gardencorev1beta1.Condition, managedResources []resourcesv1alpha1.ManagedResource) *gardencorev1beta1.Condition {
+	isSystemComponent := func(managedResource resourcesv1alpha1.ManagedResource) bool {
+		return managedResource.Spec.Class != nil &&
+			managedResource.Labels[v1beta1constants.LabelCareConditionType] != string(gardencorev1beta1.SeedObservabilityComponentsHealthy)
+	}
+
+	if exitCondition := h.healthChecker.CheckManagedResources(condition, managedResources, isSystemComponent, nil, nil); exitCondition != nil {
 		return exitCondition
 	}
 
-	filterFunc := func(prometheus *monitoringv1.Prometheus) bool {
+	return new(v1beta1helper.UpdatedConditionWithClock(h.clock, condition, gardencorev1beta1.ConditionTrue, "SystemComponentsRunning", "All system components are healthy."))
+}
+
+func (h *health) checkObservabilityComponents(ctx context.Context, condition gardencorev1beta1.Condition, managedResources []resourcesv1alpha1.ManagedResource, prometheuses *monitoringv1.PrometheusList) *gardencorev1beta1.Condition {
+	isObservabilityComponent := func(managedResource resourcesv1alpha1.ManagedResource) bool {
+		return managedResource.Spec.Class != nil &&
+			managedResource.Labels[v1beta1constants.LabelCareConditionType] == string(gardencorev1beta1.SeedObservabilityComponentsHealthy)
+	}
+
+	if exitCondition := h.healthChecker.CheckManagedResources(condition, managedResources, isObservabilityComponent, nil, nil); exitCondition != nil {
+		return exitCondition
+	}
+
+	isHealthCheckedByGardenlet := func(prometheus *monitoringv1.Prometheus) bool {
 		return prometheus.Labels[commonprometheus.HealthCheckBy] == commonprometheus.Gardenlet
 	}
 
 	if features.DefaultFeatureGate.Enabled(features.PrometheusHealthChecks) {
-		if exitCondition := h.healthChecker.CheckPrometheuses(ctx, condition, prometheuses, filterFunc); exitCondition != nil {
+		if exitCondition := h.healthChecker.CheckPrometheuses(ctx, condition, prometheuses, isHealthCheckedByGardenlet); exitCondition != nil {
 			return exitCondition
 		}
 	}
 
-	return new(v1beta1helper.UpdatedConditionWithClock(h.clock, condition, gardencorev1beta1.ConditionTrue, "SystemComponentsRunning", "All system components are healthy."))
+	return new(v1beta1helper.UpdatedConditionWithClock(h.clock, condition, gardencorev1beta1.ConditionTrue, "ObservabilityComponentsRunning", "All observability components are healthy."))
 }
 
 func (h *health) checkEmergencyStopShootReconciliations(condition gardencorev1beta1.Condition) *gardencorev1beta1.Condition {
@@ -134,21 +148,27 @@ func (h *health) checkEmergencyStopShootReconciliations(condition gardencorev1be
 // SeedConditions contains all seed related conditions of the seed status subresource.
 type SeedConditions struct {
 	systemComponentsHealthy           gardencorev1beta1.Condition
+	observabilityComponentsHealthy    gardencorev1beta1.Condition
 	emergencyStopShootReconciliations gardencorev1beta1.Condition
 }
 
 // ConvertToSlice returns the seed conditions as a slice.
 func (s SeedConditions) ConvertToSlice() []gardencorev1beta1.Condition {
-	return []gardencorev1beta1.Condition{
+	slice := []gardencorev1beta1.Condition{
 		s.systemComponentsHealthy,
-		s.emergencyStopShootReconciliations,
+		s.observabilityComponentsHealthy,
 	}
+	if s.emergencyStopShootReconciliations.Status != gardencorev1beta1.ConditionUnknown {
+		slice = append(slice, s.emergencyStopShootReconciliations)
+	}
+	return slice
 }
 
 // ConditionTypes returns all seed condition types.
 func (s SeedConditions) ConditionTypes() []gardencorev1beta1.ConditionType {
 	return []gardencorev1beta1.ConditionType{
 		s.systemComponentsHealthy.Type,
+		s.observabilityComponentsHealthy.Type,
 		s.emergencyStopShootReconciliations.Type,
 	}
 }
@@ -158,6 +178,7 @@ func (s SeedConditions) ConditionTypes() []gardencorev1beta1.ConditionType {
 func NewSeedConditions(clock clock.Clock, status gardencorev1beta1.SeedStatus) SeedConditions {
 	return SeedConditions{
 		systemComponentsHealthy:           v1beta1helper.GetOrInitConditionWithClock(clock, status.Conditions, gardencorev1beta1.SeedSystemComponentsHealthy),
+		observabilityComponentsHealthy:    v1beta1helper.GetOrInitConditionWithClock(clock, status.Conditions, gardencorev1beta1.SeedObservabilityComponentsHealthy),
 		emergencyStopShootReconciliations: v1beta1helper.GetOrInitConditionWithClock(clock, status.Conditions, gardencorev1beta1.SeedEmergencyStopShootReconciliations),
 	}
 }
