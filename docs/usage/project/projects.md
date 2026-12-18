@@ -93,6 +93,11 @@ It is backed by the `manage-members` custom RBAC verb which allows to add/modify
 Human users are subjects with `kind=User` and `name!=system:serviceaccount:*`, and groups are subjects with `kind=Group`.
 The management of service account subjects (`kind=ServiceAccount` or `name=system:serviceaccount:*`) is not controlled via the `uam` custom verb but with the standard `update`/`patch` verbs for projects.
 
+To prevent privilege escalation, only an `admin` or an `owner` is allowed to edit their own roles. This is enforced via the custom RBAC verb `modify-self`. Moreover, human `admin` users additionally require the `manage-members` permission to change their own roles.
+Users with access to one account with the `owner`, `admin`+`uam`, or `uam`+`serviceaccountmanager` roles are considered to have effectively full permissions to the project. Further, users with access to two accounts where one is `uam` are considered to have effectively full permissions to the project. Note that `serviceaccountmanager` can also request tokens for any existing `ServiceAccount` in the project namespace, including one that holds `uam` or `owner` permissions.
+
+The `manage-members` verb is also required to manage `RoleBinding`s for human users or groups, and `Role`s bound to them, in the project namespace. See [RoleBindingRestriction](../../concepts/admission-controller.md#rolebindingrestriction) for more information.
+
 All newly created projects will only bind the owner to the `uam` role.
 The owner can still grant the `uam` role to other members if desired.
 For projects created before Gardener v1.8, the Gardener Controller Manager will migrate all projects to also assign the `uam` role to all `admin` members (to not break existing use-cases). The corresponding migration logic is present in Gardener Controller Manager from v1.8 to v1.13.
