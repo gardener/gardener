@@ -41,8 +41,11 @@ func (containerd) Config(_ components.Context) ([]extensionsv1alpha1.Unit, []ext
 
 	// Unit without content to trigger restart of containerd.service when CAs change.
 	containerdUnit := extensionsv1alpha1.Unit{
-		Name:      UnitName,
-		FilePaths: []string{rootcertificates.PathLocalSSLRootCerts},
+		Name: UnitName,
+		FilePaths: []string{
+			rootcertificates.PathLocalSSLRootCerts,
+			rootcertificates.PathLocalSSLRegistryCACerts,
+		},
 	}
 
 	return append(logRotateUnits, containerdUnit), logRotateFiles, nil
