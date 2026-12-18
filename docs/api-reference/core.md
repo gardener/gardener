@@ -13867,7 +13867,7 @@ string
 </td>
 <td>
 <em>(Optional)</em>
-<p>List of addresses that are relevant to the shoot.<br />These include the Kube API server address and also the service account issuer.</p>
+<p>List of addresses that are relevant to the shoot.<br />These include the Kube API server address and also the service account issuer.<br />Advertised Ingress endpoints follow, then VirtualService endpoints, each ordered by descending<br />'endpoint.shoot.gardener.cloud/priority' label, then by name.</p>
 </td>
 </tr>
 <tr>
