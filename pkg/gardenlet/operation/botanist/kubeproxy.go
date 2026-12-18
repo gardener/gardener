@@ -85,6 +85,7 @@ func (b *Botanist) DeployKubeProxy(ctx context.Context) error {
 
 func (b *Botanist) computeWorkerPoolsForKubeProxy(ctx context.Context) ([]kubeproxy.WorkerPool, error) {
 	poolKeyToPoolInfo := make(map[string]kubeproxy.WorkerPool)
+	poolNameToControlPlane := make(map[string]bool)
 
 	for _, worker := range b.Shoot.GetInfo().Spec.Provider.Workers {
 		kubernetesVersion, err := v1beta1helper.CalculateEffectiveKubernetesVersion(b.Shoot.KubernetesVersion, worker.Kubernetes)
@@ -97,12 +98,14 @@ func (b *Botanist) computeWorkerPoolsForKubeProxy(ctx context.Context) ([]kubepr
 			return nil, err
 		}
 
+		isControlPlane := worker.ControlPlane != nil
+		poolNameToControlPlane[worker.Name] = isControlPlane
 		key := workerPoolKey(worker.Name, kubernetesVersion.String())
 		poolKeyToPoolInfo[key] = kubeproxy.WorkerPool{
 			Name:              worker.Name,
 			KubernetesVersion: kubernetesVersion,
 			Image:             image.String(),
-			ControlPlane:      worker.ControlPlane != nil,
+			ControlPlane:      isControlPlane,
 		}
 	}
 
@@ -127,13 +130,12 @@ func (b *Botanist) computeWorkerPoolsForKubeProxy(ctx context.Context) ([]kubepr
 			return nil, err
 		}
 
-		_, isControlPlaneNode := node.Labels["node-role.kubernetes.io/control-plane"]
 		key := workerPoolKey(poolName, kubernetesVersionString)
 		poolKeyToPoolInfo[key] = kubeproxy.WorkerPool{
 			Name:              poolName,
 			KubernetesVersion: kubernetesVersion,
 			Image:             image.String(),
-			ControlPlane:      isControlPlaneNode,
+			ControlPlane:      poolNameToControlPlane[poolName],
 		}
 	}
 
