@@ -1543,6 +1543,9 @@ webhooks:
   clientConfig:
     url: https://gardener-resource-manager.` + deployNamespace + `:443/webhooks/validate-node-agent-restriction
   failurePolicy: Fail
+  matchConditions:
+  - expression: has(request.userInfo.username) && request.userInfo.username.startsWith('gardener.cloud:node-agent:machine:') && has(request.userInfo.groups) && 'gardener.cloud:node-agents' in request.userInfo.groups
+    name: request-from-gardener-node-agent
   matchPolicy: Exact
   name: node-agent-restriction.resources.gardener.cloud
   namespaceSelector: {}

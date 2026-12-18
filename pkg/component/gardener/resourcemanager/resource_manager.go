@@ -1539,6 +1539,12 @@ func NewNodeAgentRestrictionValidatingWebhook(secretServerCA *corev1.Secret, bui
 				Operations: []admissionregistrationv1.OperationType{admissionregistrationv1.Create},
 			},
 		},
+		MatchConditions: []admissionregistrationv1.MatchCondition{{
+			Name: "request-from-gardener-node-agent",
+			// `username` and `groups` are optional, and accessing an absent field fails the evaluation, which would reject
+			// the request due to `failurePolicy=Fail`.
+			Expression: fmt.Sprintf("has(request.userInfo.username) && request.userInfo.username.startsWith('%s') && has(request.userInfo.groups) && '%s' in request.userInfo.groups", v1beta1constants.NodeAgentUserNamePrefix, v1beta1constants.NodeAgentsGroup),
+		}},
 		FailurePolicy:           new(admissionregistrationv1.Fail),
 		NamespaceSelector:       &metav1.LabelSelector{},
 		ObjectSelector:          &metav1.LabelSelector{},

@@ -358,7 +358,50 @@ var _ = Describe("Etcd", func() {
 					"shoot.gardener.cloud/is-critical-static-pod": "true",
 				})
 
-				obj.Spec.Replicas = int32(len(obj.Spec.ExternallyManagedMemberAddresses))
+				obj.Spec.Etcd.ExternallyManagedMembers = &druidcorev1alpha1.ExternallyManagedMembersConfig{
+					EndpointsDiscovery: druidcorev1alpha1.EndpointsDiscoveryConfig{
+						EndpointsFilePath: "/var/lib/etcd/control-plane-nodes-endpoints",
+					},
+				}
+				if role == "main" {
+					obj.Spec.Etcd.ExternallyManagedMembers.EndpointsDiscovery.RefreshEnabled = true
+					obj.Spec.Etcd.ExternallyManagedMembers.EndpointsDiscovery.RefreshInterval = &metav1.Duration{Duration: 30 * time.Second}
+				}
+				obj.Spec.Replicas = int32(len(obj.Spec.Etcd.ExternallyManagedMembers.Addresses))
+
+				obj.Spec.Volumes = []corev1.Volume{{
+					Name: "kubeconfig",
+					VolumeSource: corev1.VolumeSource{
+						Projected: &corev1.ProjectedVolumeSource{
+							DefaultMode: new(int32(420)),
+							Sources: []corev1.VolumeProjection{
+								{
+									Secret: &corev1.SecretProjection{
+										LocalObjectReference: corev1.LocalObjectReference{Name: "generic-token-kubeconfig"},
+										Items:                []corev1.KeyToPath{{Key: "kubeconfig", Path: "kubeconfig"}},
+										Optional:             new(false),
+									},
+								},
+								{
+									Secret: &corev1.SecretProjection{
+										LocalObjectReference: corev1.LocalObjectReference{Name: "shoot-access-etcd-" + role},
+										Items:                []corev1.KeyToPath{{Key: "token", Path: "token"}},
+										Optional:             new(false),
+									},
+								},
+							},
+						},
+					},
+				}}
+				obj.Spec.Backup.VolumeMounts = []corev1.VolumeMount{{
+					Name:      "kubeconfig",
+					MountPath: "/var/run/secrets/gardener.cloud/shoot/generic-kubeconfig",
+					ReadOnly:  true,
+				}}
+				obj.Spec.Backup.EnvVar = []corev1.EnvVar{{
+					Name:  "KUBECONFIG",
+					Value: "/var/run/secrets/gardener.cloud/shoot/generic-kubeconfig/kubeconfig",
+				}}
 
 				if role == "events" {
 					obj.Spec.Backup.Port = new(int32(8081))
@@ -1333,6 +1376,7 @@ var _ = Describe("Etcd", func() {
 			BeforeEach(func() {
 				staticPodConfig = &StaticPodConfig{}
 				Expect(c.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "ca-etcd-peer", Namespace: testNamespace}})).To(Succeed())
+				Expect(c.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "generic-token-kubeconfig", Namespace: testNamespace}})).To(Succeed())
 			})
 
 			Describe("main etcd", func() {
@@ -1398,7 +1442,7 @@ var _ = Describe("Etcd", func() {
 					})
 				})
 
-				It("should set ExternallyManagedMemberAddresses and derive Replicas from controlPlaneNodeIP", func() {
+				It("should set externally managed member addresses and derive Replicas from controlPlaneNodeIP", func() {
 					nodeIP := net.ParseIP("1.2.3.4")
 					etcd.SetStaticPodFirstControlPlaneMachineIP(nodeIP)
 
@@ -1406,7 +1450,7 @@ var _ = Describe("Etcd", func() {
 
 					etcdObj := &druidcorev1alpha1.Etcd{}
 					Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: etcdName}, etcdObj)).To(Succeed())
-					Expect(etcdObj.Spec.ExternallyManagedMemberAddresses).To(ConsistOf("1.2.3.4"))
+					Expect(etcdObj.Spec.Etcd.ExternallyManagedMembers.Addresses).To(ConsistOf("1.2.3.4"))
 					Expect(etcdObj.Spec.Replicas).To(Equal(int32(1)))
 				})
 
@@ -1423,7 +1467,7 @@ var _ = Describe("Etcd", func() {
 
 					etcdObj := &druidcorev1alpha1.Etcd{}
 					Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: etcdName}, etcdObj)).To(Succeed())
-					Expect(etcdObj.Spec.ExternallyManagedMemberAddresses).To(BeEmpty())
+					Expect(etcdObj.Spec.Etcd.ExternallyManagedMembers.Addresses).To(BeEmpty())
 					Expect(etcdObj.Spec.Replicas).To(Equal(int32(0)))
 				})
 
@@ -1436,7 +1480,7 @@ var _ = Describe("Etcd", func() {
 
 					etcdObj := &druidcorev1alpha1.Etcd{}
 					Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: etcdName}, etcdObj)).To(Succeed())
-					Expect(etcdObj.Spec.ExternallyManagedMemberAddresses).To(ConsistOf("1.2.3.4"))
+					Expect(etcdObj.Spec.Etcd.ExternallyManagedMembers.Addresses).To(ConsistOf("1.2.3.4"))
 					Expect(etcdObj.Spec.Replicas).To(Equal(int32(1)))
 				})
 
@@ -1463,7 +1507,7 @@ var _ = Describe("Etcd", func() {
 
 					etcdObj := &druidcorev1alpha1.Etcd{}
 					Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: etcdName}, etcdObj)).To(Succeed())
-					Expect(etcdObj.Spec.ExternallyManagedMemberAddresses).To(ConsistOf("1.2.3.4", "5.6.7.8"))
+					Expect(etcdObj.Spec.Etcd.ExternallyManagedMembers.Addresses).To(ConsistOf("1.2.3.4", "5.6.7.8"))
 					Expect(etcdObj.Spec.Replicas).To(Equal(int32(2)))
 				})
 			})
@@ -1933,24 +1977,34 @@ var _ = Describe("Etcd", func() {
 				backupConfig = &BackupConfig{}
 			})
 
-			It("should successfully execute the full snapshot command", func() {
-				url := fmt.Sprintf("https://etcd-%s-client.%s:8080/snapshot/full?final=true", testRole, testNamespace)
-				request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-				Expect(err).ToNot(HaveOccurred())
-
-				mockHttpClient.EXPECT().Do(request)
-
-				Expect(etcd.Snapshot(ctx, mockHttpClient)).To(Succeed())
+			It("should return an error when the Etcd resource cannot be retrieved", func() {
+				Expect(etcd.Snapshot(ctx, mockHttpClient)).To(MatchError(ContainSubstring("failed to get etcd object")))
 			})
 
-			It("should return an error when the execution command fails", func() {
-				url := fmt.Sprintf("https://etcd-%s-client.%s:8080/snapshot/full?final=true", testRole, testNamespace)
-				request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-				Expect(err).ToNot(HaveOccurred())
+			When("etcd pods are managed by etcd-druid", func() {
+				BeforeEach(func() {
+					Expect(c.Create(ctx, &druidcorev1alpha1.Etcd{ObjectMeta: metav1.ObjectMeta{Name: etcdName, Namespace: testNamespace}})).To(Succeed())
+				})
 
-				mockHttpClient.EXPECT().Do(request).Return(nil, fakeErr)
+				It("should successfully execute the full snapshot command", func() {
+					url := fmt.Sprintf("https://etcd-%s-client.%s.svc:8080/snapshot/full?final=true", testRole, testNamespace)
+					request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+					Expect(err).ToNot(HaveOccurred())
 
-				Expect(etcd.Snapshot(ctx, mockHttpClient)).To(MatchError(fakeErr))
+					mockHttpClient.EXPECT().Do(request)
+
+					Expect(etcd.Snapshot(ctx, mockHttpClient)).To(Succeed())
+				})
+
+				It("should return an error when the execution command fails", func() {
+					url := fmt.Sprintf("https://etcd-%s-client.%s.svc:8080/snapshot/full?final=true", testRole, testNamespace)
+					request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+					Expect(err).ToNot(HaveOccurred())
+
+					mockHttpClient.EXPECT().Do(request).Return(nil, fakeErr)
+
+					Expect(etcd.Snapshot(ctx, mockHttpClient)).To(MatchError(fakeErr))
+				})
 			})
 
 			When("etcd runs as static pod", func() {
@@ -1961,7 +2015,7 @@ var _ = Describe("Etcd", func() {
 				It("should target a member address from the Etcd resource", func() {
 					etcdObj := &druidcorev1alpha1.Etcd{
 						ObjectMeta: metav1.ObjectMeta{Name: etcdName, Namespace: testNamespace},
-						Spec:       druidcorev1alpha1.EtcdSpec{ExternallyManagedMemberAddresses: []string{"1.2.3.4"}},
+						Spec:       druidcorev1alpha1.EtcdSpec{Etcd: druidcorev1alpha1.EtcdConfig{ExternallyManagedMembers: &druidcorev1alpha1.ExternallyManagedMembersConfig{Addresses: []string{"1.2.3.4"}}}},
 					}
 					Expect(c.Create(ctx, etcdObj)).To(Succeed())
 
@@ -1971,10 +2025,6 @@ var _ = Describe("Etcd", func() {
 					mockHttpClient.EXPECT().Do(request)
 
 					Expect(etcd.Snapshot(ctx, mockHttpClient)).To(Succeed())
-				})
-
-				It("should return an error when the Etcd resource cannot be retrieved", func() {
-					Expect(etcd.Snapshot(ctx, mockHttpClient)).To(MatchError(ContainSubstring("failed to get etcd object")))
 				})
 			})
 		})

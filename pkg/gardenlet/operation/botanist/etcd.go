@@ -389,25 +389,28 @@ func ensureAddressInETCD(ctx context.Context, log logr.Logger, c client.Client, 
 }
 
 // AddAddressToETCD mutates the given etcdObj by inserting the given address into
-// `.spec.externallyManagedMemberAddresses[]` and increasing `.spec.replicas`. If the address is already part of the
-// list, nothing is done. It returns true or false based on whether it mutated etcdObj.
+// `.spec.etcd.externallyManagedMembers.addresses[]` and increasing `.spec.replicas`. If the address is already part of
+// the list, nothing is done. It returns true or false based on whether it mutated etcdObj.
 func AddAddressToETCD(etcdObj *druidcorev1alpha1.Etcd, address string) bool {
-	if slices.Contains(etcdObj.Spec.ExternallyManagedMemberAddresses, address) {
+	if etcdObj.Spec.Etcd.ExternallyManagedMembers == nil {
+		etcdObj.Spec.Etcd.ExternallyManagedMembers = &druidcorev1alpha1.ExternallyManagedMembersConfig{}
+	}
+	if slices.Contains(etcdObj.Spec.Etcd.ExternallyManagedMembers.Addresses, address) {
 		return false
 	}
-	etcdObj.Spec.ExternallyManagedMemberAddresses = append(etcdObj.Spec.ExternallyManagedMemberAddresses, address)
+	etcdObj.Spec.Etcd.ExternallyManagedMembers.Addresses = append(etcdObj.Spec.Etcd.ExternallyManagedMembers.Addresses, address)
 	etcdObj.Spec.Replicas++
 	return true
 }
 
 // RemoveAddressFromETCD mutates the given etcdObj by removing the given address from
-// `.spec.externallyManagedMemberAddresses[]` and decreasing `.spec.replicas`. If the address is not part of the list,
-// nothing is done. It returns true or false based on whether it mutated etcdObj.
+// `.spec.etcd.externallyManagedMembers.addresses[]` and decreasing `.spec.replicas`. If the address is not part of the
+// list, nothing is done. It returns true or false based on whether it mutated etcdObj.
 func RemoveAddressFromETCD(etcdObj *druidcorev1alpha1.Etcd, address string) bool {
-	if !slices.Contains(etcdObj.Spec.ExternallyManagedMemberAddresses, address) {
+	if etcdObj.Spec.Etcd.ExternallyManagedMembers == nil || !slices.Contains(etcdObj.Spec.Etcd.ExternallyManagedMembers.Addresses, address) {
 		return false
 	}
-	etcdObj.Spec.ExternallyManagedMemberAddresses = slices.DeleteFunc(etcdObj.Spec.ExternallyManagedMemberAddresses, func(v string) bool {
+	etcdObj.Spec.Etcd.ExternallyManagedMembers.Addresses = slices.DeleteFunc(etcdObj.Spec.Etcd.ExternallyManagedMembers.Addresses, func(v string) bool {
 		return v == address
 	})
 	etcdObj.Spec.Replicas--

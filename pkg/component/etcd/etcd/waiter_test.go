@@ -370,7 +370,7 @@ var _ = Describe("#CheckEtcdObject", func() {
 
 	It("should not return error if pods are not managed by etcd-druid, even if AllMembersUpdated condition and readiness are not true", func() {
 		obj.SetGeneration(1)
-		obj.Spec.ExternallyManagedMemberAddresses = []string{"1.2.3.4"}
+		obj.Spec.Etcd.ExternallyManagedMembers = &druidcorev1alpha1.ExternallyManagedMembersConfig{Addresses: []string{"1.2.3.4"}}
 		obj.Spec.Replicas = 1
 		obj.Status.ObservedGeneration = new(int64(1))
 		obj.Status.Conditions = []druidcorev1alpha1.Condition{{Type: druidcorev1alpha1.ConditionTypeAllMembersUpdated, Status: druidcorev1alpha1.ConditionFalse}}

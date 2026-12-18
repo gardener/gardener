@@ -218,8 +218,8 @@ var _ = Describe("Restore", func() {
 			e := &druidcorev1alpha1.Etcd{
 				ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: oscSecretNamespace},
 				Spec: druidcorev1alpha1.EtcdSpec{
-					Replicas:                         1,
-					ExternallyManagedMemberAddresses: []string{memberAddress},
+					Replicas: 1,
+					Etcd:     druidcorev1alpha1.EtcdConfig{ExternallyManagedMembers: &druidcorev1alpha1.ExternallyManagedMembersConfig{Addresses: []string{memberAddress}}},
 				},
 			}
 			if withMembers {
@@ -247,7 +247,7 @@ var _ = Describe("Restore", func() {
 			etcdMain = etcd("etcd-main", "172.18.0.9", true)
 			etcdEvents = etcd("etcd-events", "172.18.0.9", true)
 
-			// Member leases: etcd-druid derives these from ExternallyManagedMemberAddresses (etcd-<name>-<address>).
+			// Member leases: etcd-druid derives these from `.spec.etcd.externallyManagedMembers.addresses` (etcd-<name>-<address>).
 			mainMemberLease = lease(druidcorev1alpha1.GetMemberLeaseNames(etcdMain)[0])
 			eventsMemberLease = lease(druidcorev1alpha1.GetMemberLeaseNames(etcdEvents)[0])
 			// Snapshot leases that etcd-backup-restore depends on - must be retained.
