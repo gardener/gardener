@@ -5,7 +5,6 @@
 package unmanagedinfra
 
 import (
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,7 +13,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/gbytes"
 	"github.com/onsi/gomega/gexec"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -77,12 +75,7 @@ var _ = Describe("gardenadm unmanaged infrastructure control plane restoration t
 			}).Should(Succeed())
 
 			By("Connect the self-hosted shoot to Gardener")
-			stdOut, _, err := RunInMachine(ctx, priorControlPlaneOrdinal, "sh", "-c", fmt.Sprintf("KUBECONFIG=%s gardenadm token create --print-connect-command --shoot-namespace=%s --shoot-name=%s", gardenKubeconfigPathOnNode, shootNamespace, shootName))
-			Expect(err).NotTo(HaveOccurred())
-			connectCommand := strings.Split(strings.ReplaceAll(string(stdOut.Contents()), `"`, ``), " ")
-			stdOut, _, err = RunInMachine(ctx, priorControlPlaneOrdinal, append(connectCommand, "--log-level=debug")...)
-			Expect(err).NotTo(HaveOccurred())
-			Eventually(ctx, stdOut).Should(gbytes.Say("Your self-hosted shoot cluster has successfully been connected to Gardener!"))
+			connectSelfHostedShoot(ctx, priorControlPlaneOrdinal, gardenKubeconfigPathOnNode, shootNamespace, shootName)
 
 			By("Wait until the Shoot is reconciled")
 			shoot := &gardencorev1beta1.Shoot{ObjectMeta: metav1.ObjectMeta{Name: shootName, Namespace: shootNamespace}}
