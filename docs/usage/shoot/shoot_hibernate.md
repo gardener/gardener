@@ -64,4 +64,4 @@ Let's have a look into the following example:
       location: "America/Los_Angeles" # Specify a location for the cron to run in
 ```
 
-The above section configures a hibernation schedule that hibernates the cluster every day at 08:00 PM and wakes it up at 06:00 AM. The `start` or `end` fields can be omitted, though at least one of them has to be specified. Hence, it is possible to configure a hibernation schedule that only hibernates or wakes up a cluster. The `location` field is the time location used to evaluate the cron expressions.
+The above section configures a hibernation schedule that hibernates the cluster every day at 08:00 PM and wakes it up at 06:00 AM. The `start` or `end` fields can be omitted, though at least one of them has to be specified. Hence, it is possible to configure a hibernation schedule that only hibernates or wakes up a cluster. The `location` field is the time location used to evaluate the cron expressions. A cron expression that never matches a date, such as `35 15 30 2 *` (February 30th), is rejected when the schedules are created or changed.
