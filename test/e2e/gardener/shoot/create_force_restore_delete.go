@@ -69,8 +69,8 @@ var _ = Describe("Shoot Tests", Label("Shoot", "control-plane-force-restore"), f
 				Eventually(ctx, func(g Gomega) {
 					var backedUpRevision uint64
 					for _, name := range []string{druidcorev1alpha1.GetFullSnapshotLeaseName(etcdMeta), druidcorev1alpha1.GetDeltaSnapshotLeaseName(etcdMeta)} {
-						lease := &coordinationv1.Lease{}
-						err := s.SeedClient.Get(ctx, client.ObjectKey{Namespace: s.Shoot.Status.TechnicalID, Name: name}, lease)
+						lease := &coordinationv1.Lease{ObjectMeta: metav1.ObjectMeta{Namespace: s.Shoot.Status.TechnicalID, Name: name}}
+						err := s.SeedClient.Get(ctx, client.ObjectKeyFromObject(lease), lease)
 						if apierrors.IsNotFound(err) {
 							continue
 						}
@@ -90,7 +90,7 @@ var _ = Describe("Shoot Tests", Label("Shoot", "control-plane-force-restore"), f
 				var secrets map[string]corev1.Secret
 				Eventually(ctx, func(g Gomega) {
 					var err error
-					secrets, err = shootmigration.GetPersistedSecrets(ctx, s.SeedClientSet.Client(), s.Shoot.Status.TechnicalID)
+					secrets, err = shootmigration.GetPersistedSecrets(ctx, s.SeedClient, s.Shoot.Status.TechnicalID)
 					g.Expect(err).To(Succeed())
 					g.Expect(secrets).NotTo(BeEmpty())
 					shootState := &gardencorev1beta1.ShootState{}
@@ -128,8 +128,8 @@ var _ = Describe("Shoot Tests", Label("Shoot", "control-plane-force-restore"), f
 			It("Wait for a successful Seed reconciliation after cluster recreation", func(ctx SpecContext) {
 				// Seed status survives the disaster. Do not accept its old successful operation.
 				Eventually(ctx, func(g Gomega) {
-					namespace := &corev1.Namespace{}
-					g.Expect(s.SeedClientSet.Client().Get(ctx, client.ObjectKey{Name: "kube-system"}, namespace)).To(Succeed())
+					namespace := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: metav1.NamespaceSystem}}
+					g.Expect(s.SeedClient.Get(ctx, client.ObjectKeyFromObject(namespace), namespace)).To(Succeed())
 					g.Expect(s.GardenClient.Get(ctx, client.ObjectKeyFromObject(s.SeedContext.Seed), s.SeedContext.Seed)).To(Succeed())
 					g.Expect(s.SeedContext.Seed.Status.LastOperation).NotTo(BeNil())
 					g.Expect(s.SeedContext.Seed.Status.LastOperation.Type).To(Equal(gardencorev1beta1.LastOperationTypeReconcile))
@@ -144,7 +144,7 @@ var _ = Describe("Shoot Tests", Label("Shoot", "control-plane-force-restore"), f
 				v1beta1constants.GardenerOperation: v1beta1constants.GardenerOperationForceRestore,
 			})
 
-			It("Remove the emergency-stop annotation from Seed local2", func(ctx SpecContext) {
+			It("Remove the emergency-stop annotation from the Seed", func(ctx SpecContext) {
 				Eventually(ctx, func() error {
 					if err := s.GardenClient.Get(ctx, client.ObjectKeyFromObject(s.SeedContext.Seed), s.SeedContext.Seed); err != nil {
 						return err
@@ -198,7 +198,7 @@ var _ = Describe("Shoot Tests", Label("Shoot", "control-plane-force-restore"), f
 				Expect(before.ShootUID).To(Equal(s.Shoot.UID))
 				Expect(before.Secrets).NotTo(BeEmpty())
 				Eventually(ctx, func(g Gomega) {
-					secrets, err := shootmigration.GetPersistedSecrets(ctx, s.SeedClientSet.Client(), s.Shoot.Status.TechnicalID)
+					secrets, err := shootmigration.GetPersistedSecrets(ctx, s.SeedClient, s.Shoot.Status.TechnicalID)
 					g.Expect(err).To(Succeed())
 					g.Expect(shootmigration.ComparePersistedSecrets(before.Secrets, secrets)).To(Succeed())
 				}).Should(Succeed())

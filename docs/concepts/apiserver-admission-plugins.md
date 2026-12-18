@@ -86,7 +86,7 @@ For `NamespacedCloudProfile`s, the modification of specific fields also require 
 Please see [this document](../usage/project/namespaced-cloud-profiles.md#field-modification-restrictions) for more information.
 
 For `Shoot`s, the `mark-self-hosted` verb is required to set the `spec.provider.workers[].controlPlane` field (which marks a `Shoot` as "self-hosted shoot").
-The custom `force-restore` verb on `shoots` is required to request [same-Seed control plane recovery](../operations/disaster_recovery_seed.md), independently of permission to change the Seed assignment through `shoots/binding`.
+The custom `force-restore` verb on `shoots` is required to request [same-Seed control plane recovery](../operations/disaster_recovery_seed.md).
 For example, an operator role can grant this permission with the following rule, in addition to the permissions needed to update the Shoot:
 
 ```yaml

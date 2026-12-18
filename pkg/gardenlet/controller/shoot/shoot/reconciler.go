@@ -178,7 +178,7 @@ func (r *Reconciler) reconcileShoot(ctx context.Context, log logr.Logger, shoot 
 // validateForceRestore requires a lost control plane namespace before starting same-Seed recovery.
 // Seed health is not a reliable guard: the recovered Seed must be ready before restoration starts.
 func (r *Reconciler) validateForceRestore(ctx context.Context, shoot *gardencorev1beta1.Shoot) error {
-	if shoot.Annotations[v1beta1constants.GardenerOperation] != v1beta1constants.GardenerOperationForceRestore {
+	if !slices.Contains(v1beta1helper.GetShootGardenerOperations(shoot.Annotations), v1beta1constants.GardenerOperationForceRestore) {
 		return nil
 	}
 	if lastOperation := shoot.Status.LastOperation; lastOperation != nil &&
@@ -191,7 +191,8 @@ func (r *Reconciler) validateForceRestore(ctx context.Context, shoot *gardencore
 	}
 
 	// Use an uncached read so a missing cache entry cannot authorize restoring an existing control plane.
-	err := r.SeedClientSet.APIReader().Get(ctx, client.ObjectKey{Name: shoot.Status.TechnicalID}, &corev1.Namespace{})
+	namespace := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: shoot.Status.TechnicalID}}
+	err := r.SeedClientSet.APIReader().Get(ctx, client.ObjectKeyFromObject(namespace), namespace)
 	if apierrors.IsNotFound(err) {
 		return nil
 	}

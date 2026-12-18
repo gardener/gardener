@@ -22,7 +22,7 @@ The standard Gardener [control plane migration](./control_plane_migration.md) fl
 - The Seed cluster can be recovered in place (same backup bucket), and its gardenlet can be brought back up.
 - Each Shoot's etcd data was backed up by `etcd-backup-restore` to the backup bucket before the disaster, and the backup bucket is still intact and reachable.
 - A current pre-disaster `ShootState` exists in the garden cluster for each affected Shoot. On unmanaged Seeds, enable the gardenlet's periodic `ShootState` backups (`controllers.shootState.concurrentSyncs > 0`) before the disaster. The restore uses the saved credentials and extension state, including infrastructure and machines.
-- The operator requesting `force-restore` has permission to update the Shoot and the custom `force-restore` verb on `shoots`. This permission is independent of `shoots/binding`, since recovery does not change the Shoot's Seed assignment.
+- The operator requesting `force-restore` has permission to update the Shoot and the custom `force-restore` verb on `shoots`.
 - The affected Shoot's control plane namespace is absent from the recovered Seed. Gardenlet verifies this before starting a new restore; incomplete restores can resume after recreating it.
 
 > [!IMPORTANT]
@@ -122,7 +122,7 @@ A Shoot in restore phase will have `status.lastOperation.type: Restore`.
 
 ## Notes
 
-- **Authorization during restore**: status updates, annotation removal, retaining the annotation during an incomplete Restore, and deletion cleanup need no additional `force-restore` permission. New requests, including requests through `shoots/binding`, require the custom verb.
+- **Authorization during restore**: status updates, annotation removal, retaining the annotation during an incomplete Restore, and deletion cleanup need no additional `force-restore` permission.
 - **Generation bump on annotation**: the Gardener API server bumps the Shoot generation when `force-restore` is set, including when the previous operation is `Failed`. This triggers reconciliation without a spec change. The Shoot must already have a `status.lastOperation`.
 - **Annotation removal**: gardenlet removes the `force-restore` annotation automatically once etcd is ready. No manual cleanup is needed.
 - **Self-hosted Shoots**: the Gardener API server rejects `force-restore` for self-hosted Shoots. These follow a different recovery path.

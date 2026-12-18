@@ -925,15 +925,16 @@ var _ = Describe("customverbauthorizer", func() {
 					Expect(admissionHandler.Validate(ctx, attrs, nil)).To(MatchError("authorization unavailable"))
 				})
 
-				DescribeTable("should allow retaining the annotation during an accepted restore", func(state core.LastOperationState) {
-					shoot.Annotations = map[string]string{"gardener.cloud/operation": "force-restore"}
+				DescribeTable("should allow retaining the annotation during an accepted restore", func(annotationValue string, state core.LastOperationState) {
+					shoot.Annotations = map[string]string{"gardener.cloud/operation": annotationValue}
 					shoot.Status.LastOperation = &core.LastOperation{Type: core.LastOperationTypeRestore, State: state}
 					attrs = admission.NewAttributesRecord(shoot, shoot.DeepCopy(), core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, nil, false, userInfo)
 					Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
 				},
-					Entry("processing", core.LastOperationStateProcessing),
-					Entry("error", core.LastOperationStateError),
-					Entry("failed", core.LastOperationStateFailed),
+					Entry("processing", "force-restore", core.LastOperationStateProcessing),
+					Entry("error", "force-restore", core.LastOperationStateError),
+					Entry("failed", "force-restore", core.LastOperationStateFailed),
+					Entry("combined operations while processing", "reconcile; force-restore", core.LastOperationStateProcessing),
 				)
 
 				It("should require permission again after a completed restore", func() {

@@ -272,7 +272,7 @@ func (r *Reconciler) setupShootReconciliationFlow(ctx context.Context, b *botani
 			Fn: func(ctx context.Context) error {
 				return removeShootOperationAnnotation(ctx, b.GardenClient, b.Shoot, v1beta1constants.GardenerOperationForceRestore)
 			},
-			SkipIf:       b.Shoot.GetInfo().Annotations[v1beta1constants.GardenerOperation] != v1beta1constants.GardenerOperationForceRestore,
+			SkipIf:       !slices.Contains(v1beta1helper.GetShootGardenerOperations(b.Shoot.GetInfo().Annotations), v1beta1constants.GardenerOperationForceRestore),
 			Dependencies: flow.NewTaskIDs(waitUntilEtcdReady),
 		})
 		destroySourceBackupEntry = g.Add(flow.Task{

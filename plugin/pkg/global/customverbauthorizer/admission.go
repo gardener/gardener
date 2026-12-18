@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -248,15 +249,15 @@ func (c *CustomVerbAuthorizer) admitShoots(ctx context.Context, a admission.Attr
 		}
 	}
 
-	// Protect restore requests independently of Seed assignment. Gardenlet must still be able to
-	// resume accepted restores and finish deletion without this permission.
-	retainsRestoreRequest := oldObj.Annotations[v1beta1constants.GardenerOperation] == v1beta1constants.GardenerOperationForceRestore &&
-		obj.Annotations[v1beta1constants.GardenerOperation] == v1beta1constants.GardenerOperationForceRestore &&
-		apiequality.Semantic.DeepEqual(oldObj.Spec, obj.Spec)
+	// Require the custom verb to initiate force-restore, while allowing gardenlet to resume
+	// accepted restores and finish deletion without this permission.
+	oldHasForceRestore := slices.Contains(v1beta1helper.GetShootGardenerOperations(oldObj.Annotations), v1beta1constants.GardenerOperationForceRestore)
+	newHasForceRestore := slices.Contains(v1beta1helper.GetShootGardenerOperations(obj.Annotations), v1beta1constants.GardenerOperationForceRestore)
+	retainsRestoreRequest := oldHasForceRestore && newHasForceRestore && apiequality.Semantic.DeepEqual(oldObj.Spec, obj.Spec)
 	restoreInProgress := retainsRestoreRequest && oldObj.Status.LastOperation != nil &&
 		oldObj.Status.LastOperation.Type == core.LastOperationTypeRestore && oldObj.Status.LastOperation.State != core.LastOperationStateSucceeded
 	deletionCleanup := retainsRestoreRequest && obj.DeletionTimestamp != nil
-	if a.GetSubresource() != "status" && !restoreInProgress && !deletionCleanup && sets.New(v1beta1helper.GetShootGardenerOperations(obj.Annotations)...).Has(v1beta1constants.GardenerOperationForceRestore) {
+	if a.GetSubresource() != "status" && !restoreInProgress && !deletionCleanup && newHasForceRestore {
 		return c.authorize(ctx, a, CustomVerbShootForceRestore, "request force-restore")
 	}
 

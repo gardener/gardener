@@ -7,6 +7,7 @@ package botanist
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	machinev1alpha1 "github.com/gardener/machine-controller-manager/pkg/apis/machine/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
@@ -14,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	v1beta1helper "github.com/gardener/gardener/pkg/api/core/v1beta1/helper"
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	"github.com/gardener/gardener/pkg/component"
@@ -94,7 +96,7 @@ func (b *Botanist) IsCopyOfBackupsRequired(ctx context.Context) (bool, error) {
 	}
 
 	// Same-Seed recovery reuses the existing backup bucket.
-	if b.Shoot.GetInfo().Annotations[v1beta1constants.GardenerOperation] == v1beta1constants.GardenerOperationForceRestore {
+	if slices.Contains(v1beta1helper.GetShootGardenerOperations(b.Shoot.GetInfo().Annotations), v1beta1constants.GardenerOperationForceRestore) {
 		return false, nil
 	}
 
