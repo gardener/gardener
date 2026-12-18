@@ -83,6 +83,17 @@ Last Maintenance:
 
 Please refer to the [Shoot Kubernetes and Operating System Versioning in Gardener](../shoot-operations/shoot_versions.md) topic for more information about Kubernetes and machine image versions in Gardener.
 
+### Extension Component Versions
+
+Components of extensions which publish an [`ExtensionProfile`](../shoot-operations/extension-profiles.md) can be pinned via `.spec.extensions[].components[].version`.
+Their versions are maintained in the same maintenance run, after the machine image and Kubernetes versions, and are controlled by `.spec.extensions[].autoUpdate` and `.spec.extensions[].components[].autoUpdate` rather than `.spec.maintenance.autoUpdate`.
+Gardener creates events with the type `ExtensionComponentVersionMaintenance` on the Shoot for these updates:
+
+```text
+LAST SEEN   TYPE      REASON                                 OBJECT          MESSAGE
+30m         Normal    ExtensionComponentVersionMaintenance   shoot/local     Extension component "shoot-traefik/traefik": Updated version from "3.1.4" to "3.1.7". Reason: Automatic update of the extension component version is configured (update strategy: patch).
+```
+
 ## Automatic Credentials Rotation
 
 The `.spec.maintenance.autoRotation` field in the shoot specification allows you to control whether/when automatic rotations are performed. The `.spec.maintenance.autoRotation.credentials` is specifically about credentials rotations:
