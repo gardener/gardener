@@ -27,7 +27,7 @@ var _ = Describe("Add", func() {
 							{
 								Name: "primary",
 								Type: "test",
-								SecretRef: corev1.LocalObjectReference{
+								SecretRef: &corev1.LocalObjectReference{
 									Name: "secret-name",
 								},
 							},
@@ -60,91 +60,121 @@ var _ = Describe("Add", func() {
 		})
 
 		It("should return true because the kube-apiserver audit policy field changed", func() {
-			oldShoot := garden.DeepCopy()
+			oldGarden := garden.DeepCopy()
 			garden.Spec.VirtualCluster.Kubernetes.KubeAPIServer.AuditConfig = &gardencorev1beta1.AuditConfig{AuditPolicy: &gardencorev1beta1.AuditPolicy{ConfigMapRef: &corev1.ObjectReference{Name: "audit-policy"}}}
-			Expect(Predicate(oldShoot, garden)).To(BeTrue())
+			Expect(Predicate(oldGarden, garden)).To(BeTrue())
 		})
 
 		It("should return true because the gardener-apiserver audit policy field changed", func() {
-			oldShoot := garden.DeepCopy()
+			oldGarden := garden.DeepCopy()
 			garden.Spec.VirtualCluster.Gardener.APIServer.AuditConfig = &gardencorev1beta1.AuditConfig{AuditPolicy: &gardencorev1beta1.AuditPolicy{ConfigMapRef: &corev1.ObjectReference{Name: "audit-policy"}}}
-			Expect(Predicate(oldShoot, garden)).To(BeTrue())
+			Expect(Predicate(oldGarden, garden)).To(BeTrue())
 		})
 
 		It("should return true because the kube-apiserver audit webhook secret field changed", func() {
-			oldShoot := garden.DeepCopy()
+			oldGarden := garden.DeepCopy()
 			garden.Spec.VirtualCluster.Kubernetes.KubeAPIServer.AuditWebhook = &operatorv1alpha1.AuditWebhook{KubeconfigSecretName: "webhook-secret"}
-			Expect(Predicate(oldShoot, garden)).To(BeTrue())
+			Expect(Predicate(oldGarden, garden)).To(BeTrue())
 		})
 
 		It("should return true because the gardener-apiserver audit webhook secret field changed", func() {
-			oldShoot := garden.DeepCopy()
+			oldGarden := garden.DeepCopy()
 			garden.Spec.VirtualCluster.Gardener.APIServer.AuditWebhook = &operatorv1alpha1.AuditWebhook{KubeconfigSecretName: "webhook-secret"}
-			Expect(Predicate(oldShoot, garden)).To(BeTrue())
+			Expect(Predicate(oldGarden, garden)).To(BeTrue())
 		})
 
 		It("should return true because the ETCD backup secret field changed", func() {
-			oldShoot := garden.DeepCopy()
-			garden.Spec.VirtualCluster.ETCD = &operatorv1alpha1.ETCD{Main: &operatorv1alpha1.ETCDMain{Backup: &operatorv1alpha1.Backup{SecretRef: corev1.LocalObjectReference{Name: "secret-name"}}}}
-			Expect(Predicate(oldShoot, garden)).To(BeTrue())
+			oldGarden := garden.DeepCopy()
+			garden.Spec.VirtualCluster.ETCD = &operatorv1alpha1.ETCD{Main: &operatorv1alpha1.ETCDMain{Backup: &operatorv1alpha1.Backup{SecretRef: &corev1.LocalObjectReference{Name: "secret-name"}}}}
+			Expect(Predicate(oldGarden, garden)).To(BeTrue())
 		})
 
 		It("should return true because the DNS secret field changed", func() {
-			oldShoot := garden.DeepCopy()
+			oldGarden := garden.DeepCopy()
 			garden.Spec.DNS.Providers[0].SecretRef.Name = "secret-name2"
-			Expect(Predicate(oldShoot, garden)).To(BeTrue())
+			Expect(Predicate(oldGarden, garden)).To(BeTrue())
+		})
+
+		It("should return true because the ETCD backup credentials changed to a ServiceAccountExternalIdentity", func() {
+			garden.Spec.VirtualCluster.ETCD = &operatorv1alpha1.ETCD{Main: &operatorv1alpha1.ETCDMain{Backup: &operatorv1alpha1.Backup{SecretRef: &corev1.LocalObjectReference{Name: "secret-name"}}}}
+			oldGarden := garden.DeepCopy()
+			garden.Spec.VirtualCluster.ETCD.Main.Backup.SecretRef = nil
+			garden.Spec.VirtualCluster.ETCD.Main.Backup.CredentialsRef = &autoscalingv1.CrossVersionObjectReference{APIVersion: "operator.gardener.cloud/v1alpha1", Kind: "ServiceAccountExternalIdentity", Name: "secret-name"}
+			Expect(Predicate(oldGarden, garden)).To(BeTrue())
+		})
+
+		It("should return true because the DNS credentials changed to a ServiceAccountExternalIdentity", func() {
+			oldGarden := garden.DeepCopy()
+			garden.Spec.DNS.Providers[0].SecretRef = nil
+			garden.Spec.DNS.Providers[0].CredentialsRef = &autoscalingv1.CrossVersionObjectReference{APIVersion: "operator.gardener.cloud/v1alpha1", Kind: "ServiceAccountExternalIdentity", Name: "secret-name"}
+			Expect(Predicate(oldGarden, garden)).To(BeTrue())
+		})
+
+		It("should return true because the credentials of a DNS provider with a duplicate name changed", func() {
+			garden.Spec.DNS.Providers = append(garden.Spec.DNS.Providers, operatorv1alpha1.DNSProvider{Name: "primary", Type: "test", SecretRef: &corev1.LocalObjectReference{Name: "secret-name2"}})
+			oldGarden := garden.DeepCopy()
+			garden.Spec.DNS.Providers[0].SecretRef.Name = "secret-name3"
+			Expect(Predicate(oldGarden, garden)).To(BeTrue())
+		})
+
+		It("should return false because credentialsRef was defaulted from secretRef", func() {
+			garden.Spec.VirtualCluster.ETCD = &operatorv1alpha1.ETCD{Main: &operatorv1alpha1.ETCDMain{Backup: &operatorv1alpha1.Backup{SecretRef: &corev1.LocalObjectReference{Name: "backup-secret"}}}}
+			oldGarden := garden.DeepCopy()
+			garden.Spec.VirtualCluster.ETCD.Main.Backup.CredentialsRef = &autoscalingv1.CrossVersionObjectReference{APIVersion: "v1", Kind: "Secret", Name: "backup-secret"}
+			garden.Spec.DNS.Providers[0].CredentialsRef = &autoscalingv1.CrossVersionObjectReference{APIVersion: "v1", Kind: "Secret", Name: "secret-name"}
+			Expect(Predicate(oldGarden, garden)).To(BeFalse())
 		})
 
 		It("should return true because the DNS section has been deleted", func() {
-			oldShoot := garden.DeepCopy()
+			oldGarden := garden.DeepCopy()
 			garden.Spec.DNS = nil
-			Expect(Predicate(oldShoot, garden)).To(BeTrue())
+			Expect(Predicate(oldGarden, garden)).To(BeTrue())
 		})
 
 		It("should return true because the SNI secret field changed", func() {
-			oldShoot := garden.DeepCopy()
+			oldGarden := garden.DeepCopy()
 			garden.Spec.VirtualCluster.Kubernetes.KubeAPIServer.SNI = &operatorv1alpha1.SNI{SecretName: new("secret-sni")}
-			Expect(Predicate(oldShoot, garden)).To(BeTrue())
+			Expect(Predicate(oldGarden, garden)).To(BeTrue())
 		})
 
 		It("should return true because the authentication webhook secret field changed", func() {
-			oldShoot := garden.DeepCopy()
+			oldGarden := garden.DeepCopy()
 			garden.Spec.VirtualCluster.Kubernetes.KubeAPIServer.Authentication = &operatorv1alpha1.Authentication{Webhook: &operatorv1alpha1.AuthenticationWebhook{KubeconfigSecretName: "auth-secret"}}
-			Expect(Predicate(oldShoot, garden)).To(BeTrue())
+			Expect(Predicate(oldGarden, garden)).To(BeTrue())
 		})
 
 		It("should return true because the kube-apiserver structured authentication config map changed", func() {
-			oldShoot := garden.DeepCopy()
+			oldGarden := garden.DeepCopy()
 			garden.Spec.VirtualCluster.Kubernetes.KubeAPIServer.StructuredAuthentication = &gardencorev1beta1.StructuredAuthentication{ConfigMapName: "foo"}
-			Expect(Predicate(oldShoot, garden)).To(BeTrue())
+			Expect(Predicate(oldGarden, garden)).To(BeTrue())
 		})
 
 		It("should return true because the kube-apiserver structured authorization configmap changed", func() {
-			oldShoot := garden.DeepCopy()
+			oldGarden := garden.DeepCopy()
 			garden.Spec.VirtualCluster.Kubernetes.KubeAPIServer.StructuredAuthorization = &gardencorev1beta1.StructuredAuthorization{ConfigMapName: "bar"}
-			Expect(Predicate(oldShoot, garden)).To(BeTrue())
+			Expect(Predicate(oldGarden, garden)).To(BeTrue())
 		})
 
 		It("should return true because the kube-apiserver structured authorization kubeconfig secret fields changed", func() {
-			oldShoot := garden.DeepCopy()
+			oldGarden := garden.DeepCopy()
 			garden.Spec.VirtualCluster.Kubernetes.KubeAPIServer.StructuredAuthorization = &gardencorev1beta1.StructuredAuthorization{Kubeconfigs: []gardencorev1beta1.AuthorizerKubeconfigReference{{SecretName: "foo"}}}
-			Expect(Predicate(oldShoot, garden)).To(BeTrue())
+			Expect(Predicate(oldGarden, garden)).To(BeTrue())
 		})
 
 		It("should return true because the kube-apiserver admission plugin secret fields changed", func() {
-			oldShoot := garden.DeepCopy()
+			oldGarden := garden.DeepCopy()
 			garden.Spec.VirtualCluster.Kubernetes.KubeAPIServer.AdmissionPlugins = []gardencorev1beta1.AdmissionPlugin{{KubeconfigSecretName: new("foo")}}
-			Expect(Predicate(oldShoot, garden)).To(BeTrue())
+			Expect(Predicate(oldGarden, garden)).To(BeTrue())
 		})
 
 		It("should return true because the gardener-apiserver admission plugin secret fields changed", func() {
-			oldShoot := garden.DeepCopy()
+			oldGarden := garden.DeepCopy()
 			garden.Spec.VirtualCluster.Gardener.APIServer.AdmissionPlugins = []gardencorev1beta1.AdmissionPlugin{{KubeconfigSecretName: new("foo")}}
-			Expect(Predicate(oldShoot, garden)).To(BeTrue())
+			Expect(Predicate(oldGarden, garden)).To(BeTrue())
 		})
 
 		It("should return true because the resource references changed", func() {
-			oldShoot := garden.DeepCopy()
+			oldGarden := garden.DeepCopy()
 			garden.Spec.Resources = []gardencorev1beta1.NamedResourceReference{
 				{
 					Name: "foo",
@@ -155,7 +185,7 @@ var _ = Describe("Add", func() {
 					},
 				},
 			}
-			Expect(Predicate(oldShoot, garden)).To(BeTrue())
+			Expect(Predicate(oldGarden, garden)).To(BeTrue())
 		})
 	})
 })

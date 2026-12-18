@@ -23,6 +23,7 @@ import (
 	extensionvalidation "github.com/gardener/gardener/pkg/operator/webhook/validation/extension"
 	gardenvalidation "github.com/gardener/gardener/pkg/operator/webhook/validation/garden"
 	"github.com/gardener/gardener/pkg/operator/webhook/validation/namespace"
+	serviceaccountexternalidentityvalidation "github.com/gardener/gardener/pkg/operator/webhook/validation/serviceaccountexternalidentity"
 )
 
 // AddToManager adds all webhook handlers to the given manager.
@@ -85,6 +86,26 @@ func GetValidatingWebhookConfiguration(mode, url string) *admissionregistrationv
 					Operations: []admissionregistrationv1.OperationType{
 						admissionregistrationv1.Update,
 						admissionregistrationv1.Delete,
+					},
+				}},
+				SideEffects:    &sideEffects,
+				FailurePolicy:  &failurePolicy,
+				MatchPolicy:    &matchPolicy,
+				TimeoutSeconds: new(int32(10)),
+			},
+			{
+				Name:                    "serviceaccountexternalidentity-validation.operator.gardener.cloud",
+				ClientConfig:            getClientConfig(serviceaccountexternalidentityvalidation.WebhookPath, mode, url),
+				AdmissionReviewVersions: []string{"v1", "v1beta1"},
+				Rules: []admissionregistrationv1.RuleWithOperations{{
+					Rule: admissionregistrationv1.Rule{
+						APIGroups:   []string{operatorv1alpha1.SchemeGroupVersion.Group},
+						APIVersions: []string{operatorv1alpha1.SchemeGroupVersion.Version},
+						Resources:   []string{"serviceaccountexternalidentities"},
+					},
+					Operations: []admissionregistrationv1.OperationType{
+						admissionregistrationv1.Create,
+						admissionregistrationv1.Update,
 					},
 				}},
 				SideEffects:    &sideEffects,

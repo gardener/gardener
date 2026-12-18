@@ -127,6 +127,12 @@ rules:
   verbs:
   - get
 - apiGroups:
+  - ""
+  resources:
+  - serviceaccounts/token
+  verbs:
+  - create
+- apiGroups:
   - extensions.gardener.cloud
   resources:
   - extensions
