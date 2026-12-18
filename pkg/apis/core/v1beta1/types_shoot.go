@@ -2296,8 +2296,8 @@ const (
 	ShootUsesUnifiedHTTPProxyPort ConditionType = "UsesUnifiedHTTPProxyPort"
 	// ShootPreservedFailedMachinesAbsent is a constant for a condition type indicating that the Shoot cluster no preserved failed machines.
 	ShootPreservedFailedMachinesAbsent ConditionType = "PreservedFailedMachinesAbsent"
-	// ShootKubernetesVersionSupported is a constant for a condition type indicating that the Shoot cluster's Kubernetes version is currently supported (i.e. not deprecated, expired, preview, unavailable).
-	ShootKubernetesVersionSupported ConditionType = "KubernetesVersionSupported"
+	// ShootControlPlaneKubernetesVersionSupported is a constant for a condition type indicating that the Shoot cluster's control plane Kubernetes version is currently supported (i.e. not deprecated, expired, preview, unavailable).
+	ShootControlPlaneKubernetesVersionSupported ConditionType = "ControlPlaneKubernetesVersionSupported"
 	// ShootMachineImagesVersionSupported is a constant for a condition type indicating that all of the Shoot cluster's MachineImage versions are currently supported (i.e. not deprecated, expired, preview, unavailable).
 	ShootMachineImagesVersionSupported ConditionType = "MachineImagesVersionSupported"
 	// ShootWorkerPoolKubeletVersionSupported is a constant for a condition type indicating that all of the Shoot cluster's worker pool kublet versions are currently supported (i.e. not deprecated, expired, preview, unavailable).

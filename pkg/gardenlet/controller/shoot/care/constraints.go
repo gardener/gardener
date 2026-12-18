@@ -48,10 +48,10 @@ const (
 	// control plane controllers.
 	WebhookMaximumTimeoutSecondsNotProblematicForLeases = 3
 
-	stringKubernetesVersion    = "KubernetesVersion"
-	stringMachineImageVersions = "MachineImageVersions"
-	stringKubeletVersion       = "KubeletVersion"
-	stringNotApplicable        = "NotApplicable"
+	stringControlPlaneKubernetesVersion = "ControlPlaneKubernetesVersion"
+	stringMachineImageVersions          = "MachineImageVersions"
+	stringKubeletVersion                = "KubeletVersion"
+	stringNotApplicable                 = "NotApplicable"
 )
 
 func shootHibernatedConstraints(clock clock.Clock, conditions ...gardencorev1beta1.Condition) []gardencorev1beta1.Condition {
@@ -80,7 +80,7 @@ func shootHibernatedConstraints(clock clock.Clock, conditions ...gardencorev1bet
 			continue
 		}
 
-		if cond.Type == gardencorev1beta1.ShootKubernetesVersionSupported {
+		if cond.Type == gardencorev1beta1.ShootControlPlaneKubernetesVersionSupported {
 			if cond.Status != gardencorev1beta1.ConditionTrue {
 				hibernationConditions = append(hibernationConditions, cond)
 			}
@@ -393,11 +393,11 @@ func reasonForLifecycleClassification(name, classification string) string {
 	return fmt.Sprintf("%sLifecycleClassification%s%s", name, strings.ToUpper(classification[:1]), classification[1:])
 }
 
-// CheckIfControlPlaneKubernetesVersionIsSupported checks if the Shoot's Kubernetes version is classified as supported in the CloudProfile.
+// CheckIfControlPlaneKubernetesVersionIsSupported checks if the Shoot's control plane Kubernetes version is classified as supported in the CloudProfile.
 func (c *Constraint) CheckIfControlPlaneKubernetesVersionIsSupported(ctx context.Context, client client.Client) (gardencorev1beta1.ConditionStatus, string, string, error) {
 	cloudProfile, err := gardenerutils.GetCloudProfile(ctx, client, c.shoot.GetInfo())
 	if err != nil {
-		return "", "", "", fmt.Errorf("could not get CloudProfile of shoot to check for supported kubernetes versions: %w", err)
+		return "", "", "", fmt.Errorf("could not get CloudProfile of shoot to check for supported control plane Kubernetes versions: %w", err)
 	}
 
 	versionFromShoot := c.shoot.GetInfo().Spec.Kubernetes.Version
@@ -414,19 +414,19 @@ func (c *Constraint) CheckIfControlPlaneKubernetesVersionIsSupported(ctx context
 	switch classification {
 	case gardencorev1beta1.ClassificationSupported:
 		return gardencorev1beta1.ConditionTrue,
-			reasonForLifecycleClassification(stringKubernetesVersion, string(classification)),
-			fmt.Sprintf("The Shoot's Kubernetes version is classified as %s in the CloudProfile.", classification),
+			reasonForLifecycleClassification(stringControlPlaneKubernetesVersion, string(classification)),
+			fmt.Sprintf("The Shoot's control plane Kubernetes version is classified as %s in the CloudProfile.", classification),
 			nil
 	case gardencorev1beta1.ClassificationDeprecated, gardencorev1beta1.ClassificationExpired, gardencorev1beta1.ClassificationPreview, gardencorev1beta1.ClassificationUnavailable:
 		return gardencorev1beta1.ConditionFalse,
-			reasonForLifecycleClassification(stringKubernetesVersion, string(classification)),
-			fmt.Sprintf("The Shoot's Kubernetes version is classified as %s in the CloudProfile.", classification),
+			reasonForLifecycleClassification(stringControlPlaneKubernetesVersion, string(classification)),
+			fmt.Sprintf("The Shoot's control plane Kubernetes version is classified as %s in the CloudProfile.", classification),
 			nil
 	default: // either someone added a classification to the VersionClassification constants or empty string
 		return gardencorev1beta1.ConditionUnknown,
-			reasonForLifecycleClassification(stringKubernetesVersion, string(gardencorev1beta1.ConditionUnknown)),
-			fmt.Sprintf("Unknown lifecycle classification of the Shoot's Kubernetes version: %s", versionFromShoot),
-			fmt.Errorf("unknown lifecycle classification of the Shoot's Kubernetes version: %s", versionFromShoot)
+			reasonForLifecycleClassification(stringControlPlaneKubernetesVersion, string(gardencorev1beta1.ConditionUnknown)),
+			fmt.Sprintf("Unknown lifecycle classification of the Shoot's control plane Kubernetes version: %s", versionFromShoot),
+			fmt.Errorf("unknown lifecycle classification of the Shoot's control plane Kubernetes version: %s", versionFromShoot)
 	}
 }
 
@@ -820,7 +820,7 @@ func NewShootConstraints(clock clock.Clock, shoot *gardencorev1beta1.Shoot) Shoo
 		automaticCredentialsRotationPossible:   v1beta1helper.GetOrInitConditionWithClock(clock, shoot.Status.Constraints, gardencorev1beta1.ShootAutomaticCredentialsRotationPossible),
 		managedResourcesHonored:                v1beta1helper.GetOrInitConditionWithClock(clock, shoot.Status.Constraints, gardencorev1beta1.ShootManagedResourcesHonored),
 		preservedFailedMachinesAbsent:          v1beta1helper.GetOrInitConditionWithClock(clock, shoot.Status.Constraints, gardencorev1beta1.ShootPreservedFailedMachinesAbsent),
-		controlPlaneKubernetesVersionSupported: v1beta1helper.GetOrInitConditionWithClock(clock, shoot.Status.Constraints, gardencorev1beta1.ShootKubernetesVersionSupported),
+		controlPlaneKubernetesVersionSupported: v1beta1helper.GetOrInitConditionWithClock(clock, shoot.Status.Constraints, gardencorev1beta1.ShootControlPlaneKubernetesVersionSupported),
 		machineImagesVersionSupported:          v1beta1helper.GetOrInitConditionWithClock(clock, shoot.Status.Constraints, gardencorev1beta1.ShootMachineImagesVersionSupported),
 		workerPoolKubeletVersionSupported:      v1beta1helper.GetOrInitConditionWithClock(clock, shoot.Status.Constraints, gardencorev1beta1.ShootWorkerPoolKubeletVersionSupported),
 	}

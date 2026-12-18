@@ -137,11 +137,18 @@ This optional constraint indicates whether an overdue automatic ETCD encryption 
 The constraint is omitted when automatic rotation is not required or can run. It is added with status `False` when the next maintenance window is affected by hibernation, because ETCD encryption key rotation requires a running ETCD and `kube-apiserver`.
 If it is present, adjust the maintenance window or hibernation schedule so that maintenance runs while the Shoot is awake. See [ETCD Encryption Key](../shoot-operations/shoot_credentials_rotation.md#etcd-encryption-key) for details.
 
-**`KubernetesVersionSupported`**:
+**`ControlPlaneKubernetesVersionSupported`**:
 
-This constraint indicates that the Shoot's Kubernetes version is not classified as `supported` in the referenced `CloudProfile` or `NamespacedCloudProfile`, or that the version or its classification is unknown.
+This constraint indicates that the Shoot's control plane Kubernetes version (`.spec.kubernetes.version`) is not classified as `supported` in the referenced `CloudProfile` or `NamespacedCloudProfile`, or that the version or its classification is unknown.
 It will not be added to `.status.constraints` if the version is supported.
-If it's visible, consider updating the Shoot to a supported Kubernetes version.
+If it's visible, consider updating the Shoot's control plane to a supported Kubernetes version.
+The constraint is checked even while the Shoot is hibernated.
+
+**`WorkerPoolKubeletVersionSupported`**:
+
+This constraint indicates that at least one kubelet version configured in the Shoot's worker pools is not classified as `supported` in the referenced `CloudProfile` or `NamespacedCloudProfile`, or that the version or its classification is unknown.
+It will not be added to `.status.constraints` if all versions are supported or the Shoot has no worker pools.
+If it's visible, consider updating the affected worker pools to supported Kubernetes versions.
 The constraint is checked even while the Shoot is hibernated.
 
 **`MachineImagesVersionSupported`**:
