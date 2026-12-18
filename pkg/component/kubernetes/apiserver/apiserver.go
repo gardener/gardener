@@ -62,6 +62,10 @@ type Interface interface {
 	// TODO(oliver-goetz): Consider removing this method when we support Kubernetes version with structured authorization only.
 	//  See https://github.com/gardener/gardener/pull/10682#discussion_r1816324389 for more information.
 	AppendAuthorizationWebhook(AuthorizationWebhook, logr.Logger)
+	// SetExtensionWebhookNamespaces sets the ExtensionWebhookNamespaces field in the Values of the deployer. The
+	// component mints a client certificate and injects scoped `AuthInfo` overlays for these namespaces into the webhook
+	// admission plugins' egress kubeconfigs.
+	SetExtensionWebhookNamespaces([]string)
 	// EnableStaticTokenKubeconfig enables the static token kubeconfig.
 	EnableStaticTokenKubeconfig(string)
 	// SetExternalHostname sets the ExternalHostname field in the Values of the deployer.
@@ -107,6 +111,10 @@ type Values struct {
 	DefaultUnreachableTolerationSeconds *int64
 	// EventTTL is the amount of time to retain events.
 	EventTTL *metav1.Duration
+	// ExtensionWebhookNamespaces is the list of seed namespaces hosting extension webhook servers that this shoot's
+	// `kube-apiserver` should authenticate to via a client certificate. The component mints the certificate and injects
+	// scoped `*.<namespace>` `AuthInfo` overlays into the webhook admission plugins' egress kubeconfigs.
+	ExtensionWebhookNamespaces []string
 	// TLSMinVersion is the minimum TLS version accepted by the kube-apiserver.
 	TLSMinVersion *string
 	// ExternalHostname is the external hostname which should be exposed by the kube-apiserver.
@@ -368,6 +376,15 @@ func (k *kubeAPIServer) Deploy(ctx context.Context) error {
 		return err
 	}
 
+	secretWebhookClient, err := k.reconcileSecretWebhookClient(ctx)
+	if err != nil {
+		return err
+	}
+
+	if secretWebhookClient != nil {
+		k.values.AdmissionPluginKubeconfigOverlays = extensionWebhookAdmissionPluginOverlays(k.values.ExtensionWebhookNamespaces)
+	}
+
 	if err := apiserver.ReconcileConfigMapAdmission(ctx, k.client.Client(), configMapAdmissionConfigs, k.values.Values); err != nil {
 		return err
 	}
@@ -451,6 +468,7 @@ func (k *kubeAPIServer) Deploy(ctx context.Context) error {
 		secretServer,
 		secretKubeletClient,
 		secretKubeAggregator,
+		secretWebhookClient,
 		secretHTTPProxyClient,
 		secretHTTPProxy,
 		secretHAVPNSeedClient,
@@ -592,6 +610,10 @@ func (k *kubeAPIServer) AppendAuthorizationWebhook(webhook AuthorizationWebhook,
 	}
 
 	k.values.AuthorizationWebhooks = append(k.values.AuthorizationWebhooks, webhook)
+}
+
+func (k *kubeAPIServer) SetExtensionWebhookNamespaces(namespaces []string) {
+	k.values.ExtensionWebhookNamespaces = namespaces
 }
 
 func (k *kubeAPIServer) EnableStaticTokenKubeconfig(contextName string) {

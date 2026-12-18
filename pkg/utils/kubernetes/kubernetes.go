@@ -29,6 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 	corev1client "k8s.io/client-go/kubernetes/typed/core/v1"
 	"k8s.io/client-go/rest"
+	clientcmdlatest "k8s.io/client-go/tools/clientcmd/api/latest"
 	clientcmdv1 "k8s.io/client-go/tools/clientcmd/api/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
@@ -618,6 +619,44 @@ func NewKubeconfig(contextName string, cluster clientcmdv1.Cluster, authInfo cli
 			},
 		}},
 	}
+}
+
+// MergeAuthInfosIntoKubeconfig merges the given AuthInfos into the provided kubeconfig (which may be empty) and returns
+// the re-encoded result. AuthInfos with a name already present in the kubeconfig are overridden, all others are
+// appended. The given AuthInfos must never carry the "*" catch-all name - it would make the caller present its
+// credentials to every webhook server, including user-defined ones; an error is returned in this case. Any "*" entry
+// already present in the kubeconfig is preserved verbatim.
+func MergeAuthInfosIntoKubeconfig(kubeconfig []byte, authInfos []clientcmdv1.NamedAuthInfo) ([]byte, error) {
+	config := &clientcmdv1.Config{}
+	if len(kubeconfig) > 0 {
+		if _, _, err := clientcmdlatest.Codec.Decode(kubeconfig, nil, config); err != nil {
+			return nil, fmt.Errorf("failed decoding kubeconfig: %w", err)
+		}
+	}
+
+	indexByName := make(map[string]int, len(config.AuthInfos))
+	for i, authInfo := range config.AuthInfos {
+		indexByName[authInfo.Name] = i
+	}
+
+	for _, authInfo := range authInfos {
+		if authInfo.Name == "*" {
+			return nil, fmt.Errorf("refusing to merge an AuthInfo with the %q catch-all name", "*")
+		}
+
+		if i, ok := indexByName[authInfo.Name]; ok {
+			config.AuthInfos[i] = authInfo
+		} else {
+			config.AuthInfos = append(config.AuthInfos, authInfo)
+		}
+	}
+
+	merged, err := runtime.Encode(clientcmdlatest.Codec, config)
+	if err != nil {
+		return nil, fmt.Errorf("failed encoding merged kubeconfig: %w", err)
+	}
+
+	return merged, nil
 }
 
 // ObjectKeyForCreateWebhooks creates an object key for an object handled by webhooks registered for CREATE verbs.

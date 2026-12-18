@@ -42,14 +42,16 @@ var managedByProviderLocalSecretsManager = client.MatchingLabels{
 }
 
 const (
-	caCluster       = "ca"
-	caClient        = "ca-client"
-	caETCD          = "ca-etcd"
-	caETCDPeer      = "ca-etcd-peer"
-	caFrontProxy    = "ca-front-proxy"
-	caKubelet       = "ca-kubelet"
-	caMetricsServer = "ca-metrics-server"
-	caVPN           = "ca-vpn"
+	caCluster          = "ca"
+	caClient           = "ca-client"
+	caETCD             = "ca-etcd"
+	caETCDPeer         = "ca-etcd-peer"
+	caFrontProxy       = "ca-front-proxy"
+	caAPIServerWebhook = "ca-apiserver-webhook"
+	caIstioBasicAuth   = "ca-istio-basic-auth-server"
+	caKubelet          = "ca-kubelet"
+	caMetricsServer    = "ca-metrics-server"
+	caVPN              = "ca-vpn"
 
 	caProviderLocalControlPlane       = "ca-provider-local-controlplane"
 	caProviderLocalControlPlaneBundle = "ca-provider-local-controlplane-bundle"
@@ -308,7 +310,7 @@ func (v *CAVerifier) AfterCompleted(_ context.Context) {
 }
 
 func getAllGardenletCAs(isWorkerless bool) []string {
-	allGardenletCAs := []string{caCluster, caClient, caETCD, caETCDPeer, caFrontProxy}
+	allGardenletCAs := []string{caCluster, caClient, caETCD, caETCDPeer, caFrontProxy, caAPIServerWebhook, caIstioBasicAuth}
 
 	if !isWorkerless {
 		allGardenletCAs = append(allGardenletCAs, caKubelet, caMetricsServer, caVPN)

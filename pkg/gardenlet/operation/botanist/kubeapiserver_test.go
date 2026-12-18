@@ -23,9 +23,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/gardener/gardener/pkg/api/indexer"
 	gardenletconfigv1alpha1 "github.com/gardener/gardener/pkg/apis/config/gardenlet/v1alpha1"
+	"github.com/gardener/gardener/pkg/apis/core"
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
+	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
 	seedmanagementv1alpha1 "github.com/gardener/gardener/pkg/apis/seedmanagement/v1alpha1"
 	"github.com/gardener/gardener/pkg/client/kubernetes"
 	fakeclientmap "github.com/gardener/gardener/pkg/client/kubernetes/clientmap/fake"
@@ -76,7 +79,9 @@ var _ = Describe("KubeAPIServer", func() {
 	BeforeEach(func() {
 		ctrl = gomock.NewController(GinkgoT())
 
-		gardenClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.GardenScheme).Build()
+		gardenClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.GardenScheme).
+			WithIndex(&gardencorev1beta1.ControllerInstallation{}, core.SeedRefName, indexer.ControllerInstallationSeedRefNameIndexerFunc).
+			Build()
 		seedClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.SeedScheme).Build()
 		seedClientSet = fake.NewClientSetBuilder().WithClient(seedClient).WithVersion(seedVersion).Build()
 
@@ -301,6 +306,7 @@ var _ = Describe("KubeAPIServer", func() {
 					}
 
 					kubeAPIServer.EXPECT().AppendAuthorizationWebhook(gomock.Any(), logr.Discard())
+					kubeAPIServer.EXPECT().SetExtensionWebhookNamespaces(gomock.Any())
 					kubeAPIServer.EXPECT().GetValues()
 					kubeAPIServer.EXPECT().SetAutoscalingReplicas(gomock.Any())
 					kubeAPIServer.EXPECT().SetSNIConfig(gomock.Any())
@@ -366,6 +372,7 @@ var _ = Describe("KubeAPIServer", func() {
 					}
 
 					kubeAPIServer.EXPECT().AppendAuthorizationWebhook(gomock.Any(), logr.Discard())
+					kubeAPIServer.EXPECT().SetExtensionWebhookNamespaces(gomock.Any())
 					kubeAPIServer.EXPECT().GetValues()
 					kubeAPIServer.EXPECT().SetAutoscalingReplicas(gomock.Any())
 					kubeAPIServer.EXPECT().SetSNIConfig(expectedConfig)
@@ -438,6 +445,7 @@ var _ = Describe("KubeAPIServer", func() {
 					}
 
 					kubeAPIServer.EXPECT().AppendAuthorizationWebhook(gomock.Any(), logr.Discard())
+					kubeAPIServer.EXPECT().SetExtensionWebhookNamespaces(gomock.Any())
 					kubeAPIServer.EXPECT().GetValues()
 					kubeAPIServer.EXPECT().SetAutoscalingReplicas(gomock.Any())
 					kubeAPIServer.EXPECT().SetSNIConfig(gomock.Any())
@@ -579,9 +587,49 @@ users:
 			kubeAPIServer.EXPECT().SetServerCertificateConfig(gomock.Any())
 			kubeAPIServer.EXPECT().SetServiceAccountConfig(gomock.Any())
 			kubeAPIServer.EXPECT().AppendAuthorizationWebhook(expectedAuthorizationWebhook, logr.Discard())
+			kubeAPIServer.EXPECT().SetExtensionWebhookNamespaces(gomock.Any())
 			kubeAPIServer.EXPECT().Deploy(ctx)
 
 			Expect(botanist.DeployKubeAPIServer(ctx)).To(Succeed())
+		})
+
+		It("should pass the extension webhook namespaces to the kube-apiserver component", func() {
+			Expect(gardenClient.Create(ctx, &gardencorev1beta1.ControllerRegistration{
+				ObjectMeta: metav1.ObjectMeta{Name: "provider-extension"},
+				Spec: gardencorev1beta1.ControllerRegistrationSpec{Resources: []gardencorev1beta1.ControllerResource{
+					{Kind: extensionsv1alpha1.ControlPlaneResource, Type: "local"},
+				}},
+			})).To(Succeed())
+			Expect(gardenClient.Create(ctx, &gardencorev1beta1.ControllerInstallation{
+				ObjectMeta: metav1.ObjectMeta{Name: "provider-extension"},
+				Spec: gardencorev1beta1.ControllerInstallationSpec{
+					RegistrationRef: corev1.ObjectReference{Name: "provider-extension"},
+					SeedRef:         &corev1.ObjectReference{Name: botanist.Seed.GetInfo().Name},
+				},
+			})).To(Succeed())
+			botanist.Shoot.GetInfo().Spec.Provider.Type = "local"
+
+			var namespaces []string
+			kubeAPIServer.EXPECT().AppendAuthorizationWebhook(gomock.Any(), logr.Discard())
+			kubeAPIServer.EXPECT().SetExtensionWebhookNamespaces(gomock.Any()).Do(func(n []string) {
+				namespaces = n
+			})
+			kubeAPIServer.EXPECT().GetValues()
+			kubeAPIServer.EXPECT().SetAutoscalingReplicas(gomock.Any())
+			kubeAPIServer.EXPECT().SetSNIConfig(gomock.Any())
+			kubeAPIServer.EXPECT().SetETCDEncryptionConfig(gomock.Any())
+			kubeAPIServer.EXPECT().SetExternalHostname(gomock.Any())
+			kubeAPIServer.EXPECT().SetNodeNetworkCIDRs(gomock.Any())
+			kubeAPIServer.EXPECT().SetPodNetworkCIDRs(gomock.Any())
+			kubeAPIServer.EXPECT().SetServiceNetworkCIDRs(gomock.Any())
+			kubeAPIServer.EXPECT().SetSeedPodNetwork(gomock.Any())
+			kubeAPIServer.EXPECT().SetServerCertificateConfig(gomock.Any())
+			kubeAPIServer.EXPECT().SetServiceAccountConfig(gomock.Any())
+			kubeAPIServer.EXPECT().Deploy(ctx)
+
+			Expect(botanist.DeployKubeAPIServer(ctx)).To(Succeed())
+
+			Expect(namespaces).To(ConsistOf("extension-provider-extension"))
 		})
 	})
 

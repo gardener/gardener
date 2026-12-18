@@ -7,6 +7,7 @@ package apiserver
 import (
 	"github.com/Masterminds/semver/v3"
 	corev1 "k8s.io/api/core/v1"
+	clientcmdv1 "k8s.io/client-go/tools/clientcmd/api/v1"
 
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	"github.com/gardener/gardener/pkg/component"
@@ -32,6 +33,10 @@ type Values struct {
 	EnabledAdmissionPlugins []AdmissionPluginConfig
 	// DisabledAdmissionPlugins is the list of admission plugins that should be disabled for the API server.
 	DisabledAdmissionPlugins []gardencorev1beta1.AdmissionPlugin
+	// AdmissionPluginKubeconfigOverlays maps admission plugin names to AuthInfos that should be merged into the
+	// respective plugin's webhook-egress kubeconfig. This is used to inject scoped client credentials without
+	// overwriting user-supplied kubeconfigs.
+	AdmissionPluginKubeconfigOverlays map[string][]clientcmdv1.NamedAuthInfo
 	// Audit contains information for configuring audit settings for the API server.
 	Audit *AuditConfig
 	// ETCDEncryption contains configuration for the encryption of resources in etcd.

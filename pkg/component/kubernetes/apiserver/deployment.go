@@ -44,6 +44,7 @@ const (
 	secretNameHTTPProxyClient        = "kube-apiserver-http-proxy-client" // #nosec G101 -- No credential.
 	secretNameHTTPProxy              = "kube-apiserver-http-proxy"        // #nosec G101 -- No credential.
 	secretNameHAVPNSeedClient        = "vpn-seed-client"                  // #nosec G101 -- No credential.
+	secretNameWebhookClient          = "kube-apiserver-webhook-client"    // #nosec G101 -- No credential.
 
 	// ContainerNameKubeAPIServer is the name of the kube-apiserver container.
 	ContainerNameKubeAPIServer     = "kube-apiserver"
@@ -65,6 +66,7 @@ const (
 	volumeNameHTTPProxyClient                 = "http-proxy"
 	volumeNameKubeAPIServerToKubelet          = "kubelet-client"
 	volumeNameKubeAggregator                  = "kube-aggregator"
+	volumeNameWebhookClient                   = "webhook-client"
 	volumeNameServiceAccountKey               = "service-account-key"
 	volumeNameServiceAccountKeyBundle         = "service-account-key-bundle"
 	volumeNameStaticToken                     = "static-token"
@@ -86,6 +88,7 @@ const (
 	volumeMountPathHTTPProxyClient                 = "/etc/srv/kubernetes/envoy"
 	volumeMountPathKubeAPIServerToKubelet          = "/srv/kubernetes/apiserver-kubelet"
 	volumeMountPathKubeAggregator                  = "/srv/kubernetes/aggregator"
+	volumeMountPathWebhookClient                   = "/srv/kubernetes/apiserver-webhook-client"
 	volumeMountPathServiceAccountKey               = "/srv/kubernetes/service-account-key"
 	volumeMountPathServiceAccountKeyBundle         = "/srv/kubernetes/service-account-key-bundle"
 	volumeMountPathStaticToken                     = "/srv/kubernetes/token"    // #nosec G101 -- No credential.
@@ -119,6 +122,7 @@ func (k *kubeAPIServer) reconcileDeployment(
 	secretServer *corev1.Secret,
 	secretKubeletClient *corev1.Secret,
 	secretKubeAggregator *corev1.Secret,
+	secretWebhookClient *corev1.Secret,
 	secretHTTPProxyClient *corev1.Secret,
 	secretHTTPProxy *corev1.Secret,
 	secretHAVPNSeedClient *corev1.Secret,
@@ -405,6 +409,7 @@ func (k *kubeAPIServer) reconcileDeployment(
 		if err := k.handleKubeletSettings(deployment, secretKubeletClient); err != nil {
 			return err
 		}
+		k.handleExtensionWebhookClientSettings(deployment, secretWebhookClient)
 
 		utilruntime.Must(references.InjectAnnotations(deployment))
 		return nil
@@ -1134,6 +1139,30 @@ func (k *kubeAPIServer) handleKubeletSettings(deployment *appsv1.Deployment, sec
 	}...)
 
 	return nil
+}
+
+// handleExtensionWebhookClientSettings mounts the client certificate the shoot `kube-apiserver` presents to extension
+// webhook servers. The admission-egress kubeconfigs reference it by path (see `extensionWebhookAdmissionPluginOverlays`),
+// so it is mounted exactly once rather than embedded per extension namespace. The secret is nil when the shoot has no
+// extension webhooks, in which case there is nothing to mount.
+func (k *kubeAPIServer) handleExtensionWebhookClientSettings(deployment *appsv1.Deployment, secretWebhookClient *corev1.Secret) {
+	if secretWebhookClient == nil {
+		return
+	}
+
+	deployment.Spec.Template.Spec.Containers[0].VolumeMounts = append(deployment.Spec.Template.Spec.Containers[0].VolumeMounts, corev1.VolumeMount{
+		Name:      volumeNameWebhookClient,
+		MountPath: volumeMountPathWebhookClient,
+	})
+	deployment.Spec.Template.Spec.Volumes = append(deployment.Spec.Template.Spec.Volumes, corev1.Volume{
+		Name: volumeNameWebhookClient,
+		VolumeSource: corev1.VolumeSource{
+			Secret: &corev1.SecretVolumeSource{
+				SecretName:  secretWebhookClient.Name,
+				DefaultMode: new(int32(0640)),
+			},
+		},
+	})
 }
 
 func (k *kubeAPIServer) handleAuthenticationWebhookSettings(deployment *appsv1.Deployment, secretWebhookKubeconfig *corev1.Secret) {
