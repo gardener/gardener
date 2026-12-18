@@ -370,6 +370,22 @@ func kubeProxyServerHosts(ctx context.Context, g Gomega, c client.Client, nodeNa
 	return serverHostsOfKubeconfig(g, secret.Data["kubeconfig"])
 }
 
+// ItShouldBeReconciledAndHealthy waits until the self-hosted shoot is reconciled by its `gardenlet` and healthy.
+func ItShouldBeReconciledAndHealthy(gardenClientSetPtr *kubernetes.Interface, shoot *gardencorev1beta1.Shoot) {
+	GinkgoHelper()
+
+	It("should wait for the self-hosted shoot to be reconciled and healthy", func(ctx SpecContext) {
+		gardenKomega := New((*gardenClientSetPtr).Client())
+
+		Eventually(ctx, func(g Gomega) {
+			g.Expect(gardenKomega.Get(shoot)()).To(Succeed())
+			g.Expect(shoot.Status.Gardener.Name).To(ContainSubstring("gardenlet"))
+			completed, reason := shootoperation.ReconciliationSuccessful(shoot)
+			g.Expect(completed).To(BeTrue(), reason)
+		}).WithPolling(30 * time.Second).Should(Succeed())
+	}, SpecTimeout(30*time.Minute))
+}
+
 // ItShouldBeReconciledByGardenlet verifies that the initial reconcile of the `gardenlet` for the self-hosted shoot is successful.
 func ItShouldBeReconciledByGardenlet(
 	gardenClientSetPtr, shootClientSetPtr *kubernetes.Interface,
@@ -380,28 +396,13 @@ func ItShouldBeReconciledByGardenlet(
 	GinkgoHelper()
 
 	Context("shoot gardenlet reconciles self-hosted shoot", func() {
-		var (
-			gardenClientSet, shootClientSet kubernetes.Interface
-			s                               *e2egardener.ShootContext
-		)
+		var shootClientSet kubernetes.Interface
 
 		BeforeAll(func() {
-			gardenClientSet, shootClientSet = *gardenClientSetPtr, *shootClientSetPtr
-			s = (&e2egardener.TestContext{
-				GardenClientSet: gardenClientSet,
-				GardenClient:    gardenClientSet.Client(),
-				GardenKomega:    New(gardenClientSet.Client()),
-			}).ForShoot(shoot)
+			shootClientSet = *shootClientSetPtr
 		})
 
-		It("should wait for the self-hosted shoot to be reconciled and healthy", func(ctx SpecContext) {
-			Eventually(ctx, func(g Gomega) {
-				g.Expect(s.GardenKomega.Get(s.Shoot)()).To(Succeed())
-				g.Expect(s.Shoot.Status.Gardener.Name).To(ContainSubstring("gardenlet"))
-				completed, reason := shootoperation.ReconciliationSuccessful(s.Shoot)
-				g.Expect(completed).To(BeTrue(), reason)
-			}).WithPolling(30 * time.Second).Should(Succeed())
-		}, SpecTimeout(30*time.Minute))
+		ItShouldBeReconciledAndHealthy(gardenClientSetPtr, shoot)
 
 		It("should ensure the static token secret only contains the health-check token (cluster-admin token eliminated)", func(ctx SpecContext) {
 			newestSecret, err := kubernetesutils.NewestObject(ctx, shootClientSet.Client(), &corev1.SecretList{}, nil, client.InNamespace(controlPlaneNamespace), client.MatchingLabels{
