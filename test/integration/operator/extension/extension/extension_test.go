@@ -320,16 +320,16 @@ var _ = Describe("Extension controller tests", func() {
 			Expect(client.IgnoreNotFound(testClient.Delete(ctx, managedResourceRegistrationFoo))).To(Succeed())
 		})
 
-		By("Verify Stalled=True is set while garden is not yet reconciled")
+		By("Verify Reconciling=True is set while garden is not yet reconciled")
 		Eventually(func(g Gomega) {
 			g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(extensionBar), extensionBar)).To(Succeed())
 			g.Expect(extensionBar.Status.Conditions).To(ContainElement(MatchFields(IgnoreExtras, Fields{
-				"Type":   Equal(gardencorev1beta1.ConditionStalled),
+				"Type":   Equal(gardencorev1beta1.ConditionReconciling),
 				"Status": Equal(gardencorev1beta1.ConditionTrue),
-			})), "Stalled=True must be set while garden is not yet reconciled")
+			})), "Reconciling=True must be set while garden is not yet reconciled")
 			g.Expect(extensionBar.Status.Conditions).NotTo(ContainElement(MatchFields(IgnoreExtras, Fields{
-				"Type": Equal(gardencorev1beta1.ConditionReconciling),
-			})), "Reconciling must be absent while garden is not yet reconciled")
+				"Type": Equal(gardencorev1beta1.ConditionStalled),
+			})), "Stalled must be absent while garden is not yet reconciled")
 		}).Should(Succeed())
 
 		By("Update Garden to ready state")

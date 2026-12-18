@@ -54,11 +54,11 @@ func (r *Reconciler) reconcile(
 		}
 
 		conditions.installed = v1beta1helper.UpdatedConditionWithClock(r.Clock, conditions.installed, gardencorev1beta1.ConditionFalse, ReasonNoGardenFound, "No garden found")
-		conditions.kStatus = v1beta1helper.MergeConditionsKStatus(r.Clock, conditions.kStatus, false, "", "")
+		conditions.kStatus = v1beta1helper.MergeConditionsKStatus(r.Clock, conditions.kStatus, false, false)
 		return reconcile.Result{}, r.updateExtensionStatus(ctx, log, extension, conditions)
 	}
 
-	conditions.kStatus = v1beta1helper.MergeConditionsKStatus(r.Clock, conditions.kStatus, true, "", "")
+	conditions.kStatus = v1beta1helper.MergeConditionsKStatus(r.Clock, conditions.kStatus, true, false)
 	if err := r.updateExtensionStatus(ctx, log, extension, conditions); err != nil {
 		return reconcile.Result{}, fmt.Errorf("failed to update extension status: %w", err)
 	}
@@ -142,7 +142,6 @@ func (r *Reconciler) reconcile(
 	}); err != nil {
 		reason, errorMsg := ReasonReconcileFailed, err.Error()
 		conditions.installed = v1beta1helper.UpdatedConditionWithClock(r.Clock, conditions.installed, gardencorev1beta1.ConditionFalse, reason, errorMsg)
-		conditions.kStatus = v1beta1helper.MergeConditionsKStatus(r.Clock, conditions.kStatus, false, reason, errorMsg)
 		if updateErr := r.updateExtensionStatus(ctx, log, extension, conditions); updateErr != nil {
 			return reconcile.Result{}, errors.Join(err, fmt.Errorf("failed to update extension status: %w", updateErr))
 		}
@@ -153,7 +152,7 @@ func (r *Reconciler) reconcile(
 	}
 
 	conditions.installed = v1beta1helper.UpdatedConditionWithClock(r.Clock, conditions.installed, gardencorev1beta1.ConditionTrue, ReasonReconcileSuccess, "Extension has been reconciled successfully")
-	conditions.kStatus = v1beta1helper.MergeConditionsKStatus(r.Clock, conditions.kStatus, false, "", "")
+	conditions.kStatus = v1beta1helper.MergeConditionsKStatus(r.Clock, conditions.kStatus, false, false)
 	return reconcileResult, r.updateExtensionStatus(ctx, log, extension, conditions)
 }
 

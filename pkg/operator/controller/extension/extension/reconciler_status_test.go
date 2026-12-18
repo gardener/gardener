@@ -134,8 +134,9 @@ var _ = Describe("Extension reconciler kstatus conditions", func() {
 		Expect(runtimeClient.Create(ctx, garden)).To(Succeed())
 	})
 
-	Describe("on reconciliation when garden is not yet reconciled", func() {
-		It("should set Stalled=True condition", func() {
+	Describe("on reconciliation", func() {
+		It("sets Reconciling=True, keeps it across transient errors, and removes it on success", func() {
+			By("First transient failure (garden not yet reconciled)")
 			result, err := reconciler.Reconcile(ctx, reconcile.Request{
 				NamespacedName: client.ObjectKey{Name: extension.Name},
 			})
@@ -145,66 +146,32 @@ var _ = Describe("Extension reconciler kstatus conditions", func() {
 			updated := &operatorv1alpha1.Extension{}
 			Expect(runtimeClient.Get(ctx, client.ObjectKeyFromObject(extension), updated)).To(Succeed())
 
-			By("ObservedGeneration must equal Generation")
 			Expect(updated.Status.ObservedGeneration).To(Equal(extension.Generation))
-
-			By("Reconciling must be absent (replaced by Stalled at error)")
-			Expect(updated.Status.Conditions).NotTo(ContainElement(MatchFields(IgnoreExtras, Fields{
-				"Type": Equal(gardencorev1beta1.ConditionReconciling),
-			})))
-
-			By("Stalled must be True")
 			Expect(updated.Status.Conditions).To(ContainElement(MatchFields(IgnoreExtras, Fields{
-				"Type":    Equal(gardencorev1beta1.ConditionStalled),
-				"Status":  Equal(gardencorev1beta1.ConditionTrue),
-				"Reason":  Equal(ReasonReconcileFailed),
-				"Message": ContainSubstring("garden is not yet successfully reconciled or not up-to-date"),
-			})))
-		})
-	})
-
-	Describe("on deletion", func() {
-		It("sets Reconciling while deleting and removes kstatus conditions after success", func() {
-			_, err := reconciler.delete(ctx, logr.Discard(), extension, NewConditions(fakeClock, extension.Status))
-			Expect(err).NotTo(HaveOccurred())
-
-			Expect(statusPatches).To(HaveLen(2))
-			Expect(statusPatches[0].Conditions).To(ContainElement(MatchFields(IgnoreExtras, Fields{
 				"Type":   Equal(gardencorev1beta1.ConditionReconciling),
 				"Status": Equal(gardencorev1beta1.ConditionTrue),
 			})))
-
-			updated := &operatorv1alpha1.Extension{}
-			Expect(runtimeClient.Get(ctx, client.ObjectKeyFromObject(extension), updated)).To(Succeed())
 			Expect(updated.Status.Conditions).NotTo(ContainElement(MatchFields(IgnoreExtras, Fields{
-				"Type": Or(Equal(gardencorev1beta1.ConditionReconciling), Equal(gardencorev1beta1.ConditionStalled)),
+				"Type": Equal(gardencorev1beta1.ConditionStalled),
 			})))
-			Expect(updated.Status.Conditions).To(ContainElement(MatchFields(IgnoreExtras, Fields{
-				"Type":   Equal(operatorv1alpha1.ExtensionInstalled),
-				"Status": Equal(gardencorev1beta1.ConditionFalse),
-				"Reason": Equal(ReasonDeleteSuccessful),
-			})))
-		})
 
-		It("sets Stalled with the deletion error", func() {
-			reconciler.runtime = noopRuntime{deleteErr: errors.New("runtime deletion failed")}
+			By("Subsequent transient failure keeps Reconciling=True")
+			result, err = reconciler.Reconcile(ctx, reconcile.Request{
+				NamespacedName: client.ObjectKey{Name: extension.Name},
+			})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(result.RequeueAfter).To(Equal(RequeueGardenResourceNotReady))
 
-			_, err := reconciler.delete(ctx, logr.Discard(), extension, NewConditions(fakeClock, extension.Status))
-			Expect(err).To(MatchError(ContainSubstring("runtime deletion failed")))
-
-			updated := &operatorv1alpha1.Extension{}
 			Expect(runtimeClient.Get(ctx, client.ObjectKeyFromObject(extension), updated)).To(Succeed())
 			Expect(updated.Status.Conditions).To(ContainElement(MatchFields(IgnoreExtras, Fields{
-				"Type":    Equal(gardencorev1beta1.ConditionStalled),
-				"Status":  Equal(gardencorev1beta1.ConditionTrue),
-				"Reason":  Equal(ReasonDeleteFailed),
-				"Message": ContainSubstring("runtime deletion failed"),
+				"Type":   Equal(gardencorev1beta1.ConditionReconciling),
+				"Status": Equal(gardencorev1beta1.ConditionTrue),
 			})))
-		})
-	})
+			Expect(updated.Status.Conditions).NotTo(ContainElement(MatchFields(IgnoreExtras, Fields{
+				"Type": Equal(gardencorev1beta1.ConditionStalled),
+			})))
 
-	Describe("on reconciliation when garden is fully reconciled", func() {
-		BeforeEach(func() {
+			By("Mark garden as reconciled and up-to-date")
 			patch := client.MergeFrom(garden.DeepCopy())
 			garden.Annotations = map[string]string{
 				v1beta1constants.AnnotationKeyGenericTokenKubeconfigSecretName: "kubeconfig-secret",
@@ -228,28 +195,17 @@ var _ = Describe("Extension reconciler kstatus conditions", func() {
 			reconciler.GardenClientMap = fakeclientmap.NewClientMapBuilder().
 				WithClientSetForKey(keys.ForGarden(garden), fakeVirtualClientSet).
 				Build()
-		})
 
-		It("should remove both Reconciling and Stalled conditions after successfully reconciling", func() {
-			_, err := reconciler.Reconcile(ctx, reconcile.Request{
+			By("Successful reconciliation removes Reconciling")
+			_, err = reconciler.Reconcile(ctx, reconcile.Request{
 				NamespacedName: client.ObjectKey{Name: extension.Name},
 			})
 			Expect(err).NotTo(HaveOccurred())
 
-			updated := &operatorv1alpha1.Extension{}
 			Expect(runtimeClient.Get(ctx, client.ObjectKeyFromObject(extension), updated)).To(Succeed())
-
-			By("Reconciling must be absent")
 			Expect(updated.Status.Conditions).NotTo(ContainElement(MatchFields(IgnoreExtras, Fields{
-				"Type": Equal(gardencorev1beta1.ConditionReconciling),
+				"Type": Or(Equal(gardencorev1beta1.ConditionReconciling), Equal(gardencorev1beta1.ConditionStalled)),
 			})))
-
-			By("Stalled must be absent")
-			Expect(updated.Status.Conditions).NotTo(ContainElement(MatchFields(IgnoreExtras, Fields{
-				"Type": Equal(gardencorev1beta1.ConditionStalled),
-			})))
-
-			By("Installed must be True")
 			Expect(updated.Status.Conditions).To(ContainElement(MatchFields(IgnoreExtras, Fields{
 				"Type":   Equal(operatorv1alpha1.ExtensionInstalled),
 				"Status": Equal(gardencorev1beta1.ConditionTrue),
@@ -257,78 +213,43 @@ var _ = Describe("Extension reconciler kstatus conditions", func() {
 		})
 	})
 
-	Describe("kstatus condition isolation: stale Stalled is replaced on next error", func() {
-		It("a stale Stalled condition is replaced when a new error occurs", func() {
-			patch := client.MergeFrom(extension.DeepCopy())
-			extension.Status.Conditions = []gardencorev1beta1.Condition{
-				{
-					Type:               gardencorev1beta1.ConditionStalled,
-					Status:             gardencorev1beta1.ConditionTrue,
-					Reason:             "Error",
-					Message:            "old error from previous reconcile",
-					LastTransitionTime: metav1.NewTime(fakeClock.Now()),
-					LastUpdateTime:     metav1.NewTime(fakeClock.Now()),
-				},
-			}
-			Expect(runtimeClient.Status().Patch(ctx, extension, patch)).To(Succeed())
+	Describe("on deletion", func() {
+		It("sets Reconciling=True while deleting and removes it after success", func() {
+			_, err := reconciler.delete(ctx, logr.Discard(), extension, NewConditions(fakeClock, extension.Status))
+			Expect(err).NotTo(HaveOccurred())
 
-			_, _ = reconciler.Reconcile(ctx, reconcile.Request{
-				NamespacedName: client.ObjectKey{Name: extension.Name},
-			})
+			Expect(statusPatches).To(HaveLen(2))
+			Expect(statusPatches[0].Conditions).To(ContainElement(MatchFields(IgnoreExtras, Fields{
+				"Type":   Equal(gardencorev1beta1.ConditionReconciling),
+				"Status": Equal(gardencorev1beta1.ConditionTrue),
+			})))
 
 			updated := &operatorv1alpha1.Extension{}
 			Expect(runtimeClient.Get(ctx, client.ObjectKeyFromObject(extension), updated)).To(Succeed())
-
-			var stalledCond *gardencorev1beta1.Condition
-			for i := range updated.Status.Conditions {
-				if updated.Status.Conditions[i].Type == gardencorev1beta1.ConditionStalled {
-					stalledCond = &updated.Status.Conditions[i]
-					break
-				}
-			}
-			Expect(stalledCond).NotTo(BeNil())
-			Expect(stalledCond.Message).NotTo(Equal("old error from previous reconcile"),
-				"Stalled must have been replaced with the new error message")
-		})
-	})
-
-	Describe("when previously Stalled=True", func() {
-		It("removes the Stalled condition and sets Reconciling=True upon a subsequent reconciliation run", func() {
-			patch := client.MergeFrom(extension.DeepCopy())
-			extension.Status.Conditions = []gardencorev1beta1.Condition{
-				{
-					Type:               gardencorev1beta1.ConditionStalled,
-					Status:             gardencorev1beta1.ConditionTrue,
-					Reason:             "Error",
-					Message:            "previous error",
-					LastTransitionTime: metav1.NewTime(fakeClock.Now()),
-					LastUpdateTime:     metav1.NewTime(fakeClock.Now()),
-				},
-			}
-			Expect(runtimeClient.Status().Patch(ctx, extension, patch)).To(Succeed())
-
-			statusPatches = nil
-
-			_, err := reconciler.Reconcile(ctx, reconcile.Request{
-				NamespacedName: client.ObjectKey{Name: extension.Name},
-			})
-			Expect(err).NotTo(HaveOccurred())
-
-			Expect(statusPatches).NotTo(BeEmpty())
-			initialStatus := statusPatches[0]
-
-			By("ObservedGeneration must equal Generation")
-			Expect(initialStatus.ObservedGeneration).To(Equal(extension.Generation))
-
-			By("Stalled must be absent upon reconciliation run")
-			Expect(initialStatus.Conditions).NotTo(ContainElement(MatchFields(IgnoreExtras, Fields{
-				"Type": Equal(gardencorev1beta1.ConditionStalled),
+			Expect(updated.Status.Conditions).NotTo(ContainElement(MatchFields(IgnoreExtras, Fields{
+				"Type": Or(Equal(gardencorev1beta1.ConditionReconciling), Equal(gardencorev1beta1.ConditionStalled)),
 			})))
+			Expect(updated.Status.Conditions).To(ContainElement(MatchFields(IgnoreExtras, Fields{
+				"Type":   Equal(operatorv1alpha1.ExtensionInstalled),
+				"Status": Equal(gardencorev1beta1.ConditionFalse),
+				"Reason": Equal(ReasonDeleteSuccessful),
+			})))
+		})
 
-			By("Reconciling must be True upon reconciliation run")
-			Expect(initialStatus.Conditions).To(ContainElement(MatchFields(IgnoreExtras, Fields{
+		It("keeps Reconciling=True and does not set Stalled on deletion error", func() {
+			reconciler.runtime = noopRuntime{deleteErr: errors.New("runtime deletion failed")}
+
+			_, err := reconciler.delete(ctx, logr.Discard(), extension, NewConditions(fakeClock, extension.Status))
+			Expect(err).To(MatchError(ContainSubstring("runtime deletion failed")))
+
+			updated := &operatorv1alpha1.Extension{}
+			Expect(runtimeClient.Get(ctx, client.ObjectKeyFromObject(extension), updated)).To(Succeed())
+			Expect(updated.Status.Conditions).To(ContainElement(MatchFields(IgnoreExtras, Fields{
 				"Type":   Equal(gardencorev1beta1.ConditionReconciling),
 				"Status": Equal(gardencorev1beta1.ConditionTrue),
+			})))
+			Expect(updated.Status.Conditions).NotTo(ContainElement(MatchFields(IgnoreExtras, Fields{
+				"Type": Equal(gardencorev1beta1.ConditionStalled),
 			})))
 		})
 	})
