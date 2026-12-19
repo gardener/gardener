@@ -22,6 +22,7 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/component-base/version"
 	"k8s.io/utils/clock"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -42,6 +43,7 @@ import (
 	"github.com/gardener/gardener/pkg/nodeagent"
 	"github.com/gardener/gardener/pkg/nodeagent/dbus"
 	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
+	kubernetesutils "github.com/gardener/gardener/pkg/utils/kubernetes"
 	sshutils "github.com/gardener/gardener/pkg/utils/ssh"
 )
 
@@ -501,7 +503,7 @@ func ValidateShootStateForInit(resources gardenadm.Resources) error {
 // the Shoot. The etcd backup location is derived from the Shoot (`<BackupEntryName>/etcd-main` in the bucket), so
 // imported objects with diverging names would point `gardenadm restore` to a different location than the one the
 // etcd backup was taken from. Hence, we fail instead of silently using or ignoring them.
-func (b *GardenadmBotanist) ValidateBackupResourcesForRestore() error {
+func (b *GardenadmBotanist) ValidateBackupResourcesForRestore(ctx context.Context) error {
 	backupConfig := v1beta1helper.GetBackupConfigForShoot(b.Shoot.GetInfo(), nil)
 	if backupConfig == nil {
 		return nil
@@ -528,10 +530,29 @@ func (b *GardenadmBotanist) ValidateBackupResourcesForRestore() error {
 	if backupBucket.Spec.CredentialsRef == nil {
 		return fmt.Errorf("the imported BackupBucket %q has no spec.credentialsRef", backupBucket.Name)
 	}
+	// The BackupBucket reconciler reads the credentials referenced by the imported bucket (not by the Shoot, the
+	// reference in the Shoot is not propagated to an existing BackupBucket). `gardenadm discover existing` skips objects
+	// it doesn't find, and without them the restore would only fail late, after etcd has been restored. Hence, we fail
+	// early if they are missing in the config directory.
+	if _, err := kubernetesutils.GetCredentialsByObjectReference(ctx, b.GardenClient, *backupBucket.Spec.CredentialsRef); err != nil {
+		ref := backupBucket.Spec.CredentialsRef
+		if apierrors.IsNotFound(err) {
+			return fmt.Errorf("the credentials %s %s/%s referenced by the imported BackupBucket %q are missing in the config directory "+
+				"(they are usually exported by `gardenadm discover existing`)", ref.Kind, ref.Namespace, ref.Name, backupBucket.Name)
+		}
+		return fmt.Errorf("failed reading the credentials referenced by the imported BackupBucket %q: %w", backupBucket.Name, err)
+	}
 	// The etcd backup configuration takes the provider from the Shoot (see `Botanist.DeployEtcd`), while the extension
 	// BackupBucket is reconciled from the imported bucket. Both must agree on the provider.
 	if backupBucket.Spec.Provider.Type != backupConfig.Provider {
 		return fmt.Errorf("provider type of the imported BackupBucket (%q) does not match the provider of the Shoot's backup configuration (%q)", backupBucket.Spec.Provider.Type, backupConfig.Provider)
+	}
+	// The region of the extension BackupBucket restored with the etcd data is immutable. A diverging region would only
+	// fail late, after etcd has been restored, hence we fail early.
+	// The providerConfig is not compared: it can legitimately differ from the Shoot (changes in the Shoot are not
+	// propagated to an existing BackupBucket), and the imported bucket reflects the one the backup was taken with.
+	if expectedRegion := ptr.Deref(backupConfig.Region, b.Shoot.GetInfo().Spec.Region); backupBucket.Spec.Provider.Region != expectedRegion {
+		return fmt.Errorf("region of the imported BackupBucket (%q) does not match the region of the Shoot's backup configuration (%q)", backupBucket.Spec.Provider.Region, expectedRegion)
 	}
 	if backupEntry.Name != b.Shoot.BackupEntryName {
 		return fmt.Errorf("name of the imported BackupEntry (%q) does not match the name derived from the Shoot (%q)", backupEntry.Name, b.Shoot.BackupEntryName)

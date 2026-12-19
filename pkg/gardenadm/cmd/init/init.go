@@ -379,7 +379,7 @@ func BootstrapControlPlane(ctx context.Context, opts *Options, backupDataPath, p
 	b.IsRestore = isRestore
 
 	if isRestore {
-		if err := b.ValidateBackupResourcesForRestore(); err != nil {
+		if err := b.ValidateBackupResourcesForRestore(ctx); err != nil {
 			return nil, err
 		}
 	}

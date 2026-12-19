@@ -18,9 +18,11 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	securityv1alpha1 "github.com/gardener/gardener/pkg/apis/security/v1alpha1"
+	"github.com/gardener/gardener/pkg/client/kubernetes"
 	"github.com/gardener/gardener/pkg/gardenadm"
 	. "github.com/gardener/gardener/pkg/gardenadm/botanist"
 	"github.com/gardener/gardener/pkg/gardenlet/operation"
@@ -319,7 +321,7 @@ status:
 
 				backupBucket := &gardencorev1beta1.BackupBucket{}
 				Expect(b.GardenClient.Get(ctx, client.ObjectKey{Name: "some-uid"}, backupBucket)).To(Succeed())
-				Expect(backupBucket.Annotations).To(HaveKeyWithValue("custom", "annotation"))
+				Expect(backupBucket.Annotations).To(Equal(map[string]string{"custom": "annotation"}))
 				Expect(backupBucket.Spec.Provider).To(Equal(gardencorev1beta1.BackupBucketProvider{Type: "local", Region: "eu"}))
 				Expect(backupBucket.Spec.ProviderConfig).NotTo(BeNil())
 				Expect(backupBucket.Spec.ProviderConfig.Raw).To(MatchJSON(`{"custom":"config"}`))
@@ -329,7 +331,7 @@ status:
 
 				backupEntry := &gardencorev1beta1.BackupEntry{}
 				Expect(b.GardenClient.Get(ctx, client.ObjectKey{Name: "kube-system--some-uid", Namespace: "garden-gardenadm"}, backupEntry)).To(Succeed())
-				Expect(backupEntry.Annotations).To(HaveKeyWithValue("custom", "annotation"))
+				Expect(backupEntry.Annotations).To(Equal(map[string]string{"custom": "annotation"}))
 				Expect(backupEntry.Spec.BucketName).To(Equal("some-uid"))
 				Expect(backupEntry.Spec.SeedName).To(BeNil())
 				Expect(backupEntry.Status).To(Equal(gardencorev1beta1.BackupEntryStatus{}))
@@ -360,10 +362,15 @@ status:
 		)
 
 		var (
-			b *GardenadmBotanist
+			b            *GardenadmBotanist
+			gardenClient client.Client
 		)
 
 		BeforeEach(func() {
+			gardenClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.GardenScheme).WithObjects(
+				&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "backup-creds", Namespace: "garden"}},
+			).Build()
+
 			shoot := &gardencorev1beta1.Shoot{
 				ObjectMeta: metav1.ObjectMeta{Name: "gardenadm", Namespace: namespace},
 				Spec: gardencorev1beta1.ShootSpec{
@@ -381,7 +388,7 @@ status:
 			s.SetInfo(shoot)
 
 			b = &GardenadmBotanist{
-				Botanist: &botanistpkg.Botanist{Operation: &operation.Operation{Shoot: s}},
+				Botanist: &botanistpkg.Botanist{Operation: &operation.Operation{Shoot: s, GardenClient: gardenClient}},
 				Resources: gardenadm.Resources{
 					BackupBucket: &gardencorev1beta1.BackupBucket{
 						ObjectMeta: metav1.ObjectMeta{Name: shootUID},
@@ -399,7 +406,7 @@ status:
 		})
 
 		It("should succeed if both objects are present and consistent", func() {
-			Expect(b.ValidateBackupResourcesForRestore()).To(Succeed())
+			Expect(b.ValidateBackupResourcesForRestore(ctx)).To(Succeed())
 		})
 
 		It("should succeed without objects if the shoot has no backup configuration", func() {
@@ -409,22 +416,22 @@ status:
 			b.Resources.BackupBucket = nil
 			b.Resources.BackupEntry = nil
 
-			Expect(b.ValidateBackupResourcesForRestore()).To(Succeed())
+			Expect(b.ValidateBackupResourcesForRestore(ctx)).To(Succeed())
 		})
 
 		It("should fail if the BackupBucket is missing", func() {
 			b.Resources.BackupBucket = nil
-			Expect(b.ValidateBackupResourcesForRestore()).To(MatchError(ContainSubstring("missing the exported")))
+			Expect(b.ValidateBackupResourcesForRestore(ctx)).To(MatchError(ContainSubstring("missing the exported")))
 		})
 
 		It("should fail if the BackupEntry is missing", func() {
 			b.Resources.BackupEntry = nil
-			Expect(b.ValidateBackupResourcesForRestore()).To(MatchError(ContainSubstring("missing the exported")))
+			Expect(b.ValidateBackupResourcesForRestore(ctx)).To(MatchError(ContainSubstring("missing the exported")))
 		})
 
 		It("should fail if the BackupBucket name does not match the shoot status UID", func() {
 			b.Resources.BackupBucket.Name = "other"
-			Expect(b.ValidateBackupResourcesForRestore()).To(MatchError(ContainSubstring("name of the imported BackupBucket")))
+			Expect(b.ValidateBackupResourcesForRestore(ctx)).To(MatchError(ContainSubstring("name of the imported BackupBucket")))
 		})
 
 		When("the backup configuration specifies a bucket name", func() {
@@ -439,37 +446,83 @@ status:
 			It("should succeed if the objects use the configured bucket name", func() {
 				b.Resources.BackupBucket.Name = bucketName
 				b.Resources.BackupEntry.Spec.BucketName = bucketName
-				Expect(b.ValidateBackupResourcesForRestore()).To(Succeed())
+				Expect(b.ValidateBackupResourcesForRestore(ctx)).To(Succeed())
 			})
 
 			It("should fail if the BackupBucket is named after the shoot status UID", func() {
-				Expect(b.ValidateBackupResourcesForRestore()).To(MatchError(ContainSubstring(`name of the imported BackupBucket ("some-uid") does not match the name derived from the Shoot ("relocated-bucket")`)))
+				Expect(b.ValidateBackupResourcesForRestore(ctx)).To(MatchError(ContainSubstring(`name of the imported BackupBucket ("some-uid") does not match the name derived from the Shoot ("relocated-bucket")`)))
 			})
 		})
 
 		It("should fail if the BackupBucket has no credentialsRef", func() {
 			b.Resources.BackupBucket.Spec.CredentialsRef = nil
-			Expect(b.ValidateBackupResourcesForRestore()).To(MatchError(ContainSubstring("has no spec.credentialsRef")))
+			Expect(b.ValidateBackupResourcesForRestore(ctx)).To(MatchError(ContainSubstring("has no spec.credentialsRef")))
+		})
+
+		It("should fail if the Secret referenced by the BackupBucket is missing in the config directory", func() {
+			b.Resources.BackupBucket.Spec.CredentialsRef.Name = "other-creds"
+			Expect(b.ValidateBackupResourcesForRestore(ctx)).To(MatchError(ContainSubstring(`the credentials Secret garden/other-creds referenced by the imported BackupBucket "some-uid" are missing in the config directory`)))
+		})
+
+		It("should succeed if the Secret referenced by the BackupBucket is present", func() {
+			Expect(gardenClient.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "other-creds", Namespace: "garden"}})).To(Succeed())
+			b.Resources.BackupBucket.Spec.CredentialsRef.Name = "other-creds"
+
+			Expect(b.ValidateBackupResourcesForRestore(ctx)).To(Succeed())
+		})
+
+		It("should fail if the BackupBucket references an unsupported credentials kind", func() {
+			b.Resources.BackupBucket.Spec.CredentialsRef = &corev1.ObjectReference{APIVersion: "v1", Kind: "ConfigMap", Name: "backup-creds", Namespace: "garden"}
+
+			Expect(b.ValidateBackupResourcesForRestore(ctx)).To(MatchError(ContainSubstring("unsupported credentials reference")))
 		})
 
 		It("should fail if the BackupBucket provider type does not match the Shoot's backup configuration", func() {
 			b.Resources.BackupBucket.Spec.Provider.Type = "other"
-			Expect(b.ValidateBackupResourcesForRestore()).To(MatchError(ContainSubstring(`provider type of the imported BackupBucket ("other") does not match the provider of the Shoot's backup configuration ("local")`)))
+			Expect(b.ValidateBackupResourcesForRestore(ctx)).To(MatchError(ContainSubstring(`provider type of the imported BackupBucket ("other") does not match the provider of the Shoot's backup configuration ("local")`)))
+		})
+
+		It("should succeed if the BackupBucket region matches the Shoot region", func() {
+			shoot := b.Shoot.GetInfo().DeepCopy()
+			shoot.Spec.Region = "eu"
+			b.Shoot.SetInfo(shoot)
+			b.Resources.BackupBucket.Spec.Provider.Region = "eu"
+
+			Expect(b.ValidateBackupResourcesForRestore(ctx)).To(Succeed())
+		})
+
+		It("should succeed if the BackupBucket region matches the region of the Shoot's backup configuration", func() {
+			shoot := b.Shoot.GetInfo().DeepCopy()
+			shoot.Spec.Region = "eu"
+			shoot.Spec.Provider.Workers[0].ControlPlane.Backup.Region = new("us")
+			b.Shoot.SetInfo(shoot)
+			b.Resources.BackupBucket.Spec.Provider.Region = "us"
+
+			Expect(b.ValidateBackupResourcesForRestore(ctx)).To(Succeed())
+		})
+
+		It("should fail if the BackupBucket region does not match the Shoot's backup configuration", func() {
+			shoot := b.Shoot.GetInfo().DeepCopy()
+			shoot.Spec.Region = "eu"
+			b.Shoot.SetInfo(shoot)
+			b.Resources.BackupBucket.Spec.Provider.Region = "us"
+
+			Expect(b.ValidateBackupResourcesForRestore(ctx)).To(MatchError(ContainSubstring(`region of the imported BackupBucket ("us") does not match the region of the Shoot's backup configuration ("eu")`)))
 		})
 
 		It("should fail if the BackupEntry name does not match the shoot", func() {
 			b.Resources.BackupEntry.Name = "other"
-			Expect(b.ValidateBackupResourcesForRestore()).To(MatchError(ContainSubstring("name of the imported BackupEntry")))
+			Expect(b.ValidateBackupResourcesForRestore(ctx)).To(MatchError(ContainSubstring("name of the imported BackupEntry")))
 		})
 
 		It("should fail if the BackupEntry namespace does not match the shoot", func() {
 			b.Resources.BackupEntry.Namespace = "other"
-			Expect(b.ValidateBackupResourcesForRestore()).To(MatchError(ContainSubstring("namespace of the imported BackupEntry")))
+			Expect(b.ValidateBackupResourcesForRestore(ctx)).To(MatchError(ContainSubstring("namespace of the imported BackupEntry")))
 		})
 
 		It("should fail if the BackupEntry references a different bucket", func() {
 			b.Resources.BackupEntry.Spec.BucketName = "other"
-			Expect(b.ValidateBackupResourcesForRestore()).To(MatchError(ContainSubstring("bucket name of the imported BackupEntry")))
+			Expect(b.ValidateBackupResourcesForRestore(ctx)).To(MatchError(ContainSubstring("bucket name of the imported BackupEntry")))
 		})
 	})
 
