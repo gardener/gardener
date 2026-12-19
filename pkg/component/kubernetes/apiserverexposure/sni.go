@@ -662,7 +662,7 @@ func GetAPIServerProxyTargetClusterName(controlPlaneNamespace string) string {
 }
 
 // ReconcileIstioInternalLoadBalancingConfigMap reconciles the configmap for istio internal load balancing.
-func ReconcileIstioInternalLoadBalancingConfigMap(ctx context.Context, c client.Client, namespace, istioNamespace string, hosts []string, istioTLSTerminationActive bool) error {
+func ReconcileIstioInternalLoadBalancingConfigMap(ctx context.Context, c client.Client, namespace, istioNamespace string, hosts []string, l7LoadBalancing bool) error {
 	configMap := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: namespace,
@@ -670,7 +670,7 @@ func ReconcileIstioInternalLoadBalancingConfigMap(ctx context.Context, c client.
 		},
 	}
 
-	if !istioTLSTerminationActive {
+	if !l7LoadBalancing {
 		return client.IgnoreNotFound(c.Delete(ctx, configMap))
 	}
 
