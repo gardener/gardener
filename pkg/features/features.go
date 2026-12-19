@@ -32,6 +32,7 @@ const (
 	// owner: @oliver-goetz
 	// alpha: v1.114.0
 	// beta: v1.144.0
+	// GA: v1.157.0
 	IstioTLSTermination featuregate.Feature = "IstioTLSTermination"
 
 	// CloudProfileCapabilities enables the usage of capabilities in the CloudProfile. Capabilities are used to create a relation between
@@ -160,7 +161,7 @@ var DefaultFeatureGate = utilfeature.DefaultMutableFeatureGate
 var AllFeatureGates = map[featuregate.Feature]featuregate.FeatureSpec{
 	DefaultSeccompProfile:          {Default: false, PreRelease: featuregate.Alpha},
 	InPlaceNodeUpdates:             {Default: false, PreRelease: featuregate.Alpha},
-	IstioTLSTermination:            {Default: true, PreRelease: featuregate.Beta},
+	IstioTLSTermination:            {Default: true, PreRelease: featuregate.GA, LockToDefault: true},
 	CloudProfileCapabilities:       {Default: true, PreRelease: featuregate.Beta},
 	DoNotCopyBackupCredentials:     {Default: true, PreRelease: featuregate.GA, LockToDefault: true},
 	OpenTelemetryCollector:         {Default: true, PreRelease: featuregate.Beta},

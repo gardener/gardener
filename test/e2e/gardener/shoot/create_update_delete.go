@@ -21,7 +21,6 @@ import (
 
 	v1beta1helper "github.com/gardener/gardener/pkg/api/core/v1beta1/helper"
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
-	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	"github.com/gardener/gardener/pkg/utils"
 	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
 	. "github.com/gardener/gardener/pkg/utils/test/matchers"
@@ -31,6 +30,7 @@ import (
 	"github.com/gardener/gardener/test/e2e/gardener/shoot/internal/bastion"
 	"github.com/gardener/gardener/test/e2e/gardener/shoot/internal/exposureclass"
 	"github.com/gardener/gardener/test/e2e/gardener/shoot/internal/inclusterclient"
+	"github.com/gardener/gardener/test/e2e/gardener/shoot/internal/loadbalancing"
 	"github.com/gardener/gardener/test/e2e/gardener/shoot/internal/zerodowntimevalidator"
 	"github.com/gardener/gardener/test/utils/access"
 	shootupdatesuite "github.com/gardener/gardener/test/utils/shoots/update"
@@ -46,7 +46,7 @@ const (
 
 var _ = Describe("Shoot Tests", Label("Shoot", "default"), func() {
 	Describe("Create, Update, Delete", Label("simple"), func() {
-		test := func(tc *ShootContext, withInPlaceUpdatePools, testBastionAndExposureClass, testMaintenanceAnnotation bool) {
+		test := func(tc *ShootContext, withInPlaceUpdatePools, testBastionAndExposureClass, testMaintenanceAnnotation, testLoadBalancingModeSwitch bool) {
 			tc.Shoot.Spec.Kubernetes.KubeAPIServer.EncryptionConfig = &gardencorev1beta1.EncryptionConfig{
 				Resources: []string{"services", "clusterroles.rbac.authorization.k8s.io"},
 			}
@@ -242,6 +242,10 @@ var _ = Describe("Shoot Tests", Label("Shoot", "default"), func() {
 				exposureclass.VerifyExposureClassSwitch(tc, ItShouldWaitForShootToBeReconciledAndHealthy)
 			}
 
+			if testLoadBalancingModeSwitch {
+				loadbalancing.VerifyLoadBalancingModeSwitch(tc, ItShouldWaitForShootToBeReconciledAndHealthy)
+			}
+
 			if testMaintenanceAnnotation {
 				ItShouldAnnotateShoot(tc, map[string]string{
 					"shoot.gardener.cloud/skip-readiness": "",
@@ -268,21 +272,24 @@ var _ = Describe("Shoot Tests", Label("Shoot", "default"), func() {
 		}
 
 		Context("Shoot with workers", Label("basic"), Ordered, PriorityLong, func() {
-			test(NewShootContext(DefaultShoot("e2e-default")), false, true, true)
+			test(NewShootContext(DefaultShoot("e2e-default")), false, true, true, false)
 		})
 
 		Context("Shoot with only in-place workers", Label("basic", "in-place"), Ordered, PriorityLong, func() {
-			test(NewShootContext(DefaultShoot("e2e-inplace")), true, false, false)
+			test(NewShootContext(DefaultShoot("e2e-inplace")), true, false, false, false)
 		})
 
-		Context("Shoot with workers and layer 4 load balancing", Ordered, Label("basic"), PriorityLong, func() {
-			shoot := DefaultShoot("e2e-layer4-lb")
-			metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, v1beta1constants.ShootDisableIstioTLSTermination, "true")
-			test(NewShootContext(shoot), false, true, false)
+		Context("Shoot with workers switching load balancing modes", Ordered, Label("basic"), PriorityLong, func() {
+			shoot := DefaultShoot("e2e-lb-switches")
+			if shoot.Spec.ControlPlane == nil {
+				shoot.Spec.ControlPlane = &gardencorev1beta1.ControlPlane{}
+			}
+			shoot.Spec.ControlPlane.Exposure = &gardencorev1beta1.ControlPlaneExposure{LoadBalancingMode: new(gardencorev1beta1.LoadBalancingL4)}
+			test(NewShootContext(shoot), false, true, false, true)
 		})
 
 		Context("Workerless Shoot", Label("workerless"), Ordered, func() {
-			test(NewShootContext(DefaultWorkerlessShoot("e2e-default")), false, false, true)
+			test(NewShootContext(DefaultWorkerlessShoot("e2e-default")), false, false, true, false)
 		})
 	})
 })

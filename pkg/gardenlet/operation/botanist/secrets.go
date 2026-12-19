@@ -293,7 +293,7 @@ func (b *Botanist) generateGenericTokenKubeconfig(ctx context.Context) error {
 	// if the istio-ingressgateway of the shoot is changed.
 	// We trigger a pod rollout by regenerating the secret so the podkubeapiserverloadbalancing webhook
 	// can inject the new host alias for the kube-apiserver domain into the pods.
-	if b.ShootUsesIstioTLSTermination() {
+	if b.ShootUsesL7LoadBalancing() {
 		// Add the failure tolerance type to the context name if high availability is enabled. This ensures that the
 		// generic token kubeconfig changes when a shoot is upgraded from non-HA to HA.
 		if b.Shoot.GetInfo().Spec.ControlPlane != nil && b.Shoot.GetInfo().Spec.ControlPlane.HighAvailability != nil {

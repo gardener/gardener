@@ -76,7 +76,7 @@ type Values struct {
 	Image               string
 	SidecarImage        string
 	DNSLookupFamily     string
-	IstioTLSTermination bool
+	L7LoadBalancing     bool
 
 	advertiseIPAddress string
 }
@@ -204,7 +204,7 @@ func (a *apiserverProxy) emptyScrapeConfig() *monitoringv1alpha1.ScrapeConfig {
 func (a *apiserverProxy) computeResourcesData() (map[string][]byte, error) {
 	var envoyYAML bytes.Buffer
 	gardenerDestinationHeaderValue := fmt.Sprintf("outbound|443||kube-apiserver.%s.svc.cluster.local", a.namespace)
-	if a.values.IstioTLSTermination {
+	if a.values.L7LoadBalancing {
 		gardenerDestinationHeaderValue = apiserverexposure.GetAPIServerProxyTargetClusterName(a.namespace)
 	}
 

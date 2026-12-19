@@ -441,6 +441,8 @@ type ControlPlane struct {
 	// Requires the referenced CloudProfile to have spec.controlPlane.allowZonePinning set to true.
 	// This field is immutable once set.
 	Zones []string
+	// Exposure contains the settings related to the exposure of the Shoot control plane.
+	Exposure *ControlPlaneExposure
 }
 
 // DNS holds information about the provider, the hosted zone id and the domain.
@@ -1729,3 +1731,19 @@ const (
 	// ShootPurposeInfrastructure is a constant for the infrastructure purpose.
 	ShootPurposeInfrastructure ShootPurpose = "infrastructure"
 )
+
+// LoadBalancingMode describes the load-balancing mode the shoot kube-apiserver is using.
+type LoadBalancingMode string
+
+const (
+	// LoadBalancingL4 is a constant which indicates that the shoot kube-apiserver is using L4 load-balancing.
+	LoadBalancingL4 LoadBalancingMode = "l4"
+	// LoadBalancingL7 is a constant which indicates that the shoot kube-apiserver is using L7 load-balancing.
+	LoadBalancingL7 LoadBalancingMode = "l7"
+)
+
+// ControlPlaneExposure contains the settings related to the exposure of the Shoot control plane.
+type ControlPlaneExposure struct {
+	// LoadBalancingMode defines the load-balancing mode for this Shoot kube-apiserver.
+	LoadBalancingMode *LoadBalancingMode
+}

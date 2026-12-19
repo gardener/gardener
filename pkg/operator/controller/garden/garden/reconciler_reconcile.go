@@ -69,7 +69,6 @@ import (
 	"github.com/gardener/gardener/pkg/component/shared"
 	"github.com/gardener/gardener/pkg/controllerutils"
 	"github.com/gardener/gardener/pkg/extensions"
-	"github.com/gardener/gardener/pkg/features"
 	"github.com/gardener/gardener/pkg/utils"
 	"github.com/gardener/gardener/pkg/utils/flow"
 	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
@@ -335,14 +334,6 @@ func (r *Reconciler) reconcile(
 			Fn:           component.OpWait(c.kubeAPIServerSNI).Deploy,
 			Dependencies: flow.NewTaskIDs(waitUntilKubeAPIServerIsReady),
 		})
-		_ = g.Add(flow.Task{
-			Name: "Cleaning up kube-apiserver TLS services",
-			Fn: func(ctx context.Context) error {
-				return r.cleanupKubeAPIServerTLSServices(ctx, log, garden, c.istio.GetValues().IngressGateway)
-			},
-			SkipIf:       features.DefaultFeatureGate.Enabled(features.IstioTLSTermination),
-			Dependencies: flow.NewTaskIDs(deployKubeAPIServerServiceSNI),
-		})
 		deployKubeControllerManager = g.Add(flow.Task{
 			Name: "Deploying Kubernetes Controller Manager",
 			Fn: func(ctx context.Context) error {
@@ -359,12 +350,12 @@ func (r *Reconciler) reconcile(
 				c.kubeControllerManager.SetServiceNetworks(services)
 				return component.OpWait(c.kubeControllerManager).Deploy(ctx)
 			},
-			Dependencies: flow.NewTaskIDs(waitUntilKubeAPIServerIsReady),
+			Dependencies: flow.NewTaskIDs(waitUntilKubeAPIServerIsReady, deployKubeAPIServerServiceSNI),
 		})
 		deployVirtualGardenGardenerResourceManager = g.Add(flow.Task{
 			Name:         "Deploying gardener-resource-manager for virtual garden",
 			Fn:           r.deployVirtualGardenGardenerResourceManager(secretsManager, c.virtualGardenGardenerResourceManager),
-			Dependencies: flow.NewTaskIDs(waitUntilKubeAPIServerIsReady),
+			Dependencies: flow.NewTaskIDs(waitUntilKubeAPIServerIsReady, deployKubeAPIServerServiceSNI),
 		})
 		waitUntilVirtualGardenGardenerResourceManagerIsReady = g.Add(flow.Task{
 			Name:         "Waiting until gardener-resource-manager for virtual garden rolled out",
@@ -375,7 +366,7 @@ func (r *Reconciler) reconcile(
 		deployGardenerAPIServer = g.Add(flow.Task{
 			Name:         "Deploying Gardener API Server",
 			Fn:           r.deployGardenerAPIServerFunc(garden, c.gardenerAPIServer),
-			Dependencies: flow.NewTaskIDs(waitUntilEtcdsReady, waitUntilKubeAPIServerIsReady, waitUntilVirtualGardenGardenerResourceManagerIsReady),
+			Dependencies: flow.NewTaskIDs(waitUntilEtcdsReady, waitUntilKubeAPIServerIsReady, deployKubeAPIServerServiceSNI, waitUntilVirtualGardenGardenerResourceManagerIsReady),
 		})
 		waitUntilGardenerAPIServerReady = g.Add(flow.Task{
 			Name:         "Waiting until Gardener API server rolled out",
@@ -1637,7 +1628,7 @@ func (r *Reconciler) reconcileIstioInternalLoadbalancingConfigMap(ctx context.Co
 		[]string{
 			v1beta1helper.GetAPIServerDomain(garden.Spec.VirtualCluster.DNS.Domains[0].Name),
 		},
-		features.DefaultFeatureGate.Enabled(features.IstioTLSTermination),
+		true,
 	)
 }
 
@@ -1656,20 +1647,6 @@ func (r *Reconciler) getAggregatePrometheusHost(ctx context.Context) (string, er
 	}
 
 	return vs.Spec.Hosts[0], nil
-}
-
-func (r *Reconciler) cleanupKubeAPIServerTLSServices(ctx context.Context, log logr.Logger, garden *operatorv1alpha1.Garden, ingressGatewayValues []istio.IngressGatewayValues) error {
-	if len(ingressGatewayValues) != 1 {
-		return fmt.Errorf("exactly one Istio Ingress Gateway is required for the SNI config")
-	}
-
-	mutualTLSService := r.newKubeAPIServerServiceWithSuffix(log, garden, ingressGatewayValues, kubeapiserverexposure.MutualTLSServiceNameSuffix)
-	upgradeService := r.newKubeAPIServerServiceWithSuffix(log, garden, ingressGatewayValues, kubeapiserverexposure.ConnectionUpgradeServiceNameSuffix)
-
-	return component.OpWait(
-		component.OpDestroy(mutualTLSService),
-		component.OpDestroy(upgradeService),
-	).Deploy(ctx)
 }
 
 // reconcileFluentTaskGroup returns the flow.TaskGroup for reconciling fluent-operator, fluent-bit and the fluent-operator
