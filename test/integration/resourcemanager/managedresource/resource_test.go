@@ -6,6 +6,7 @@ package managedresource_test
 
 import (
 	"encoding/json"
+	"maps"
 	"time"
 	"uuid"
 
@@ -13,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -1267,6 +1269,60 @@ var _ = Describe("ManagedResource controller tests", func() {
 				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(configMap), configMap)).To(Succeed())
 				return configMap.Data
 			}).Should(Equal(oldData))
+		})
+	})
+
+	Describe("Aggregated ClusterRoles", func() {
+		var clusterRole *rbacv1.ClusterRole
+
+		BeforeEach(func() {
+			clusterRole = &rbacv1.ClusterRole{
+				TypeMeta: metav1.TypeMeta{
+					APIVersion: rbacv1.SchemeGroupVersion.String(),
+					Kind:       "ClusterRole",
+				},
+				ObjectMeta: metav1.ObjectMeta{
+					Name: resourceName,
+				},
+				AggregationRule: &rbacv1.AggregationRule{
+					ClusterRoleSelectors: []metav1.LabelSelector{{MatchLabels: map[string]string{"aggregate-to": resourceName}}},
+				},
+			}
+
+			maps.Copy(secretForManagedResource.Data, secretDataForObject(clusterRole, "clusterrole.yaml"))
+		})
+
+		It("should not overwrite the rules maintained by the aggregation controller", func() {
+			Eventually(func(g Gomega) []gardencorev1beta1.Condition {
+				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(managedResource), managedResource)).To(Succeed())
+				return managedResource.Status.Conditions
+			}).Should(
+				ContainCondition(OfType(resourcesv1alpha1.ResourcesApplied), WithStatus(gardencorev1beta1.ConditionTrue), WithReason(resourcesv1alpha1.ConditionApplySucceeded)),
+			)
+
+			By("Simulate aggregation controller")
+			aggregatedRules := []rbacv1.PolicyRule{{
+				APIGroups: []string{""},
+				Resources: []string{"configmaps"},
+				Verbs:     []string{"get"},
+			}}
+			actualClusterRole := &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: clusterRole.Name}}
+			Expect(testClient.Get(ctx, client.ObjectKeyFromObject(actualClusterRole), actualClusterRole)).To(Succeed())
+			patch := client.MergeFrom(actualClusterRole.DeepCopy())
+			actualClusterRole.Rules = aggregatedRules
+			Expect(testClient.Patch(ctx, actualClusterRole, patch)).To(Succeed())
+
+			By("Change desired ClusterRole to trigger an update")
+			secretPatch := client.MergeFrom(secretForManagedResource.DeepCopy())
+			clusterRole.Labels = map[string]string{"foo": "bar"}
+			maps.Copy(secretForManagedResource.Data, secretDataForObject(clusterRole, "clusterrole.yaml"))
+			Expect(testClient.Patch(ctx, secretForManagedResource, secretPatch)).To(Succeed())
+
+			Eventually(func(g Gomega) {
+				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(actualClusterRole), actualClusterRole)).To(Succeed())
+				g.Expect(actualClusterRole.Labels).To(HaveKeyWithValue("foo", "bar"))
+				g.Expect(actualClusterRole.Rules).To(Equal(aggregatedRules))
+			}).Should(Succeed())
 		})
 	})
 })
