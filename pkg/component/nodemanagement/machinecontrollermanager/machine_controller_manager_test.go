@@ -472,6 +472,7 @@ rules:
   - get
   - list
   - watch
+  - delete
 `
 
 		clusterRoleBindingYAML = `apiVersion: rbac.authorization.k8s.io/v1
