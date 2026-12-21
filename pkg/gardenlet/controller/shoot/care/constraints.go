@@ -31,6 +31,7 @@ import (
 	"github.com/gardener/gardener/pkg/gardenlet/operation/botanist/matchers"
 	"github.com/gardener/gardener/pkg/gardenlet/operation/shoot"
 	"github.com/gardener/gardener/pkg/utils"
+	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
 	kuberneteshealth "github.com/gardener/gardener/pkg/utils/kubernetes/health"
 	secretsutils "github.com/gardener/gardener/pkg/utils/secrets"
 	secretsmanager "github.com/gardener/gardener/pkg/utils/secrets/manager"
@@ -46,6 +47,11 @@ const (
 	// Any webhook on lease resources in kube-system namespace with a larger timeout can break leader election of essential
 	// control plane controllers.
 	WebhookMaximumTimeoutSecondsNotProblematicForLeases = 3
+
+	stringControlPlaneKubernetesVersion = "ControlPlaneKubernetesVersion"
+	stringMachineImageVersions          = "MachineImageVersions"
+	stringKubeletVersion                = "KubeletVersion"
+	stringNotApplicable                 = "NotApplicable"
 )
 
 func shootHibernatedConstraints(clock clock.Clock, conditions ...gardencorev1beta1.Condition) []gardencorev1beta1.Condition {
@@ -73,6 +79,28 @@ func shootHibernatedConstraints(clock clock.Clock, conditions ...gardencorev1bet
 			}
 			continue
 		}
+
+		if cond.Type == gardencorev1beta1.ShootControlPlaneKubernetesVersionSupported {
+			if cond.Status != gardencorev1beta1.ConditionTrue {
+				hibernationConditions = append(hibernationConditions, cond)
+			}
+			continue
+		}
+
+		if cond.Type == gardencorev1beta1.ShootMachineImagesVersionSupported {
+			if cond.Status != gardencorev1beta1.ConditionTrue {
+				hibernationConditions = append(hibernationConditions, cond)
+			}
+			continue
+		}
+
+		if cond.Type == gardencorev1beta1.ShootWorkerPoolKubeletVersionSupported {
+			if cond.Status != gardencorev1beta1.ConditionTrue {
+				hibernationConditions = append(hibernationConditions, cond)
+			}
+			continue
+		}
+
 		hibernationConditions = append(hibernationConditions, v1beta1helper.UpdatedConditionWithClock(clock, cond, gardencorev1beta1.ConditionTrue, "ConstraintNotChecked", "Shoot cluster has been hibernated."))
 	}
 	return hibernationConditions
@@ -90,6 +118,7 @@ func shootControlPlaneNotRunningConstraints(clock clock.Clock, conditions ...gar
 type Constraint struct {
 	shoot *shoot.Shoot
 
+	gardenClient           client.Client
 	seedClient             client.Client
 	initializeShootClients ShootClientInit
 	shootClient            client.Client
@@ -102,6 +131,7 @@ type Constraint struct {
 func NewConstraint(
 	log logr.Logger,
 	shoot *shoot.Shoot,
+	gardenClient client.Client,
 	seedClient client.Client,
 	shootClientInit ShootClientInit,
 	clock clock.Clock,
@@ -109,6 +139,7 @@ func NewConstraint(
 	return &Constraint{
 		clock:                  clock,
 		shoot:                  shoot,
+		gardenClient:           gardenClient,
 		seedClient:             seedClient,
 		initializeShootClients: shootClientInit,
 		log:                    log,
@@ -147,6 +178,27 @@ func (c *Constraint) constraintsChecks(
 		constraints.preservedFailedMachinesAbsent = v1beta1helper.UpdatedConditionWithClock(c.clock, constraints.preservedFailedMachinesAbsent, status, reason, message)
 	}
 
+	status, reason, message, err = c.CheckIfControlPlaneKubernetesVersionIsSupported(ctx, c.gardenClient)
+	if err != nil {
+		constraints.controlPlaneKubernetesVersionSupported = v1beta1helper.UpdatedConditionUnknownErrorWithClock(c.clock, constraints.controlPlaneKubernetesVersionSupported, err)
+	} else {
+		constraints.controlPlaneKubernetesVersionSupported = v1beta1helper.UpdatedConditionWithClock(c.clock, constraints.controlPlaneKubernetesVersionSupported, status, reason, message)
+	}
+
+	status, reason, message, err = c.CheckIfMachineImageVersionIsSupported(ctx, c.gardenClient)
+	if err != nil {
+		constraints.machineImagesVersionSupported = v1beta1helper.UpdatedConditionUnknownErrorWithClock(c.clock, constraints.machineImagesVersionSupported, err)
+	} else {
+		constraints.machineImagesVersionSupported = v1beta1helper.UpdatedConditionWithClock(c.clock, constraints.machineImagesVersionSupported, status, reason, message)
+	}
+
+	status, reason, message, err = c.CheckIfWorkerPoolKubeletVersionIsSupported(ctx, c.gardenClient)
+	if err != nil {
+		constraints.workerPoolKubeletVersionSupported = v1beta1helper.UpdatedConditionUnknownErrorWithClock(c.clock, constraints.workerPoolKubeletVersionSupported, err)
+	} else {
+		constraints.workerPoolKubeletVersionSupported = v1beta1helper.UpdatedConditionWithClock(c.clock, constraints.workerPoolKubeletVersionSupported, status, reason, message)
+	}
+
 	status, reason, message = c.checkIfAutomaticCredentialsRotationPossible()
 	constraints.automaticCredentialsRotationPossible = v1beta1helper.UpdatedConditionWithClock(c.clock, constraints.automaticCredentialsRotationPossible, status, reason, message)
 
@@ -176,14 +228,14 @@ func (c *Constraint) constraintsChecks(
 
 		return filterOptionalConstraints(
 			[]gardencorev1beta1.Condition{constraints.hibernationPossible, constraints.maintenancePreconditionsSatisfied},
-			[]gardencorev1beta1.Condition{constraints.caCertificateValiditiesAcceptable, constraints.manualInPlaceWorkersUpdated, constraints.managedResourcesHonored, constraints.preservedFailedMachinesAbsent, constraints.automaticCredentialsRotationPossible},
+			[]gardencorev1beta1.Condition{constraints.caCertificateValiditiesAcceptable, constraints.manualInPlaceWorkersUpdated, constraints.managedResourcesHonored, constraints.preservedFailedMachinesAbsent, constraints.automaticCredentialsRotationPossible, constraints.controlPlaneKubernetesVersionSupported, constraints.machineImagesVersionSupported, constraints.workerPoolKubeletVersionSupported},
 		)
 	}
 	if !apiServerRunning {
 		// don't check constraints if API server has already been deleted or has not been created yet
 		return filterOptionalConstraints(
 			shootControlPlaneNotRunningConstraints(c.clock, constraints.hibernationPossible, constraints.maintenancePreconditionsSatisfied),
-			[]gardencorev1beta1.Condition{constraints.caCertificateValiditiesAcceptable, constraints.manualInPlaceWorkersUpdated, constraints.managedResourcesHonored, constraints.preservedFailedMachinesAbsent, constraints.automaticCredentialsRotationPossible},
+			[]gardencorev1beta1.Condition{constraints.caCertificateValiditiesAcceptable, constraints.manualInPlaceWorkersUpdated, constraints.managedResourcesHonored, constraints.preservedFailedMachinesAbsent, constraints.automaticCredentialsRotationPossible, constraints.controlPlaneKubernetesVersionSupported, constraints.machineImagesVersionSupported, constraints.workerPoolKubeletVersionSupported},
 		)
 	}
 	c.shootClient = shootClient.Client()
@@ -206,7 +258,7 @@ func (c *Constraint) constraintsChecks(
 
 	return filterOptionalConstraints(
 		[]gardencorev1beta1.Condition{constraints.hibernationPossible, constraints.maintenancePreconditionsSatisfied},
-		[]gardencorev1beta1.Condition{constraints.caCertificateValiditiesAcceptable, constraints.crdsWithProblematicConversionWebhooks, constraints.manualInPlaceWorkersUpdated, constraints.managedResourcesHonored, constraints.preservedFailedMachinesAbsent, constraints.automaticCredentialsRotationPossible},
+		[]gardencorev1beta1.Condition{constraints.caCertificateValiditiesAcceptable, constraints.crdsWithProblematicConversionWebhooks, constraints.manualInPlaceWorkersUpdated, constraints.managedResourcesHonored, constraints.preservedFailedMachinesAbsent, constraints.automaticCredentialsRotationPossible, constraints.controlPlaneKubernetesVersionSupported, constraints.machineImagesVersionSupported, constraints.workerPoolKubeletVersionSupported},
 	)
 }
 
@@ -335,6 +387,177 @@ func (c *Constraint) checkIfCRDsWithProblematicConversionWebhooksPresent(ctx con
 		"NoCRDsWithProblematicConversionWebhooks",
 		"No CRDs have multiple stored versions present and a conversion webhook configured",
 		nil
+}
+
+func reasonForLifecycleClassification(name, classification string) string {
+	return fmt.Sprintf("%sLifecycleClassification%s%s", name, strings.ToUpper(classification[:1]), classification[1:])
+}
+
+// CheckIfControlPlaneKubernetesVersionIsSupported checks if the Shoot's control plane Kubernetes version is classified as supported in the CloudProfile.
+func (c *Constraint) CheckIfControlPlaneKubernetesVersionIsSupported(ctx context.Context, client client.Client) (gardencorev1beta1.ConditionStatus, string, string, error) {
+	cloudProfile, err := gardenerutils.GetCloudProfile(ctx, client, c.shoot.GetInfo())
+	if err != nil {
+		return "", "", "", fmt.Errorf("could not get CloudProfile of shoot to check for supported control plane Kubernetes versions: %w", err)
+	}
+
+	versionFromShoot := c.shoot.GetInfo().Spec.Kubernetes.Version
+
+	var classification gardencorev1beta1.VersionClassification
+
+	for _, versionFromCloudProfile := range cloudProfile.Spec.Kubernetes.Versions {
+		if versionFromCloudProfile.Version == versionFromShoot {
+			classification = v1beta1helper.CurrentLifecycleClassification(versionFromCloudProfile)
+			break
+		}
+	}
+
+	switch classification {
+	case gardencorev1beta1.ClassificationSupported:
+		return gardencorev1beta1.ConditionTrue,
+			reasonForLifecycleClassification(stringControlPlaneKubernetesVersion, string(classification)),
+			fmt.Sprintf("The Shoot's control plane Kubernetes version is classified as %s in the CloudProfile.", classification),
+			nil
+	case gardencorev1beta1.ClassificationDeprecated, gardencorev1beta1.ClassificationExpired, gardencorev1beta1.ClassificationPreview, gardencorev1beta1.ClassificationUnavailable:
+		return gardencorev1beta1.ConditionFalse,
+			reasonForLifecycleClassification(stringControlPlaneKubernetesVersion, string(classification)),
+			fmt.Sprintf("The Shoot's control plane Kubernetes version is classified as %s in the CloudProfile.", classification),
+			nil
+	default: // either someone added a classification to the VersionClassification constants or empty string
+		return gardencorev1beta1.ConditionUnknown,
+			reasonForLifecycleClassification(stringControlPlaneKubernetesVersion, string(gardencorev1beta1.ConditionUnknown)),
+			fmt.Sprintf("Unknown lifecycle classification of the Shoot's control plane Kubernetes version: %s", versionFromShoot),
+			fmt.Errorf("unknown lifecycle classification of the Shoot's control plane Kubernetes version: %s", versionFromShoot)
+	}
+}
+
+func classificationToUrgencyScore(classification gardencorev1beta1.VersionClassification) int {
+	switch classification {
+	case gardencorev1beta1.ClassificationSupported:
+		return 0
+	case gardencorev1beta1.ClassificationPreview:
+		return 1
+	case gardencorev1beta1.ClassificationUnavailable:
+		return 2
+	case gardencorev1beta1.ClassificationDeprecated:
+		return 3
+	case gardencorev1beta1.ClassificationExpired:
+		return 4
+	default:
+		return 99
+	}
+}
+
+// CheckIfMachineImageVersionIsSupported checks if all machine image versions in the worker pool of the shoot are classified as supported in the CloudProfile.
+func (c *Constraint) CheckIfMachineImageVersionIsSupported(ctx context.Context, client client.Client) (gardencorev1beta1.ConditionStatus, string, string, error) {
+	workers := c.shoot.GetInfo().Spec.Provider.Workers
+	if v1beta1helper.IsShootSelfHosted(workers) && !v1beta1helper.HasManagedInfrastructure(c.shoot.GetInfo()) {
+		return gardencorev1beta1.ConditionTrue,
+			reasonForLifecycleClassification(stringMachineImageVersions, stringNotApplicable),
+			"For unmanaged infrastructure shoots, the OS is not managed by the shoot.",
+			nil
+	}
+	cloudProfile, err := gardenerutils.GetCloudProfile(ctx, client, c.shoot.GetInfo())
+	if err != nil {
+		return "", "", "", fmt.Errorf("could not get CloudProfile of shoot to check for supported machine image versions: %w", err)
+	}
+
+	// Convert CloudProfile MachineImageVersions to a map so we don't have to iterate the whole structure for every worker.
+	machineImages := make(map[string]map[string]*gardencorev1beta1.MachineImageVersion, len(cloudProfile.Spec.MachineImages))
+	for _, machineImage := range cloudProfile.Spec.MachineImages {
+		machineImageVersions := make(map[string]*gardencorev1beta1.MachineImageVersion, len(machineImage.Versions))
+		for _, machineImageVersion := range machineImage.Versions {
+			machineImageVersions[machineImageVersion.Version] = &machineImageVersion
+		}
+		// Our validation guarantees that the names are unique, see pkg/api/core/validation/utils.go:344
+		machineImages[machineImage.Name] = machineImageVersions
+	}
+
+	mostUrgentClassificationScore := 0
+	status := gardencorev1beta1.ConditionTrue
+	reason := reasonForLifecycleClassification(stringMachineImageVersions, string(gardencorev1beta1.ClassificationSupported))
+	message := "All of the Shoot's MachineImage versions are classified as supported."
+	for _, worker := range workers {
+		versions, foundMachine := machineImages[worker.Machine.Image.Name]
+		if !foundMachine || worker.Machine.Image.Version == nil {
+			return gardencorev1beta1.ConditionUnknown,
+				reasonForLifecycleClassification(stringMachineImageVersions, string(gardencorev1beta1.ConditionUnknown)),
+				fmt.Sprintf("At least one MachineImage of the Shoot is not found in the CloudProfile (MachineImage %s not found; there might be more, this list is not exhaustive).", worker.Machine.Image.Name),
+				fmt.Errorf("at least one MachineImage of the Shoot is not found in the CloudProfile (MachineImage %s not found; there might be more, this list is not exhaustive)", worker.Machine.Image.Name)
+		}
+		version, foundVersion := versions[*worker.Machine.Image.Version]
+		if !foundVersion {
+			return gardencorev1beta1.ConditionUnknown,
+				reasonForLifecycleClassification(stringMachineImageVersions, string(gardencorev1beta1.ConditionUnknown)),
+				fmt.Sprintf("At least one MachineImage version of the Shoot is not found in the CloudProfile (MachineImage %s with version %s not found; there might be more, this list is not exhaustive).", worker.Machine.Image.Name, *worker.Machine.Image.Version),
+				fmt.Errorf("at least one MachineImage version of the Shoot is not found in the CloudProfile (MachineImage %s with version %s not found; there might be more, this list is not exhaustive)", worker.Machine.Image.Name, *worker.Machine.Image.Version)
+		}
+		classification := v1beta1helper.CurrentLifecycleClassification(version.ExpirableVersion)
+		switch classification {
+		case gardencorev1beta1.ClassificationSupported, gardencorev1beta1.ClassificationDeprecated, gardencorev1beta1.ClassificationExpired, gardencorev1beta1.ClassificationPreview, gardencorev1beta1.ClassificationUnavailable:
+		default:
+			return gardencorev1beta1.ConditionUnknown,
+				reasonForLifecycleClassification(stringMachineImageVersions, string(gardencorev1beta1.ConditionUnknown)),
+				fmt.Sprintf("At least one MachineImage version of the Shoot has an unknown classification (MachineImage %s with version %s is classified as %s; there might be more, this list is not exhaustive).", worker.Machine.Image.Name, *worker.Machine.Image.Version, classification),
+				fmt.Errorf("at least one MachineImage version of the Shoot has an unknown classification (MachineImage %s with version %s is classified as %s; there might be more, this list is not exhaustive)", worker.Machine.Image.Name, *worker.Machine.Image.Version, classification)
+		}
+
+		if classificationToUrgencyScore(classification) > mostUrgentClassificationScore {
+			mostUrgentClassificationScore = classificationToUrgencyScore(classification)
+			status = gardencorev1beta1.ConditionFalse
+			reason = reasonForLifecycleClassification(stringMachineImageVersions, string(classification))
+			message = fmt.Sprintf("At least one MachineImage version of the Shoot is not classified as supported (found: MachineImage %s with version %s classified as %s; there might be more, this list is not exhaustive).", worker.Machine.Image.Name, *worker.Machine.Image.Version, classification)
+		}
+	}
+	return status, reason, message, nil
+}
+
+// CheckIfWorkerPoolKubeletVersionIsSupported checks if the kubelet versions in the worker pools are classified as supported in the CloudProfile.
+func (c *Constraint) CheckIfWorkerPoolKubeletVersionIsSupported(ctx context.Context, client client.Client) (gardencorev1beta1.ConditionStatus, string, string, error) {
+	cloudProfile, err := gardenerutils.GetCloudProfile(ctx, client, c.shoot.GetInfo())
+	if err != nil {
+		return "", "", "", fmt.Errorf("could not get CloudProfile of shoot to check for supported kubelet versions: %w", err)
+	}
+
+	kubernetesVersions := make(map[string]*gardencorev1beta1.ExpirableVersion, len(cloudProfile.Spec.Kubernetes.Versions))
+	for _, expirableVersion := range cloudProfile.Spec.Kubernetes.Versions {
+		kubernetesVersions[expirableVersion.Version] = &expirableVersion
+	}
+
+	workers := c.shoot.GetInfo().Spec.Provider.Workers
+	mostUrgentClassificationScore := 0
+	status := gardencorev1beta1.ConditionTrue
+	reason := reasonForLifecycleClassification(stringKubeletVersion, string(gardencorev1beta1.ClassificationSupported))
+	message := "All of the Shoot's worker pool kubelet versions are classified as supported."
+	for _, worker := range workers {
+		version := c.shoot.GetInfo().Spec.Kubernetes.Version
+		if worker.Kubernetes != nil && worker.Kubernetes.Version != nil {
+			version = *worker.Kubernetes.Version
+		}
+		expirableVersion, found := kubernetesVersions[version]
+		if !found {
+			return gardencorev1beta1.ConditionUnknown,
+				reasonForLifecycleClassification(stringKubeletVersion, string(gardencorev1beta1.ConditionUnknown)),
+				fmt.Sprintf("At least one kubelet version of the Shoot's worker pool is not found in the CloudProfile (version %s not found; there might be more, this list is not exhaustive).", version),
+				fmt.Errorf("at least one kubelet version of the Shoot's worker pool is not found in the CloudProfile (version %s not found; there might be more, this list is not exhaustive)", version)
+		}
+		classification := v1beta1helper.CurrentLifecycleClassification(*expirableVersion)
+		switch classification {
+		case gardencorev1beta1.ClassificationSupported, gardencorev1beta1.ClassificationDeprecated, gardencorev1beta1.ClassificationExpired, gardencorev1beta1.ClassificationPreview, gardencorev1beta1.ClassificationUnavailable:
+		default:
+			return gardencorev1beta1.ConditionUnknown,
+				reasonForLifecycleClassification(stringKubeletVersion, string(gardencorev1beta1.ConditionUnknown)),
+				fmt.Sprintf("At least one workerpool kublet version of the Shoot has an unknown classification (kublet version %s is classified as %s; there might be more, this list is not exhaustive).", version, classification),
+				fmt.Errorf("at least one workerpool kublet version of the Shoot has an unknown classification (kublet version %s is classified as %s; there might be more, this list is not exhaustive)", version, classification)
+		}
+
+		if classificationToUrgencyScore(classification) > mostUrgentClassificationScore {
+			mostUrgentClassificationScore = classificationToUrgencyScore(classification)
+			status = gardencorev1beta1.ConditionFalse
+			reason = reasonForLifecycleClassification(stringKubeletVersion, string(classification))
+			message = fmt.Sprintf("At least one kubelet version of the Shoot's worker pool is not classified as supported (found: version %s classified as %s; there might be more, this list is not exhaustive).", version, classification)
+		}
+	}
+	return status, reason, message, nil
 }
 
 // checkPreservation checks whether the shoot has preserved failed machines and returns the corresponding condition.
@@ -566,14 +789,17 @@ func filterOptionalConstraints(required, optional []gardencorev1beta1.Condition)
 
 // ShootConstraints contains all constraints of the shoot status subresource.
 type ShootConstraints struct {
-	hibernationPossible                   gardencorev1beta1.Condition
-	maintenancePreconditionsSatisfied     gardencorev1beta1.Condition
-	caCertificateValiditiesAcceptable     gardencorev1beta1.Condition
-	crdsWithProblematicConversionWebhooks gardencorev1beta1.Condition
-	manualInPlaceWorkersUpdated           gardencorev1beta1.Condition
-	automaticCredentialsRotationPossible  gardencorev1beta1.Condition
-	managedResourcesHonored               gardencorev1beta1.Condition
-	preservedFailedMachinesAbsent         gardencorev1beta1.Condition
+	hibernationPossible                    gardencorev1beta1.Condition
+	maintenancePreconditionsSatisfied      gardencorev1beta1.Condition
+	caCertificateValiditiesAcceptable      gardencorev1beta1.Condition
+	crdsWithProblematicConversionWebhooks  gardencorev1beta1.Condition
+	manualInPlaceWorkersUpdated            gardencorev1beta1.Condition
+	automaticCredentialsRotationPossible   gardencorev1beta1.Condition
+	managedResourcesHonored                gardencorev1beta1.Condition
+	preservedFailedMachinesAbsent          gardencorev1beta1.Condition
+	controlPlaneKubernetesVersionSupported gardencorev1beta1.Condition
+	machineImagesVersionSupported          gardencorev1beta1.Condition
+	workerPoolKubeletVersionSupported      gardencorev1beta1.Condition
 }
 
 // ConvertToSlice returns the shoot constraints as a slice.
@@ -587,6 +813,9 @@ func (g ShootConstraints) ConvertToSlice() []gardencorev1beta1.Condition {
 		g.automaticCredentialsRotationPossible,
 		g.managedResourcesHonored,
 		g.preservedFailedMachinesAbsent,
+		g.controlPlaneKubernetesVersionSupported,
+		g.machineImagesVersionSupported,
+		g.workerPoolKubeletVersionSupported,
 	}
 }
 
@@ -601,6 +830,9 @@ func (g ShootConstraints) ConstraintTypes() []gardencorev1beta1.ConditionType {
 		g.automaticCredentialsRotationPossible.Type,
 		g.managedResourcesHonored.Type,
 		g.preservedFailedMachinesAbsent.Type,
+		g.controlPlaneKubernetesVersionSupported.Type,
+		g.machineImagesVersionSupported.Type,
+		g.workerPoolKubeletVersionSupported.Type,
 	}
 }
 
@@ -608,13 +840,16 @@ func (g ShootConstraints) ConstraintTypes() []gardencorev1beta1.ConditionType {
 // All constraints are retrieved from the given 'shoot' or newly initialized.
 func NewShootConstraints(clock clock.Clock, shoot *gardencorev1beta1.Shoot) ShootConstraints {
 	return ShootConstraints{
-		hibernationPossible:                   v1beta1helper.GetOrInitConditionWithClock(clock, shoot.Status.Constraints, gardencorev1beta1.ShootHibernationPossible),
-		maintenancePreconditionsSatisfied:     v1beta1helper.GetOrInitConditionWithClock(clock, shoot.Status.Constraints, gardencorev1beta1.ShootMaintenancePreconditionsSatisfied),
-		caCertificateValiditiesAcceptable:     v1beta1helper.GetOrInitConditionWithClock(clock, shoot.Status.Constraints, gardencorev1beta1.ShootCACertificateValiditiesAcceptable),
-		crdsWithProblematicConversionWebhooks: v1beta1helper.GetOrInitConditionWithClock(clock, shoot.Status.Constraints, gardencorev1beta1.ShootCRDsWithProblematicConversionWebhooks),
-		manualInPlaceWorkersUpdated:           v1beta1helper.GetOrInitConditionWithClock(clock, shoot.Status.Constraints, gardencorev1beta1.ShootManualInPlaceWorkersUpdated),
-		automaticCredentialsRotationPossible:  v1beta1helper.GetOrInitConditionWithClock(clock, shoot.Status.Constraints, gardencorev1beta1.ShootAutomaticCredentialsRotationPossible),
-		managedResourcesHonored:               v1beta1helper.GetOrInitConditionWithClock(clock, shoot.Status.Constraints, gardencorev1beta1.ShootManagedResourcesHonored),
-		preservedFailedMachinesAbsent:         v1beta1helper.GetOrInitConditionWithClock(clock, shoot.Status.Constraints, gardencorev1beta1.ShootPreservedFailedMachinesAbsent),
+		hibernationPossible:                    v1beta1helper.GetOrInitConditionWithClock(clock, shoot.Status.Constraints, gardencorev1beta1.ShootHibernationPossible),
+		maintenancePreconditionsSatisfied:      v1beta1helper.GetOrInitConditionWithClock(clock, shoot.Status.Constraints, gardencorev1beta1.ShootMaintenancePreconditionsSatisfied),
+		caCertificateValiditiesAcceptable:      v1beta1helper.GetOrInitConditionWithClock(clock, shoot.Status.Constraints, gardencorev1beta1.ShootCACertificateValiditiesAcceptable),
+		crdsWithProblematicConversionWebhooks:  v1beta1helper.GetOrInitConditionWithClock(clock, shoot.Status.Constraints, gardencorev1beta1.ShootCRDsWithProblematicConversionWebhooks),
+		manualInPlaceWorkersUpdated:            v1beta1helper.GetOrInitConditionWithClock(clock, shoot.Status.Constraints, gardencorev1beta1.ShootManualInPlaceWorkersUpdated),
+		automaticCredentialsRotationPossible:   v1beta1helper.GetOrInitConditionWithClock(clock, shoot.Status.Constraints, gardencorev1beta1.ShootAutomaticCredentialsRotationPossible),
+		managedResourcesHonored:                v1beta1helper.GetOrInitConditionWithClock(clock, shoot.Status.Constraints, gardencorev1beta1.ShootManagedResourcesHonored),
+		preservedFailedMachinesAbsent:          v1beta1helper.GetOrInitConditionWithClock(clock, shoot.Status.Constraints, gardencorev1beta1.ShootPreservedFailedMachinesAbsent),
+		controlPlaneKubernetesVersionSupported: v1beta1helper.GetOrInitConditionWithClock(clock, shoot.Status.Constraints, gardencorev1beta1.ShootControlPlaneKubernetesVersionSupported),
+		machineImagesVersionSupported:          v1beta1helper.GetOrInitConditionWithClock(clock, shoot.Status.Constraints, gardencorev1beta1.ShootMachineImagesVersionSupported),
+		workerPoolKubeletVersionSupported:      v1beta1helper.GetOrInitConditionWithClock(clock, shoot.Status.Constraints, gardencorev1beta1.ShootWorkerPoolKubeletVersionSupported),
 	}
 }

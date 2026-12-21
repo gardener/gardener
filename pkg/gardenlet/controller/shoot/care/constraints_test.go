@@ -6,6 +6,7 @@ package care_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -31,6 +32,7 @@ import (
 	schedulingv1beta1 "k8s.io/api/scheduling/v1beta1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apiextensionsv1beta1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1beta1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	apiregistrationv1 "k8s.io/kube-aggregator/pkg/apis/apiregistration/v1"
@@ -590,6 +592,7 @@ var _ = Describe("Constraints", func() {
 		var (
 			ctx                   = context.Background()
 			controlPlaneNamespace = "shoot--foo--bar"
+			gardenClient          client.Client
 			seedClient            client.Client
 			shootClient           client.Client
 
@@ -613,6 +616,7 @@ var _ = Describe("Constraints", func() {
 		)
 
 		BeforeEach(func() {
+			gardenClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.GardenScheme).Build()
 			seedClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.SeedScheme).Build()
 			shootClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.ShootScheme).Build()
 
@@ -624,6 +628,7 @@ var _ = Describe("Constraints", func() {
 			constraint = NewConstraint(
 				GinkgoLogr,
 				shoot,
+				gardenClient,
 				seedClient,
 				func() (kubernetes.Interface, bool, error) {
 					return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), true, nil
@@ -644,6 +649,9 @@ var _ = Describe("Constraints", func() {
 							{Type: gardencorev1beta1.ShootAutomaticCredentialsRotationPossible},
 							{Type: gardencorev1beta1.ShootManagedResourcesHonored},
 							{Type: gardencorev1beta1.ShootPreservedFailedMachinesAbsent},
+							{Type: gardencorev1beta1.ShootControlPlaneKubernetesVersionSupported},
+							{Type: gardencorev1beta1.ShootMachineImagesVersionSupported},
+							{Type: gardencorev1beta1.ShootWorkerPoolKubeletVersionSupported},
 						},
 					},
 				}
@@ -855,6 +863,7 @@ var _ = Describe("Constraints", func() {
 					constraint = NewConstraint(
 						GinkgoLogr,
 						shootPkg,
+						gardenClient,
 						seedClient,
 						func() (kubernetes.Interface, bool, error) {
 							return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), true, nil
@@ -874,6 +883,7 @@ var _ = Describe("Constraints", func() {
 					constraint = NewConstraint(
 						GinkgoLogr,
 						shootPkg,
+						gardenClient,
 						seedClient,
 						func() (kubernetes.Interface, bool, error) {
 							return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), true, nil
@@ -897,6 +907,7 @@ var _ = Describe("Constraints", func() {
 					constraint = NewConstraint(
 						GinkgoLogr,
 						shootPkg,
+						gardenClient,
 						seedClient,
 						func() (kubernetes.Interface, bool, error) {
 							return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), true, nil
@@ -932,6 +943,7 @@ var _ = Describe("Constraints", func() {
 					constraint = NewConstraint(
 						GinkgoLogr,
 						shootPkg,
+						gardenClient,
 						seedClient,
 						func() (kubernetes.Interface, bool, error) {
 							return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), true, nil
@@ -971,7 +983,7 @@ var _ = Describe("Constraints", func() {
 				JustBeforeEach(func() {
 					shootPkg := &shootpkg.Shoot{ControlPlaneNamespace: controlPlaneNamespace}
 					shootPkg.SetInfo(shoot)
-					constraint = NewConstraint(GinkgoLogr, shootPkg, seedClient,
+					constraint = NewConstraint(GinkgoLogr, shootPkg, gardenClient, seedClient,
 						func() (kubernetes.Interface, bool, error) {
 							return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), true, nil
 						}, clock)
@@ -1027,7 +1039,7 @@ var _ = Describe("Constraints", func() {
 						}
 						shoot.Status.IsHibernated = true
 						shootPkg.SetInfo(shoot)
-						constraint = NewConstraint(GinkgoLogr, shootPkg, seedClient,
+						constraint = NewConstraint(GinkgoLogr, shootPkg, gardenClient, seedClient,
 							func() (kubernetes.Interface, bool, error) {
 								return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), true, nil
 							}, clock)
@@ -1122,6 +1134,7 @@ var _ = Describe("Constraints", func() {
 						hibernatedConstraint = NewConstraint(
 							GinkgoLogr,
 							shootPkg,
+							gardenClient,
 							seedClient,
 							func() (kubernetes.Interface, bool, error) {
 								return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), true, nil
@@ -1180,6 +1193,7 @@ var _ = Describe("Constraints", func() {
 						constraint = NewConstraint(
 							GinkgoLogr,
 							shootPkg,
+							gardenClient,
 							seedClient,
 							func() (kubernetes.Interface, bool, error) {
 								return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), true, nil
@@ -1293,6 +1307,796 @@ var _ = Describe("Constraints", func() {
 				Expect(errorCodes).To(BeNil())
 			})
 		})
+
+		Describe("#CheckIfControlPlaneKubernetesVersionIsSupported", func() {
+			var (
+				expectTrueCondition = func(status gardencorev1beta1.ConditionStatus, reason, message string) {
+					Expect(status).To(Equal(gardencorev1beta1.ConditionTrue))
+					Expect(reason).To(Equal("ControlPlaneKubernetesVersionLifecycleClassificationSupported"))
+					Expect(message).To(Equal("The Shoot's control plane Kubernetes version is classified as supported in the CloudProfile."))
+				}
+
+				expectFalseCondition = func(status gardencorev1beta1.ConditionStatus, reason, message string, expectedClassification gardencorev1beta1.VersionClassification, expectedReason string) {
+					Expect(status).To(Equal(gardencorev1beta1.ConditionFalse))
+					Expect(reason).To(Equal(expectedReason))
+					Expect(message).To(Equal(fmt.Sprintf("The Shoot's control plane Kubernetes version is classified as %s in the CloudProfile.", expectedClassification)))
+				}
+
+				expectUnknownCondition = func(status gardencorev1beta1.ConditionStatus, reason, message string, err error, expectedVersion string) {
+					Expect(status).To(Equal(gardencorev1beta1.ConditionUnknown))
+					Expect(reason).To(Equal("ControlPlaneKubernetesVersionLifecycleClassificationUnknown"))
+					Expect(message).To(Equal("Unknown lifecycle classification of the Shoot's control plane Kubernetes version: " + expectedVersion))
+					Expect(err).To(MatchError("unknown lifecycle classification of the Shoot's control plane Kubernetes version: " + expectedVersion))
+				}
+
+				createConstraint = func(offsetSupported, offsetDeprecated, offsetExpired, offsetPreview time.Duration, kubernetesVersion string) *Constraint {
+					seedClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.SeedScheme).Build()
+					shootClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.ShootScheme).Build()
+
+					shoot := &shootpkg.Shoot{
+						CloudProfile: &gardencorev1beta1.CloudProfile{
+							Spec: gardencorev1beta1.CloudProfileSpec{
+								Kubernetes: gardencorev1beta1.KubernetesSettings{
+									Versions: []gardencorev1beta1.ExpirableVersion{
+										{
+											Version: "0.42", Lifecycle: []gardencorev1beta1.LifecycleStage{
+												{
+													Classification: gardencorev1beta1.ClassificationSupported,
+													StartTime:      &metav1.Time{Time: time.Now().Add(offsetSupported * time.Hour)},
+												},
+												{
+													Classification: gardencorev1beta1.ClassificationDeprecated,
+													StartTime:      &metav1.Time{Time: time.Now().Add(offsetDeprecated * time.Hour)},
+												},
+												{
+													Classification: gardencorev1beta1.ClassificationExpired,
+													StartTime:      &metav1.Time{Time: time.Now().Add(offsetExpired * time.Hour)},
+												},
+												{
+													Classification: gardencorev1beta1.ClassificationPreview,
+													StartTime:      &metav1.Time{Time: time.Now().Add(offsetPreview * time.Hour)},
+												},
+											},
+										},
+									},
+								},
+							},
+						},
+					}
+					shoot.SetInfo(&gardencorev1beta1.Shoot{
+						Spec: gardencorev1beta1.ShootSpec{
+							CloudProfile: &gardencorev1beta1.CloudProfileReference{Name: "test-profile", Kind: "CloudProfile"},
+							Kubernetes: gardencorev1beta1.Kubernetes{
+								Version: kubernetesVersion,
+							},
+						},
+					})
+					shoot.CloudProfile.Name = "test-profile"
+					Expect(gardenClient.Create(ctx, shoot.CloudProfile)).To(Succeed())
+
+					return NewConstraint(
+						GinkgoLogr,
+						shoot,
+						gardenClient,
+						seedClient,
+						func() (kubernetes.Interface, bool, error) {
+							return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), true, nil
+						},
+						clock,
+					)
+				}
+			)
+
+			It("should return a 'true' condition when the Kubernetes version is supported", func() {
+				constraint = createConstraint(-24, 24, 24, 24, "0.42")
+				status, reason, message, err := constraint.CheckIfControlPlaneKubernetesVersionIsSupported(ctx, gardenClient)
+				Expect(err).NotTo(HaveOccurred())
+				expectTrueCondition(status, reason, message)
+			})
+
+			It("should return a 'false' condition when the Kubernetes version is deprecated", func() {
+				constraint = createConstraint(24, -24, 24, 24, "0.42")
+				status, reason, message, err := constraint.CheckIfControlPlaneKubernetesVersionIsSupported(ctx, gardenClient)
+				Expect(err).NotTo(HaveOccurred())
+				expectFalseCondition(status, reason, message, gardencorev1beta1.ClassificationDeprecated, "ControlPlaneKubernetesVersionLifecycleClassificationDeprecated")
+			})
+
+			It("should return a 'false' condition when the Kubernetes version is expired", func() {
+				constraint = createConstraint(24, 24, -24, 24, "0.42")
+				status, reason, message, err := constraint.CheckIfControlPlaneKubernetesVersionIsSupported(ctx, gardenClient)
+				Expect(err).NotTo(HaveOccurred())
+				expectFalseCondition(status, reason, message, gardencorev1beta1.ClassificationExpired, "ControlPlaneKubernetesVersionLifecycleClassificationExpired")
+			})
+
+			It("should return a 'false' condition when the Kubernetes version is in preview", func() {
+				constraint = createConstraint(24, 24, 24, -24, "0.42")
+				status, reason, message, err := constraint.CheckIfControlPlaneKubernetesVersionIsSupported(ctx, gardenClient)
+				Expect(err).NotTo(HaveOccurred())
+				expectFalseCondition(status, reason, message, gardencorev1beta1.ClassificationPreview, "ControlPlaneKubernetesVersionLifecycleClassificationPreview")
+			})
+
+			It("should return a 'false' condition when the Kubernetes version is unavailable", func() {
+				constraint = createConstraint(24, 24, 24, 24, "0.42")
+				status, reason, message, err := constraint.CheckIfControlPlaneKubernetesVersionIsSupported(ctx, gardenClient)
+				Expect(err).NotTo(HaveOccurred())
+				expectFalseCondition(status, reason, message, gardencorev1beta1.ClassificationUnavailable, "ControlPlaneKubernetesVersionLifecycleClassificationUnavailable")
+			})
+
+			It("should return an error when the Kubernetes version is not found in the CloudProfile", func() {
+				constraint = createConstraint(-24, 24, 24, 24, "0.43")
+				status, reason, message, err := constraint.CheckIfControlPlaneKubernetesVersionIsSupported(ctx, gardenClient)
+				expectUnknownCondition(status, reason, message, err, "0.43")
+			})
+
+			It("should return an error when the Kubernetes version has an unknown classification", func() {
+				constraint = createConstraint(-24, 24, 24, 24, "0.42")
+				cloudProfile := &gardencorev1beta1.CloudProfile{}
+				Expect(gardenClient.Get(ctx, client.ObjectKey{Name: "test-profile"}, cloudProfile)).To(Succeed())
+				cloudProfile.Spec.Kubernetes.Versions[0].Lifecycle = []gardencorev1beta1.LifecycleStage{{Classification: "new-classification"}}
+				Expect(gardenClient.Update(ctx, cloudProfile)).To(Succeed())
+
+				status, reason, message, err := constraint.CheckIfControlPlaneKubernetesVersionIsSupported(ctx, gardenClient)
+				expectUnknownCondition(status, reason, message, err, "0.42")
+			})
+
+			It("should not panic when the CloudProfile* is nil", func() {
+				_, _, _, err := constraint.CheckIfControlPlaneKubernetesVersionIsSupported(ctx, gardenClient)
+				Expect(err).To(HaveOccurred())
+			})
+
+		})
+
+		Describe("#CheckIfmachineImageVersionIsSupported", func() {
+			var (
+				expectTrueCondition = func(status gardencorev1beta1.ConditionStatus, reason, message string) {
+					Expect(status).To(Equal(gardencorev1beta1.ConditionTrue))
+					Expect(reason).To(Equal("MachineImageVersionsLifecycleClassificationSupported"))
+					Expect(message).To(Equal("All of the Shoot's MachineImage versions are classified as supported."))
+				}
+
+				expectFalseCondition = func(status gardencorev1beta1.ConditionStatus, reason, message string, expectedClassification gardencorev1beta1.VersionClassification, expectedReason string) {
+					Expect(status).To(Equal(gardencorev1beta1.ConditionFalse))
+					Expect(reason).To(Equal(expectedReason))
+					Expect(message).To(Equal(fmt.Sprintf("At least one MachineImage version of the Shoot is not classified as supported (found: MachineImage gardenlinux2 with version 0.43 classified as %s; there might be more, this list is not exhaustive).", expectedClassification)))
+				}
+
+				expectUnknownMachineImageCondition = func(status gardencorev1beta1.ConditionStatus, reason, message string, err error, expectedMachineImage string) {
+					Expect(status).To(Equal(gardencorev1beta1.ConditionUnknown))
+					Expect(reason).To(Equal("MachineImageVersionsLifecycleClassificationUnknown"))
+					Expect(message).To(Equal(fmt.Sprintf("At least one MachineImage of the Shoot is not found in the CloudProfile (MachineImage %s not found; there might be more, this list is not exhaustive).", expectedMachineImage)))
+					Expect(err).To(MatchError(fmt.Sprintf("at least one MachineImage of the Shoot is not found in the CloudProfile (MachineImage %s not found; there might be more, this list is not exhaustive)", expectedMachineImage)))
+				}
+
+				expectUnknownMachineImageVersionCondition = func(status gardencorev1beta1.ConditionStatus, reason, message string, err error, expectedMachineImage, expectedVersion string) {
+					Expect(status).To(Equal(gardencorev1beta1.ConditionUnknown))
+					Expect(reason).To(Equal("MachineImageVersionsLifecycleClassificationUnknown"))
+					Expect(message).To(Equal(fmt.Sprintf("At least one MachineImage version of the Shoot is not found in the CloudProfile (MachineImage %s with version %s not found; there might be more, this list is not exhaustive).", expectedMachineImage, expectedVersion)))
+					Expect(err).To(MatchError(fmt.Sprintf("at least one MachineImage version of the Shoot is not found in the CloudProfile (MachineImage %s with version %s not found; there might be more, this list is not exhaustive)", expectedMachineImage, expectedVersion)))
+				}
+
+				createConstraint = func(offsetSupported, offsetDeprecated, offsetExpired, offsetPreview time.Duration, machineImage2, machineImage2Version string) *Constraint {
+					seedClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.SeedScheme).Build()
+					shootClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.ShootScheme).Build()
+
+					shoot := &shootpkg.Shoot{
+						CloudProfile: &gardencorev1beta1.CloudProfile{
+							Spec: gardencorev1beta1.CloudProfileSpec{
+								MachineImages: []gardencorev1beta1.MachineImage{
+									{
+										Name: "gardenlinux",
+										Versions: []gardencorev1beta1.MachineImageVersion{
+											{
+												ExpirableVersion: gardencorev1beta1.ExpirableVersion{
+													Version: "0.42", Lifecycle: []gardencorev1beta1.LifecycleStage{
+														{
+															Classification: gardencorev1beta1.ClassificationSupported,
+															StartTime:      &metav1.Time{Time: time.Now().Add(-24 * time.Hour)},
+														},
+														{
+															Classification: gardencorev1beta1.ClassificationDeprecated,
+															StartTime:      &metav1.Time{Time: time.Now().Add(24 * time.Hour)},
+														},
+														{
+															Classification: gardencorev1beta1.ClassificationExpired,
+															StartTime:      &metav1.Time{Time: time.Now().Add(24 * time.Hour)},
+														},
+														{
+															Classification: gardencorev1beta1.ClassificationPreview,
+															StartTime:      &metav1.Time{Time: time.Now().Add(24 * time.Hour)},
+														},
+													},
+												},
+											},
+										},
+									},
+									{
+										Name: "gardenlinux2",
+										Versions: []gardencorev1beta1.MachineImageVersion{
+											{
+												ExpirableVersion: gardencorev1beta1.ExpirableVersion{
+													Version: "0.43", Lifecycle: []gardencorev1beta1.LifecycleStage{
+														{
+															Classification: gardencorev1beta1.ClassificationSupported,
+															StartTime:      &metav1.Time{Time: time.Now().Add(offsetSupported * time.Hour)},
+														},
+														{
+															Classification: gardencorev1beta1.ClassificationDeprecated,
+															StartTime:      &metav1.Time{Time: time.Now().Add(offsetDeprecated * time.Hour)},
+														},
+														{
+															Classification: gardencorev1beta1.ClassificationExpired,
+															StartTime:      &metav1.Time{Time: time.Now().Add(offsetExpired * time.Hour)},
+														},
+														{
+															Classification: gardencorev1beta1.ClassificationPreview,
+															StartTime:      &metav1.Time{Time: time.Now().Add(offsetPreview * time.Hour)},
+														},
+													},
+												},
+											},
+										},
+									},
+								},
+							},
+						},
+					}
+					shoot.SetInfo(&gardencorev1beta1.Shoot{
+						Spec: gardencorev1beta1.ShootSpec{
+							CloudProfile: &gardencorev1beta1.CloudProfileReference{Name: "test-profile", Kind: "CloudProfile"},
+							Provider: gardencorev1beta1.Provider{
+								Workers: []gardencorev1beta1.Worker{
+									{
+										Machine: gardencorev1beta1.Machine{
+											Image: &gardencorev1beta1.ShootMachineImage{
+												Name:    "gardenlinux",
+												Version: new(string("0.42")),
+											},
+										},
+									},
+									{
+										Machine: gardencorev1beta1.Machine{
+											Image: &gardencorev1beta1.ShootMachineImage{
+												Name:    machineImage2,
+												Version: new(machineImage2Version),
+											},
+										},
+									},
+								},
+							},
+						},
+					})
+					shoot.CloudProfile.Name = "test-profile"
+					Expect(gardenClient.Create(ctx, shoot.CloudProfile)).To(Succeed())
+
+					return NewConstraint(
+						GinkgoLogr,
+						shoot,
+						gardenClient,
+						seedClient,
+						func() (kubernetes.Interface, bool, error) {
+							return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), true, nil
+						},
+						clock,
+					)
+				}
+			)
+
+			It("should return a 'true' condition when all MachineImage versions are supported", func() {
+				constraint = createConstraint(-24, 24, 24, 24, "gardenlinux2", "0.43")
+				status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
+				Expect(err).NotTo(HaveOccurred())
+				expectTrueCondition(status, reason, message)
+			})
+
+			It("should return a 'false' condition when one MachineImage version is deprecated", func() {
+				constraint = createConstraint(24, -24, 24, 24, "gardenlinux2", "0.43")
+				status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
+				Expect(err).NotTo(HaveOccurred())
+				expectFalseCondition(status, reason, message, gardencorev1beta1.ClassificationDeprecated, "MachineImageVersionsLifecycleClassificationDeprecated")
+			})
+
+			It("should return a 'false' condition when one MachineImage version is expired", func() {
+				constraint = createConstraint(24, 24, -24, 24, "gardenlinux2", "0.43")
+				status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
+				Expect(err).NotTo(HaveOccurred())
+				expectFalseCondition(status, reason, message, gardencorev1beta1.ClassificationExpired, "MachineImageVersionsLifecycleClassificationExpired")
+			})
+
+			It("should return a 'false' condition when one MachineImage version is in preview", func() {
+				constraint = createConstraint(24, 24, 24, -24, "gardenlinux2", "0.43")
+				status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
+				Expect(err).NotTo(HaveOccurred())
+				expectFalseCondition(status, reason, message, gardencorev1beta1.ClassificationPreview, "MachineImageVersionsLifecycleClassificationPreview")
+			})
+
+			It("should return a 'false' condition when one MachineImage version is unavailable", func() {
+				constraint = createConstraint(24, 24, 24, 24, "gardenlinux2", "0.43")
+				status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
+				Expect(err).NotTo(HaveOccurred())
+				expectFalseCondition(status, reason, message, gardencorev1beta1.ClassificationUnavailable, "MachineImageVersionsLifecycleClassificationUnavailable")
+			})
+
+			It("should return an error when one MachineImage is not found in the CloudProfile", func() {
+				constraint = createConstraint(24, 24, 24, 24, "gardenlinux3", "0.43")
+				status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
+				expectUnknownMachineImageCondition(status, reason, message, err, "gardenlinux3")
+			})
+
+			It("should return an error when the MachineImage version is not found in the CloudProfile", func() {
+				constraint = createConstraint(-24, 24, 24, 24, "gardenlinux2", "0.44")
+				status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
+				expectUnknownMachineImageVersionCondition(status, reason, message, err, "gardenlinux2", "0.44")
+			})
+
+			It("should not panic when the CloudProfile* is nil", func() {
+				_, _, _, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
+				Expect(err).To(HaveOccurred())
+			})
+
+			It("should omit the machine image constraint for unmanaged self-hosted Shoots without an image version", func() {
+				shootInfo := &gardencorev1beta1.Shoot{
+					Spec: gardencorev1beta1.ShootSpec{
+						CloudProfile: &gardencorev1beta1.CloudProfileReference{Name: "missing-profile", Kind: "CloudProfile"},
+						Provider: gardencorev1beta1.Provider{Workers: []gardencorev1beta1.Worker{{
+							Name:         "control-plane",
+							ControlPlane: &gardencorev1beta1.WorkerControlPlane{},
+							Machine: gardencorev1beta1.Machine{Image: &gardencorev1beta1.ShootMachineImage{
+								Name: "gardenlinux",
+							}},
+						}}},
+					},
+				}
+				shoot := &shootpkg.Shoot{ControlPlaneNamespace: controlPlaneNamespace}
+				shoot.SetInfo(shootInfo)
+				constraint = NewConstraint(GinkgoLogr, shoot, gardenClient, seedClient,
+					func() (kubernetes.Interface, bool, error) {
+						return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), true, nil
+					}, clock)
+
+				status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(status).To(Equal(gardencorev1beta1.ConditionTrue))
+				Expect(reason).To(Equal("MachineImageVersionsLifecycleClassificationNotApplicable"))
+				Expect(message).To(Equal("For unmanaged infrastructure shoots, the OS is not managed by the shoot."))
+				Expect(constraint.Check(ctx, NewShootConstraints(clock, shootInfo))).NotTo(ContainCondition(
+					OfType(gardencorev1beta1.ShootMachineImagesVersionSupported),
+				))
+			})
+
+			Context("urgency ordering", func() {
+				var hibernationEnabled bool
+
+				BeforeEach(func() {
+					hibernationEnabled = false
+				})
+
+				testCases := []struct {
+					classification gardencorev1beta1.VersionClassification
+					reasonSuffix   string
+					isError        bool
+				}{
+					{gardencorev1beta1.ClassificationSupported, "Supported", false},
+					{gardencorev1beta1.ClassificationPreview, "Preview", false},
+					{gardencorev1beta1.ClassificationUnavailable, "Unavailable", false},
+					{gardencorev1beta1.ClassificationDeprecated, "Deprecated", false},
+					{gardencorev1beta1.ClassificationExpired, "Expired", false},
+					{"missing-machine", "Unknown", true},
+					{"missing-version", "Unknown", true},
+					{"new-classification", "Unknown", true},
+				}
+
+				createConstraintForClassifications := func(classifications ...gardencorev1beta1.VersionClassification) *Constraint {
+					machineImage := gardencorev1beta1.MachineImage{Name: "gardenlinux"}
+					for _, testCase := range testCases {
+						if testCase.classification == "missing-machine" || testCase.classification == "missing-version" {
+							continue
+						}
+						machineImage.Versions = append(machineImage.Versions, gardencorev1beta1.MachineImageVersion{
+							ExpirableVersion: gardencorev1beta1.ExpirableVersion{
+								Version: string(testCase.classification),
+								Lifecycle: []gardencorev1beta1.LifecycleStage{{
+									Classification: testCase.classification,
+								}},
+							},
+						})
+					}
+
+					shootInfo := &gardencorev1beta1.Shoot{
+						Spec: gardencorev1beta1.ShootSpec{
+							CloudProfile: &gardencorev1beta1.CloudProfileReference{Name: "test-profile", Kind: "CloudProfile"},
+						},
+					}
+					for _, classification := range classifications {
+						image := &gardencorev1beta1.ShootMachineImage{Name: machineImage.Name, Version: new(string(classification))}
+						switch classification {
+						case "missing-machine":
+							image.Name = "missing-image"
+						case "nil-version":
+							image.Version = nil
+						}
+						shootInfo.Spec.Provider.Workers = append(shootInfo.Spec.Provider.Workers, gardencorev1beta1.Worker{
+							Machine: gardencorev1beta1.Machine{Image: image},
+						})
+					}
+
+					shoot := &shootpkg.Shoot{
+						HibernationEnabled: hibernationEnabled,
+						CloudProfile: &gardencorev1beta1.CloudProfile{
+							Spec: gardencorev1beta1.CloudProfileSpec{MachineImages: []gardencorev1beta1.MachineImage{machineImage}},
+						},
+					}
+					shoot.SetInfo(shootInfo)
+					shoot.CloudProfile.Name = "test-profile"
+					Expect(gardenClient.Create(ctx, shoot.CloudProfile)).To(Succeed())
+					return NewConstraint(GinkgoLogr, shoot, gardenClient, seedClient,
+						func() (kubernetes.Interface, bool, error) {
+							return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), true, nil
+						}, clock)
+				}
+
+				var entries []TableEntry
+				for firstIndex, first := range testCases {
+					for secondIndex, second := range testCases {
+						expected := first
+						// The first error takes precedence over all valid lifecycle classifications.
+						if !first.isError && (second.isError || secondIndex > firstIndex) {
+							expected = second
+						}
+						entries = append(entries, Entry(fmt.Sprintf("%s before %s", first.classification, second.classification),
+							first.classification, second.classification, expected.classification, expected.reasonSuffix))
+					}
+				}
+
+				DescribeTable("should return the first error or the most urgent valid classification",
+					func(first, second, expectedClassification gardencorev1beta1.VersionClassification, expectedReasonSuffix string) {
+						constraint = createConstraintForClassifications(first, second)
+						status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
+						switch expectedClassification {
+						case gardencorev1beta1.ClassificationSupported:
+							Expect(err).NotTo(HaveOccurred())
+							expectTrueCondition(status, reason, message)
+						case "missing-machine":
+							expectUnknownMachineImageCondition(status, reason, message, err, "missing-image")
+						case "missing-version":
+							expectUnknownMachineImageVersionCondition(status, reason, message, err, "gardenlinux", "missing-version")
+						case "new-classification":
+							Expect(status).To(Equal(gardencorev1beta1.ConditionUnknown))
+							Expect(reason).To(Equal("MachineImageVersionsLifecycleClassificationUnknown"))
+							Expect(message).To(Equal("At least one MachineImage version of the Shoot has an unknown classification (MachineImage gardenlinux with version new-classification is classified as new-classification; there might be more, this list is not exhaustive)."))
+							Expect(err).To(MatchError("at least one MachineImage version of the Shoot has an unknown classification (MachineImage gardenlinux with version new-classification is classified as new-classification; there might be more, this list is not exhaustive)"))
+						default:
+							Expect(err).NotTo(HaveOccurred())
+							Expect(status).To(Equal(gardencorev1beta1.ConditionFalse))
+							Expect(reason).To(Equal("MachineImageVersionsLifecycleClassification" + expectedReasonSuffix))
+							Expect(message).To(Equal(fmt.Sprintf("At least one MachineImage version of the Shoot is not classified as supported (found: MachineImage gardenlinux with version %s classified as %s; there might be more, this list is not exhaustive).", expectedClassification, expectedClassification)))
+						}
+					},
+					entries,
+				)
+
+				It("should return a 'true' condition when there are no workers", func() {
+					constraint = createConstraintForClassifications()
+					status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
+					Expect(err).NotTo(HaveOccurred())
+					expectTrueCondition(status, reason, message)
+				})
+
+				It("should return an error for a nil MachineImage version without panicking", func() {
+					constraint = createConstraintForClassifications("nil-version")
+					status, reason, message, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
+					expectUnknownMachineImageCondition(status, reason, message, err, "gardenlinux")
+				})
+
+				DescribeTable("should expose errors as unknown constraints even after an expired version",
+					func(classification gardencorev1beta1.VersionClassification, hibernated bool) {
+						hibernationEnabled = hibernated
+						constraint = createConstraintForClassifications(gardencorev1beta1.ClassificationExpired, classification)
+						_, _, _, err := constraint.CheckIfMachineImageVersionIsSupported(ctx, gardenClient)
+						Expect(err).To(HaveOccurred())
+
+						constraints := NewShootConstraints(clock, &gardencorev1beta1.Shoot{})
+						Expect(constraint.Check(ctx, constraints)).To(ContainCondition(
+							OfType(gardencorev1beta1.ShootMachineImagesVersionSupported),
+							WithStatus(gardencorev1beta1.ConditionUnknown),
+							WithReason(gardencorev1beta1.ConditionCheckError),
+							WithMessage(err.Error()),
+						))
+					},
+					Entry("missing machine", gardencorev1beta1.VersionClassification("missing-machine"), false),
+					Entry("missing version", gardencorev1beta1.VersionClassification("missing-version"), false),
+					Entry("unknown classification", gardencorev1beta1.VersionClassification("new-classification"), false),
+					Entry("nil version", gardencorev1beta1.VersionClassification("nil-version"), false),
+					Entry("missing machine while hibernated", gardencorev1beta1.VersionClassification("missing-machine"), true),
+					Entry("missing version while hibernated", gardencorev1beta1.VersionClassification("missing-version"), true),
+					Entry("unknown classification while hibernated", gardencorev1beta1.VersionClassification("new-classification"), true),
+					Entry("nil version while hibernated", gardencorev1beta1.VersionClassification("nil-version"), true),
+				)
+			})
+
+		})
+
+		Describe("#CheckIfWorkerPoolKubeletVersionIsSupported", func() {
+			const (
+				controlPlaneVersion        = "1.35.0"
+				supportedVersion           = "1.34.5"
+				previewVersion             = "1.34.4"
+				unavailableVersion         = "1.34.3"
+				deprecatedVersion          = "1.34.2"
+				expiredVersion             = "1.34.1"
+				unknownVersion             = "1.34.0"
+				emptyClassificationVersion = "1.33.9"
+				missingVersion             = "1.33.0"
+			)
+
+			type versionTestCase struct {
+				version        string
+				classification gardencorev1beta1.VersionClassification
+				reasonSuffix   string
+				errorMessage   string
+			}
+
+			testCases := []versionTestCase{
+				{supportedVersion, gardencorev1beta1.ClassificationSupported, "Supported", ""},
+				{previewVersion, gardencorev1beta1.ClassificationPreview, "Preview", ""},
+				{unavailableVersion, gardencorev1beta1.ClassificationUnavailable, "Unavailable", ""},
+				{deprecatedVersion, gardencorev1beta1.ClassificationDeprecated, "Deprecated", ""},
+				{expiredVersion, gardencorev1beta1.ClassificationExpired, "Expired", ""},
+				{missingVersion, "", "Unknown", "not found in the CloudProfile"},
+				{unknownVersion, "new-classification", "Unknown", "has an unknown classification"},
+				{emptyClassificationVersion, "", "Unknown", "has an unknown classification"},
+			}
+
+			var (
+				shoot                       *shootpkg.Shoot
+				shootInfo                   *gardencorev1beta1.Shoot
+				cloudProfile                *gardencorev1beta1.CloudProfile
+				apiServerRunning            bool
+				initializeShootClientsError error
+			)
+
+			workerForVersion := func(name, version string) gardencorev1beta1.Worker {
+				return gardencorev1beta1.Worker{
+					Name:       name,
+					Kubernetes: &gardencorev1beta1.WorkerKubernetes{Version: new(version)},
+					Machine: gardencorev1beta1.Machine{Image: &gardencorev1beta1.ShootMachineImage{
+						Name: "gardenlinux", Version: new("1.0.0"),
+					}},
+				}
+			}
+
+			expectResult := func(expected versionTestCase) {
+				GinkgoHelper()
+				status, reason, message, err := constraint.CheckIfWorkerPoolKubeletVersionIsSupported(ctx, gardenClient)
+				Expect(reason).To(Equal("KubeletVersionLifecycleClassification" + expected.reasonSuffix))
+				if expected.errorMessage != "" {
+					Expect(status).To(Equal(gardencorev1beta1.ConditionUnknown))
+					Expect(message).To(ContainSubstring(expected.errorMessage))
+					Expect(message).To(ContainSubstring(expected.version))
+					if expected.classification != "" {
+						Expect(message).To(ContainSubstring(string(expected.classification)))
+					}
+					if expected.version == missingVersion {
+						Expect(err).To(MatchError(fmt.Sprintf("at least one kubelet version of the Shoot's worker pool is not found in the CloudProfile (version %s not found; there might be more, this list is not exhaustive)", expected.version)))
+					} else {
+						Expect(err).To(MatchError(fmt.Sprintf("at least one workerpool kublet version of the Shoot has an unknown classification (kublet version %s is classified as %s; there might be more, this list is not exhaustive)", expected.version, expected.classification)))
+					}
+					return
+				}
+
+				Expect(err).NotTo(HaveOccurred())
+				if expected.classification == gardencorev1beta1.ClassificationSupported {
+					Expect(status).To(Equal(gardencorev1beta1.ConditionTrue))
+					Expect(message).To(Equal("All of the Shoot's worker pool kubelet versions are classified as supported."))
+					return
+				}
+
+				Expect(status).To(Equal(gardencorev1beta1.ConditionFalse))
+				Expect(message).To(Equal(fmt.Sprintf("At least one kubelet version of the Shoot's worker pool is not classified as supported (found: version %s classified as %s; there might be more, this list is not exhaustive).", expected.version, expected.classification)))
+			}
+
+			BeforeEach(func() {
+				cloudProfile = &gardencorev1beta1.CloudProfile{
+					ObjectMeta: metav1.ObjectMeta{Name: "test-profile"},
+					Spec: gardencorev1beta1.CloudProfileSpec{
+						Kubernetes: gardencorev1beta1.KubernetesSettings{Versions: []gardencorev1beta1.ExpirableVersion{{Version: controlPlaneVersion}}},
+						MachineImages: []gardencorev1beta1.MachineImage{{
+							Name: "gardenlinux",
+							Versions: []gardencorev1beta1.MachineImageVersion{{
+								ExpirableVersion: gardencorev1beta1.ExpirableVersion{Version: "1.0.0"},
+							}},
+						}},
+					},
+				}
+				for _, testCase := range testCases {
+					if testCase.version == missingVersion {
+						continue
+					}
+					stage := gardencorev1beta1.LifecycleStage{Classification: testCase.classification}
+					if testCase.classification == gardencorev1beta1.ClassificationUnavailable {
+						stage.Classification = gardencorev1beta1.ClassificationSupported
+						stage.StartTime = &metav1.Time{Time: time.Now().Add(24 * time.Hour)}
+					}
+					cloudProfile.Spec.Kubernetes.Versions = append(cloudProfile.Spec.Kubernetes.Versions, gardencorev1beta1.ExpirableVersion{
+						Version: testCase.version, Lifecycle: []gardencorev1beta1.LifecycleStage{stage},
+					})
+				}
+				Expect(gardenClient.Create(ctx, cloudProfile)).To(Succeed())
+
+				shootInfo = &gardencorev1beta1.Shoot{
+					ObjectMeta: metav1.ObjectMeta{Namespace: "garden-test"},
+					Spec: gardencorev1beta1.ShootSpec{
+						CloudProfile: &gardencorev1beta1.CloudProfileReference{Name: cloudProfile.Name, Kind: "CloudProfile"},
+						Kubernetes:   gardencorev1beta1.Kubernetes{Version: controlPlaneVersion},
+						Provider: gardencorev1beta1.Provider{Workers: []gardencorev1beta1.Worker{
+							workerForVersion("worker1", supportedVersion),
+						}},
+					},
+					Status: gardencorev1beta1.ShootStatus{LastOperation: &gardencorev1beta1.LastOperation{
+						Type: gardencorev1beta1.LastOperationTypeReconcile, State: gardencorev1beta1.LastOperationStateSucceeded,
+					}},
+				}
+				shoot = &shootpkg.Shoot{ControlPlaneNamespace: controlPlaneNamespace, CloudProfile: cloudProfile.DeepCopy()}
+				shoot.SetInfo(shootInfo)
+				apiServerRunning = true
+				initializeShootClientsError = nil
+				constraint = NewConstraint(GinkgoLogr, shoot, gardenClient, seedClient,
+					func() (kubernetes.Interface, bool, error) {
+						return fakekubernetes.NewClientSetBuilder().WithClient(shootClient).Build(), apiServerRunning, initializeShootClientsError
+					}, clock)
+			})
+
+			It("should return a 'true' condition when there are no workers", func() {
+				shootInfo.Spec.Provider.Workers = nil
+				shootInfo.Spec.Kubernetes.Version = missingVersion
+				expectResult(testCases[0])
+			})
+
+			DescribeTable("should use the control-plane version when no worker version is specified",
+				func(workerKubernetes *gardencorev1beta1.WorkerKubernetes, expected versionTestCase) {
+					shootInfo.Spec.Kubernetes.Version = expected.version
+					shootInfo.Spec.Provider.Workers[0].Kubernetes = workerKubernetes
+					expectResult(expected)
+				},
+				Entry("supported version with nil Kubernetes configuration", nil, testCases[0]),
+				Entry("supported version with nil version", &gardencorev1beta1.WorkerKubernetes{}, testCases[0]),
+				Entry("deprecated version with nil Kubernetes configuration", nil, testCases[3]),
+				Entry("deprecated version with nil version", &gardencorev1beta1.WorkerKubernetes{}, testCases[3]),
+				Entry("missing version with nil Kubernetes configuration", nil, testCases[5]),
+				Entry("missing version with nil version", &gardencorev1beta1.WorkerKubernetes{}, testCases[5]),
+				Entry("unknown classification with nil version", &gardencorev1beta1.WorkerKubernetes{}, testCases[6]),
+			)
+
+			DescribeTable("should prefer an explicit worker version over the control-plane version",
+				func(version string) {
+					shootInfo.Spec.Kubernetes.Version = version
+					cloudProfile.Spec.Kubernetes.Versions[0].Lifecycle = []gardencorev1beta1.LifecycleStage{{Classification: gardencorev1beta1.ClassificationExpired}}
+					Expect(gardenClient.Update(ctx, cloudProfile)).To(Succeed())
+					expectResult(testCases[0])
+				},
+				Entry("expired control-plane version", controlPlaneVersion),
+				Entry("control-plane version missing from the CloudProfile", "1.35.1"),
+			)
+
+			It("should include inherited versions when determining the most urgent classification", func() {
+				cloudProfile.Spec.Kubernetes.Versions[0].Lifecycle = []gardencorev1beta1.LifecycleStage{{Classification: gardencorev1beta1.ClassificationExpired}}
+				Expect(gardenClient.Update(ctx, cloudProfile)).To(Succeed())
+				shootInfo.Spec.Provider.Workers = []gardencorev1beta1.Worker{
+					workerForVersion("worker1", previewVersion),
+					workerForVersion("worker2", supportedVersion),
+				}
+				shootInfo.Spec.Provider.Workers[1].Kubernetes = nil
+				expectResult(versionTestCase{controlPlaneVersion, gardencorev1beta1.ClassificationExpired, "Expired", ""})
+			})
+
+			Context("urgency ordering", func() {
+				var entries []TableEntry
+				for firstIndex, first := range testCases {
+					for secondIndex, second := range testCases {
+						expected := first
+						if first.errorMessage == "" && (second.errorMessage != "" || secondIndex > firstIndex) {
+							expected = second
+						}
+						entries = append(entries, Entry(fmt.Sprintf("%s before %s", first.version, second.version), first, second, expected))
+					}
+				}
+
+				DescribeTable("should return the first error or the most urgent valid classification",
+					func(first, second, expected versionTestCase) {
+						shootInfo.Spec.Provider.Workers = []gardencorev1beta1.Worker{
+							workerForVersion("worker1", first.version),
+							workerForVersion("worker2", second.version),
+						}
+						expectResult(expected)
+					},
+					entries,
+				)
+			})
+
+			It("should return an error when the CloudProfile reference is missing", func() {
+				shootInfo.Spec.CloudProfile = nil
+				_, _, _, err := constraint.CheckIfWorkerPoolKubeletVersionIsSupported(ctx, gardenClient)
+				Expect(err).To(MatchError("could not get CloudProfile of shoot to check for supported kubelet versions: could not determine cloudprofile from shoot"))
+			})
+
+			It("should wrap errors when fetching the CloudProfile", func() {
+				Expect(gardenClient.Delete(ctx, cloudProfile)).To(Succeed())
+				_, _, _, err := constraint.CheckIfWorkerPoolKubeletVersionIsSupported(ctx, gardenClient)
+				Expect(err).To(MatchError(ContainSubstring("could not get CloudProfile of shoot to check for supported kubelet versions:")))
+				Expect(apierrors.IsNotFound(err)).To(BeTrue())
+			})
+
+			It("should use the current CloudProfile rather than the cached operation profile", func() {
+				cloudProfile.Spec.Kubernetes.Versions = []gardencorev1beta1.ExpirableVersion{{
+					Version: supportedVersion, Classification: new(gardencorev1beta1.ClassificationDeprecated),
+				}}
+				Expect(gardenClient.Update(ctx, cloudProfile)).To(Succeed())
+				expectResult(versionTestCase{supportedVersion, gardencorev1beta1.ClassificationDeprecated, "Deprecated", ""})
+			})
+
+			It("should use the effective Kubernetes versions from a NamespacedCloudProfile", func() {
+				const version = "1.34.9"
+				profile := &gardencorev1beta1.NamespacedCloudProfile{
+					ObjectMeta: metav1.ObjectMeta{Name: "namespaced-profile", Namespace: shootInfo.Namespace},
+					Status: gardencorev1beta1.NamespacedCloudProfileStatus{CloudProfileSpec: gardencorev1beta1.CloudProfileSpec{
+						Kubernetes: gardencorev1beta1.KubernetesSettings{Versions: []gardencorev1beta1.ExpirableVersion{{
+							Version: version, Classification: new(gardencorev1beta1.ClassificationDeprecated),
+						}}},
+					}},
+				}
+				Expect(gardenClient.Create(ctx, profile)).To(Succeed())
+				shootInfo.Spec.CloudProfile = &gardencorev1beta1.CloudProfileReference{Name: profile.Name, Kind: "NamespacedCloudProfile"}
+				shootInfo.Spec.Provider.Workers = []gardencorev1beta1.Worker{workerForVersion("worker1", version)}
+				expectResult(versionTestCase{version, gardencorev1beta1.ClassificationDeprecated, "Deprecated", ""})
+			})
+
+			Context("Shoot status", func() {
+				var entries []TableEntry
+				for _, mode := range []string{"running", "control plane stopped", "client initialization failed", "hibernating", "hibernated"} {
+					for _, testCase := range testCases {
+						entries = append(entries, Entry(fmt.Sprintf("%s with version %s", mode, testCase.version), mode, testCase))
+					}
+				}
+
+				DescribeTable("should omit supported versions and retain lifecycle warnings or errors",
+					func(mode string, testCase versionTestCase) {
+						shootInfo.Spec.Provider.Workers = []gardencorev1beta1.Worker{workerForVersion("worker1", testCase.version)}
+						switch mode {
+						case "control plane stopped":
+							apiServerRunning = false
+						case "client initialization failed":
+							initializeShootClientsError = errors.New("shoot client initialization failed")
+						case "hibernating":
+							shoot.HibernationEnabled = true
+						case "hibernated":
+							shootInfo.Status.IsHibernated = true
+						}
+
+						constraints := constraint.Check(ctx, NewShootConstraints(clock, shootInfo))
+						Expect(constraints).NotTo(ContainCondition(OfType(gardencorev1beta1.ShootMachineImagesVersionSupported)))
+						if testCase.classification == gardencorev1beta1.ClassificationSupported {
+							Expect(constraints).NotTo(ContainCondition(OfType(gardencorev1beta1.ShootWorkerPoolKubeletVersionSupported)))
+							return
+						}
+						if testCase.errorMessage != "" {
+							Expect(constraints).To(ContainCondition(
+								OfType(gardencorev1beta1.ShootWorkerPoolKubeletVersionSupported),
+								WithStatus(gardencorev1beta1.ConditionUnknown),
+								WithReason(gardencorev1beta1.ConditionCheckError),
+								WithMessageSubstrings(testCase.errorMessage, testCase.version),
+							))
+							return
+						}
+						Expect(constraints).To(ContainCondition(
+							OfType(gardencorev1beta1.ShootWorkerPoolKubeletVersionSupported),
+							WithStatus(gardencorev1beta1.ConditionFalse),
+							WithReason("KubeletVersionLifecycleClassification"+testCase.reasonSuffix),
+							WithMessage(fmt.Sprintf("At least one kubelet version of the Shoot's worker pool is not classified as supported (found: version %s classified as %s; there might be more, this list is not exhaustive).", testCase.version, testCase.classification)),
+						))
+					},
+					entries,
+				)
+			})
+		})
 	})
 
 	Describe("ShootConstraints", func() {
@@ -1301,6 +2105,9 @@ var _ = Describe("Constraints", func() {
 				constraints := NewShootConstraints(clock, &gardencorev1beta1.Shoot{})
 
 				Expect(constraints.ConvertToSlice()).To(ConsistOf(
+					beConditionWithStatusAndMsg("Unknown", "ConditionInitialized", "The condition has been initialized but its semantic check has not been performed yet."),
+					beConditionWithStatusAndMsg("Unknown", "ConditionInitialized", "The condition has been initialized but its semantic check has not been performed yet."),
+					beConditionWithStatusAndMsg("Unknown", "ConditionInitialized", "The condition has been initialized but its semantic check has not been performed yet."),
 					beConditionWithStatusAndMsg("Unknown", "ConditionInitialized", "The condition has been initialized but its semantic check has not been performed yet."),
 					beConditionWithStatusAndMsg("Unknown", "ConditionInitialized", "The condition has been initialized but its semantic check has not been performed yet."),
 					beConditionWithStatusAndMsg("Unknown", "ConditionInitialized", "The condition has been initialized but its semantic check has not been performed yet."),
@@ -1332,6 +2139,9 @@ var _ = Describe("Constraints", func() {
 					beConditionWithStatusAndMsg("Unknown", "ConditionInitialized", "The condition has been initialized but its semantic check has not been performed yet."),
 					beConditionWithStatusAndMsg("Unknown", "ConditionInitialized", "The condition has been initialized but its semantic check has not been performed yet."),
 					beConditionWithStatusAndMsg("Unknown", "ConditionInitialized", "The condition has been initialized but its semantic check has not been performed yet."),
+					beConditionWithStatusAndMsg("Unknown", "ConditionInitialized", "The condition has been initialized but its semantic check has not been performed yet."),
+					beConditionWithStatusAndMsg("Unknown", "ConditionInitialized", "The condition has been initialized but its semantic check has not been performed yet."),
+					beConditionWithStatusAndMsg("Unknown", "ConditionInitialized", "The condition has been initialized but its semantic check has not been performed yet."),
 				))
 			})
 		})
@@ -1349,6 +2159,9 @@ var _ = Describe("Constraints", func() {
 					OfType("AutomaticCredentialsRotationPossible"),
 					OfType("ManagedResourcesHonored"),
 					OfType("PreservedFailedMachinesAbsent"),
+					OfType("ControlPlaneKubernetesVersionSupported"),
+					OfType("MachineImagesVersionSupported"),
+					OfType("WorkerPoolKubeletVersionSupported"),
 				))
 			})
 		})
@@ -1366,6 +2179,9 @@ var _ = Describe("Constraints", func() {
 					gardencorev1beta1.ConditionType("AutomaticCredentialsRotationPossible"),
 					gardencorev1beta1.ConditionType("ManagedResourcesHonored"),
 					gardencorev1beta1.ConditionType("PreservedFailedMachinesAbsent"),
+					gardencorev1beta1.ConditionType("ControlPlaneKubernetesVersionSupported"),
+					gardencorev1beta1.ConditionType("MachineImagesVersionSupported"),
+					gardencorev1beta1.ConditionType("WorkerPoolKubeletVersionSupported"),
 				))
 			})
 		})
