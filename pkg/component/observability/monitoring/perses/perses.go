@@ -29,6 +29,9 @@ func (p *perses) persesName() string {
 	if p.values.IsGardenCluster {
 		return "perses-garden"
 	}
+	if p.values.ClusterType == component.ClusterTypeShoot {
+		return "perses-shoot"
+	}
 	return "perses-seed"
 }
 
@@ -94,11 +97,20 @@ func (p *perses) perses() *persesv1alpha2.Perses {
 }
 
 func (p *perses) getServiceAnnotations() map[string]string {
+	scrapeTargets := v1beta1constants.LabelNetworkPolicySeedScrapeTargets
+	if p.values.ClusterType == component.ClusterTypeShoot {
+		scrapeTargets = v1beta1constants.LabelNetworkPolicyScrapeTargets
+	}
 	scrapeTargetAnnotationKey := resourcesv1alpha1.NetworkPolicyFromPolicyAnnotationPrefix +
-		v1beta1constants.LabelNetworkPolicySeedScrapeTargets +
+		scrapeTargets +
 		resourcesv1alpha1.NetworkPolicyFromPolicyAnnotationSuffix
 	annotations := map[string]string{
 		scrapeTargetAnnotationKey: `[{"protocol":"TCP","port":8080}]`,
+	}
+	// Allow the perses-operator in the garden namespace to reach the instance.
+	if p.values.ClusterType == component.ClusterTypeShoot {
+		annotations[resourcesv1alpha1.NetworkingPodLabelSelectorNamespaceAlias] = v1beta1constants.LabelNetworkPolicyShootNamespaceAlias
+		annotations[resourcesv1alpha1.NetworkingNamespaceSelectors] = `[{"matchLabels":{"kubernetes.io/metadata.name":"` + v1beta1constants.GardenNamespace + `"}}]`
 	}
 	// Export the Service only to the istio ingress gateway namespace where it is consumed. When the instance is not
 	// externally exposed there is no consumer, so no export annotation is set.
@@ -148,8 +160,11 @@ func (p *perses) getPodLabels() map[string]string {
 		return labels
 	}
 
-	if p.values.ClusterType == component.ClusterTypeSeed {
+	switch p.values.ClusterType {
+	case component.ClusterTypeSeed:
 		maps.Copy(labels, seedSpecificLabels)
+	case component.ClusterTypeShoot:
+		labels[gardenerutils.NetworkPolicyLabel("prometheus-shoot", 9090)] = v1beta1constants.LabelNetworkPolicyAllowed
 	}
 
 	return labels

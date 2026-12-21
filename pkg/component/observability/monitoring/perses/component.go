@@ -8,6 +8,7 @@ import (
 	"context"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
@@ -28,6 +29,8 @@ var TimeoutWaitForManagedResource = 2 * time.Minute
 // Interface contains functions for a Perses deployer.
 type Interface interface {
 	component.DeployWaiter
+	// SetIngressWildcardCertSecret sets the ingress wildcard certificate secret name.
+	SetIngressWildcardCertSecret(*corev1.Secret)
 }
 
 // Values contains configuration values for the Perses resources.
@@ -149,6 +152,12 @@ func (p *perses) WaitCleanup(ctx context.Context) error {
 	defer cancel()
 
 	return managedresources.WaitUntilDeleted(timeoutCtx, p.client, p.namespace, p.managedResourceName())
+}
+
+func (p *perses) SetIngressWildcardCertSecret(secret *corev1.Secret) {
+	if p.values.ExternalExposure != nil && secret != nil {
+		p.values.ExternalExposure.WildcardCertSecretName = &secret.Name
+	}
 }
 
 func (p *perses) managedResourceName() string {

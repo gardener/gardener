@@ -680,6 +680,115 @@ var _ = Describe("Perses", func() {
 				})
 			})
 
+			Context("shoot cluster", func() {
+				BeforeEach(func() {
+					values.ClusterType = component.ClusterTypeShoot
+					values.PriorityClassName = "gardener-system-100"
+
+					persesCR.Name = "perses-shoot"
+					persesCR.Labels["app.kubernetes.io/instance"] = "perses-shoot"
+					persesCR.Spec.PriorityClassName = new("gardener-system-100")
+					persesCR.Spec.Service = &persesv1alpha2.PersesService{
+						Annotations: map[string]string{
+							"networking.resources.gardener.cloud/from-all-scrape-targets-allowed-ports": `[{"protocol":"TCP","port":8080}]`,
+							"networking.resources.gardener.cloud/pod-label-selector-namespace-alias":    "all-shoots",
+							"networking.resources.gardener.cloud/namespace-selectors":                   `[{"matchLabels":{"kubernetes.io/metadata.name":"garden"}}]`,
+						},
+					}
+					persesCR.Spec.Metadata.Labels = map[string]string{
+						v1beta1constants.LabelObservabilityApplication:             "perses",
+						v1beta1constants.LabelNetworkPolicyToDNS:                   v1beta1constants.LabelNetworkPolicyAllowed,
+						v1beta1constants.LabelNetworkPolicyToRuntimeAPIServer:      v1beta1constants.LabelNetworkPolicyAllowed,
+						v1beta1constants.LabelRole:                                 v1beta1constants.LabelMonitoring,
+						gardenerutils.NetworkPolicyLabel("prometheus-shoot", 9090): v1beta1constants.LabelNetworkPolicyAllowed,
+					}
+				})
+
+				It("should successfully deploy all resources", func() {
+					Expect(managedResource).To(containsObjs(
+						persesCR,
+						newExpectedDatasource("prometheus-shoot", "PrometheusDatasource", "http://prometheus-shoot:80", true, "perses-shoot"),
+						newExpectedVPA("perses-shoot"),
+						&monitoringv1.ServiceMonitor{
+							ObjectMeta: monitoringutils.ConfigObjectMeta("perses", namespace, "shoot"),
+							Spec: monitoringv1.ServiceMonitorSpec{
+								Selector: metav1.LabelSelector{MatchLabels: map[string]string{
+									"app.kubernetes.io/instance": "perses-shoot",
+								}},
+								Endpoints: []monitoringv1.Endpoint{{
+									TargetPort: new(intstr.FromInt32(8080)),
+								}},
+							},
+						},
+					))
+				})
+
+				Context("with VictoriaLogs enabled", func() {
+					BeforeEach(func() {
+						values.VictoriaLogsEnabled = true
+
+						persesCR.Spec.Metadata.Labels[gardenerutils.NetworkPolicyLabel("logging-vl", 9428)] = v1beta1constants.LabelNetworkPolicyAllowed
+					})
+
+					It("should include the VictoriaLogs datasource without making it the default", func() {
+						Expect(managedResource).To(containsObjs(
+							persesCR,
+							newExpectedDatasource("prometheus-shoot", "PrometheusDatasource", "http://prometheus-shoot:80", true, "perses-shoot"),
+							newExpectedDatasource("victorialogs", "VictoriaLogsDatasource", "http://logging-vl."+namespace+".svc:9428", false, "perses-shoot"),
+						))
+					})
+				})
+
+				Context("with external exposure", func() {
+					BeforeEach(func() {
+						Expect(fakeClient.Create(ctx, &corev1.Secret{
+							ObjectMeta: metav1.ObjectMeta{Name: "wildcard-tls", Namespace: namespace},
+						})).To(Succeed())
+
+						values.ExternalExposure = &ExposureValues{
+							AuthSecretName:               "observability-ingress-users",
+							AuthSecretManaged:            true,
+							Host:                         "perses-foo--bar.example.com",
+							IstioIngressGatewayLabels:    map[string]string{"istio": "ingressgateway"},
+							IstioIngressGatewayNamespace: "istio-ingress",
+							WildcardCertSecretName:       new("wildcard-tls"),
+						}
+					})
+
+					It("should deploy the Gateway and VirtualService for the shoot host", func() {
+						secret := &corev1.Secret{}
+						secret.Name = managedResource.Spec.SecretRefs[0].Name
+						secret.Namespace = namespace
+						Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(secret), secret)).To(Succeed())
+
+						objs, err := managedresources.ExtractObjectsFromSecret(kubernetes.SeedCodec.UniversalDeserializer(), secret)
+						Expect(err).NotTo(HaveOccurred())
+
+						var (
+							gateways        []*istionetworkingv1beta1.Gateway
+							virtualServices []*istionetworkingv1beta1.VirtualService
+						)
+						for _, obj := range objs {
+							switch o := obj.(type) {
+							case *istionetworkingv1beta1.Gateway:
+								gateways = append(gateways, o)
+							case *istionetworkingv1beta1.VirtualService:
+								virtualServices = append(virtualServices, o)
+							}
+						}
+
+						Expect(gateways).To(HaveLen(1))
+						Expect(gateways[0].Name).To(Equal("perses-shoot"))
+						Expect(gateways[0].Spec.Servers[0].Tls.CredentialName).To(Equal(namespace + "-perses-shoot-wildcard-tls"))
+
+						Expect(virtualServices).To(HaveLen(1))
+						Expect(virtualServices[0].Name).To(Equal("perses-shoot"))
+						Expect(virtualServices[0].Spec.Hosts).To(ConsistOf("perses-foo--bar.example.com"))
+						Expect(virtualServices[0].Spec.Gateways).To(ConsistOf("perses-shoot"))
+					})
+				})
+			})
+
 			Context("dashboards", func() {
 				Context("seed cluster", func() {
 					It("should deploy the seed and common dashboards without istio and vpa", func() {
@@ -707,6 +816,38 @@ var _ = Describe("Perses", func() {
 							"client-go", "controller-details", "controllers", "shoot-control-plane-resource-usage-by-owner-container",
 							"victorialogs", "webhook-details", "webhooks",
 							"istio-control-plane", "istio-ingress-gateway", "istio-mesh", "istio-service", "istio-workload",
+							"vpa-admission-controller", "vpa", "vpa-recommender", "vpa-updater",
+						)
+					})
+				})
+
+				Context("shoot cluster", func() {
+					BeforeEach(func() {
+						values.ClusterType = component.ClusterTypeShoot
+					})
+
+					It("should deploy the garden-shoot and common dashboards without vpa", func() {
+						expectDashboards(
+							"apiserver-overview", "apiserver-request-duration-and-response-size", "apiserver-watch-details",
+							"apiserver-admission-details", "apiserver-request-details", "apiserver-storage-details",
+							"client-go", "controller-details", "controllers", "etcd", "shoot-control-plane-resource-usage-by-owner-container",
+							"victorialogs", "webhook-details", "webhooks",
+						)
+					})
+				})
+
+				Context("shoot cluster with VPA dashboards", func() {
+					BeforeEach(func() {
+						values.ClusterType = component.ClusterTypeShoot
+						values.IncludeVPADashboards = true
+					})
+
+					It("should additionally deploy the vpa dashboards", func() {
+						expectDashboards(
+							"apiserver-overview", "apiserver-request-duration-and-response-size", "apiserver-watch-details",
+							"apiserver-admission-details", "apiserver-request-details", "apiserver-storage-details",
+							"client-go", "controller-details", "controllers", "etcd", "shoot-control-plane-resource-usage-by-owner-container",
+							"victorialogs", "webhook-details", "webhooks",
 							"vpa-admission-controller", "vpa", "vpa-recommender", "vpa-updater",
 						)
 					})
@@ -781,6 +922,75 @@ var _ = Describe("Perses", func() {
 						"victorialogs", "webhook-details", "webhooks",
 					)
 				})
+			})
+		})
+	})
+
+	Describe("#SetIngressWildcardCertSecret", func() {
+		var gatewayCredentialName func() string
+
+		BeforeEach(func() {
+			values.ClusterType = component.ClusterTypeShoot
+
+			Expect(fakeClient.Create(ctx, &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: "wildcard-tls", Namespace: namespace},
+			})).To(Succeed())
+
+			gatewayCredentialName = func() string {
+				GinkgoHelper()
+
+				Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(managedResource), managedResource)).To(Succeed())
+				secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: managedResource.Spec.SecretRefs[0].Name, Namespace: namespace}}
+				Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(secret), secret)).To(Succeed())
+
+				objs, err := managedresources.ExtractObjectsFromSecret(kubernetes.SeedCodec.UniversalDeserializer(), secret)
+				Expect(err).NotTo(HaveOccurred())
+
+				for _, obj := range objs {
+					if gateway, ok := obj.(*istionetworkingv1beta1.Gateway); ok {
+						return gateway.Spec.Servers[0].Tls.CredentialName
+					}
+				}
+				Fail("no Gateway found in the managed resource")
+				return ""
+			}
+		})
+
+		Context("with external exposure", func() {
+			BeforeEach(func() {
+				values.ExternalExposure = &ExposureValues{
+					Host:                         "perses-foo--bar.example.com",
+					IstioIngressGatewayLabels:    map[string]string{"istio": "ingressgateway"},
+					IstioIngressGatewayNamespace: "istio-ingress",
+				}
+			})
+
+			It("should use the wildcard certificate set after creation", func() {
+				deployer.SetIngressWildcardCertSecret(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "wildcard-tls"}})
+
+				Expect(deployer.Deploy(ctx)).To(Succeed())
+				Expect(gatewayCredentialName()).To(Equal(namespace + "-perses-shoot-wildcard-tls"))
+			})
+
+			Context("with a configured wildcard certificate", func() {
+				BeforeEach(func() {
+					values.ExternalExposure.WildcardCertSecretName = new("wildcard-tls")
+				})
+
+				It("should keep it if the secret is nil", func() {
+					deployer.SetIngressWildcardCertSecret(nil)
+
+					Expect(deployer.Deploy(ctx)).To(Succeed())
+					Expect(gatewayCredentialName()).To(Equal(namespace + "-perses-shoot-wildcard-tls"))
+				})
+			})
+		})
+
+		Context("without external exposure", func() {
+			It("should not fail", func() {
+				deployer.SetIngressWildcardCertSecret(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "wildcard-tls"}})
+
+				Expect(deployer.Deploy(ctx)).To(Succeed())
 			})
 		})
 	})
