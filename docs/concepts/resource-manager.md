@@ -224,6 +224,12 @@ The objects which are part of the `ManagedResource` can be annotated with:
 > This can be useful if there are non-standard horizontal/vertical auto-scaling mechanisms in place.
 Standard mechanisms like `HorizontalPodAutoscaler` or `VerticalPodAutoscaler` will be auto-recognized by `gardener-resource-manager`, i.e., in such cases the annotations are not needed.
 
+#### Aggregated `ClusterRole`s
+
+For `ClusterRole`s with an `.aggregationRule`, the `.rules` field is managed by the aggregation controller of `kube-controller-manager`.
+Hence, the resource manager preserves the existing `.rules` during updates.
+Otherwise, all aggregated permissions would be revoked until the aggregation controller restores them.
+
 #### Origin
 
 All the objects managed by the resource manager get a dedicated annotation

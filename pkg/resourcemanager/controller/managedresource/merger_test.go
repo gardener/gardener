@@ -13,6 +13,7 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	batchv1beta1 "k8s.io/api/batch/v1beta1"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -646,6 +647,70 @@ var _ = Describe("merger", func() {
 
 			Expect(mergeDaemonSet(s, old, newDaemonSet, true)).NotTo(HaveOccurred(), "merge should be successful")
 			Expect(newDaemonSet).To(Equal(expected))
+		})
+	})
+
+	Describe("#mergeClusterRole", func() {
+		var (
+			current, desired *unstructured.Unstructured
+		)
+
+		BeforeEach(func() {
+			current = &unstructured.Unstructured{Object: map[string]any{
+				"apiVersion": "rbac.authorization.k8s.io/v1",
+				"kind":       "ClusterRole",
+				"metadata":   map[string]any{"name": "foo"},
+				"rules": []any{map[string]any{
+					"apiGroups": []any{"core.gardener.cloud"},
+					"resources": []any{"shoots"},
+					"verbs":     []any{"get"},
+				}},
+			}}
+
+			desired = &unstructured.Unstructured{Object: map[string]any{
+				"apiVersion": "rbac.authorization.k8s.io/v1",
+				"kind":       "ClusterRole",
+				"metadata":   map[string]any{"name": "foo"},
+				"rules":      nil,
+			}}
+		})
+
+		It("should not overwrite current .rules if .aggregationRule is set", func() {
+			desired.Object["aggregationRule"] = map[string]any{
+				"clusterRoleSelectors": []any{map[string]any{"matchLabels": map[string]any{"foo": "bar"}}},
+			}
+
+			Expect(merge(origin, desired, current, false, nil, false, nil, false)).To(Succeed())
+
+			clusterRole := &rbacv1.ClusterRole{}
+			Expect(runtime.DefaultUnstructuredConverter.FromUnstructured(current.Object, clusterRole)).To(Succeed())
+			Expect(clusterRole.AggregationRule).To(Equal(&rbacv1.AggregationRule{
+				ClusterRoleSelectors: []metav1.LabelSelector{{MatchLabels: map[string]string{"foo": "bar"}}},
+			}))
+			Expect(clusterRole.Rules).To(ConsistOf(rbacv1.PolicyRule{
+				APIGroups: []string{"core.gardener.cloud"},
+				Resources: []string{"shoots"},
+				Verbs:     []string{"get"},
+			}))
+		})
+
+		It("should overwrite current .rules if .aggregationRule is not set", func() {
+			desired.Object["rules"] = []any{map[string]any{
+				"apiGroups": []any{""},
+				"resources": []any{"secrets"},
+				"verbs":     []any{"list"},
+			}}
+
+			Expect(merge(origin, desired, current, false, nil, false, nil, false)).To(Succeed())
+
+			clusterRole := &rbacv1.ClusterRole{}
+			Expect(runtime.DefaultUnstructuredConverter.FromUnstructured(current.Object, clusterRole)).To(Succeed())
+			Expect(clusterRole.AggregationRule).To(BeNil())
+			Expect(clusterRole.Rules).To(ConsistOf(rbacv1.PolicyRule{
+				APIGroups: []string{""},
+				Resources: []string{"secrets"},
+				Verbs:     []string{"list"},
+			}))
 		})
 	})
 

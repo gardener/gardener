@@ -14,6 +14,7 @@ import (
 	batchv1beta1 "k8s.io/api/batch/v1beta1"
 	corev1 "k8s.io/api/core/v1"
 	extensionsv1beta1 "k8s.io/api/extensions/v1beta1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
@@ -120,6 +121,8 @@ func merge(origin string, desired, current *unstructured.Unstructured, forceOver
 		return mergeService(scheme.Scheme, oldObject, newObject)
 	case corev1.SchemeGroupVersion.WithKind("ServiceAccount").GroupKind():
 		return mergeServiceAccount(scheme.Scheme, oldObject, newObject)
+	case rbacv1.SchemeGroupVersion.WithKind("ClusterRole").GroupKind():
+		return mergeClusterRole(scheme.Scheme, oldObject, newObject)
 	}
 
 	return nil
@@ -408,6 +411,26 @@ func mergeServiceAccount(scheme *runtime.Scheme, oldObj, newObj runtime.Object) 
 	newServiceAccount.ImagePullSecrets = oldServiceAccount.ImagePullSecrets
 
 	return scheme.Convert(newServiceAccount, newObj, nil)
+}
+
+func mergeClusterRole(scheme *runtime.Scheme, oldObj, newObj runtime.Object) error {
+	oldClusterRole := &rbacv1.ClusterRole{}
+	if err := scheme.Convert(oldObj, oldClusterRole, nil); err != nil {
+		return err
+	}
+
+	newClusterRole := &rbacv1.ClusterRole{}
+	if err := scheme.Convert(newObj, newClusterRole, nil); err != nil {
+		return err
+	}
+
+	// The '.rules' of aggregated ClusterRoles are managed by the aggregation controller of kube-controller-manager.
+	// Overwriting them would temporarily revoke all aggregated permissions until the controller restores them.
+	if newClusterRole.AggregationRule != nil {
+		newClusterRole.Rules = oldClusterRole.Rules
+	}
+
+	return scheme.Convert(newClusterRole, newObj, nil)
 }
 
 // mergeMapsBasedOnOldMap merges the values of the desired map into the current map.
