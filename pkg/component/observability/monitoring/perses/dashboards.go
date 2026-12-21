@@ -124,7 +124,7 @@ func (p *perses) selectDashboards() (map[string]embed.FS, sets.Set[string]) {
 			gardenAndSeedDashboardsPath:  gardenAndSeedDashboards,
 			gardenAndShootDashboardsPath: gardenAndShootDashboards,
 		}
-		if p.values.VPAEnabled {
+		if p.values.IncludeVPADashboards {
 			requiredDashboards[commonVpaDashboardsPath] = commonDashboards
 		}
 		if !p.values.IncludeIstioDashboards {
@@ -145,7 +145,7 @@ func (p *perses) selectDashboards() (map[string]embed.FS, sets.Set[string]) {
 	if !p.values.IncludeIstioDashboards {
 		ignorePaths.Insert("istio")
 	}
-	if !p.values.VPAEnabled {
+	if !p.values.IncludeVPADashboards {
 		ignorePaths.Insert("vpa")
 	}
 	return requiredDashboards, ignorePaths

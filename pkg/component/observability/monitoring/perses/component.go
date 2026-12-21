@@ -40,8 +40,6 @@ type Values struct {
 	Replicas int32
 	// PriorityClassName is the name of the priority class for the Perses pods. If empty, no priority class is set.
 	PriorityClassName string
-	// VPAEnabled states whether VerticalPodAutoscaler is enabled.
-	VPAEnabled bool
 	// IsGardenCluster specifies whether the cluster is a garden cluster.
 	IsGardenCluster bool
 	// ExternalExposure contains configuration for exposing this Perses instance via a VirtualService resource.
@@ -50,6 +48,8 @@ type Values struct {
 	VictoriaLogsEnabled bool
 	// IncludeIstioDashboards specifies whether the istio dashboards should be deployed.
 	IncludeIstioDashboards bool
+	// IncludeVPADashboards specifies whether the VPA dashboards should be deployed.
+	IncludeVPADashboards bool
 	// OnlyDeployDatasourcesAndDashboards only leads to deployment of the PersesDatasource and PersesDashboard CRs.
 	// This is relevant when the Perses instance is already deployed by another component (e.g., gardener-operator),
 	// and the gardenlet wants to contribute seed-specific configuration.
@@ -115,11 +115,7 @@ func (p *perses) Deploy(ctx context.Context) error {
 		}
 		objs = append(objs, istioResources...)
 
-		if vpa := p.vpa(); vpa != nil {
-			objs = append(objs, vpa)
-		}
-
-		objs = append(objs, p.serviceMonitor())
+		objs = append(objs, p.vpa(), p.serviceMonitor())
 	}
 	objs = append(objs, p.datasources()...)
 

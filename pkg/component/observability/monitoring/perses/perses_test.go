@@ -80,6 +80,7 @@ var _ = Describe("Perses", func() {
 		seedServiceMonitor *monitoringv1.ServiceMonitor
 
 		newExpectedDatasource func(string, string, string, bool, string) *persesv1alpha2.PersesDatasource
+		newExpectedVPA        func(string) *vpaautoscalingv1.VerticalPodAutoscaler
 	)
 
 	BeforeEach(func() {
@@ -200,6 +201,44 @@ var _ = Describe("Perses", func() {
 					EmptyDir: &corev1.EmptyDirVolumeSource{},
 				},
 			},
+		}
+
+		newExpectedVPA = func(name string) *vpaautoscalingv1.VerticalPodAutoscaler {
+			return &vpaautoscalingv1.VerticalPodAutoscaler{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      name,
+					Namespace: namespace,
+					Labels: map[string]string{
+						"app":  "perses",
+						"role": "monitoring",
+					},
+				},
+				Spec: vpaautoscalingv1.VerticalPodAutoscalerSpec{
+					TargetRef: &autoscalingv1.CrossVersionObjectReference{
+						APIVersion: "apps/v1",
+						Kind:       "Deployment",
+						Name:       name,
+					},
+					UpdatePolicy: &vpaautoscalingv1.PodUpdatePolicy{
+						UpdateMode: new(vpaautoscalingv1.UpdateModeInPlaceOrRecreate),
+					},
+					ResourcePolicy: &vpaautoscalingv1.PodResourcePolicy{
+						ContainerPolicies: []vpaautoscalingv1.ContainerResourcePolicy{
+							{
+								ContainerName: "perses",
+								MinAllowed: corev1.ResourceList{
+									corev1.ResourceMemory: resource.MustParse("32Mi"),
+								},
+								ControlledValues: new(vpaautoscalingv1.ContainerControlledValuesRequestsOnly),
+							},
+							{
+								ContainerName: vpaautoscalingv1.DefaultContainerResourcePolicy,
+								Mode:          new(vpaautoscalingv1.ContainerScalingModeOff),
+							},
+						},
+					},
+				},
+			}
 		}
 
 		newExpectedDatasource = func(dsName, pluginKind, url string, isDefault bool, instanceName string) *persesv1alpha2.PersesDatasource {
@@ -351,6 +390,7 @@ var _ = Describe("Perses", func() {
 						persesCR,
 						dsAggregate,
 						dsSeed,
+						newExpectedVPA("perses-seed"),
 						seedServiceMonitor,
 					))
 				})
@@ -576,56 +616,6 @@ var _ = Describe("Perses", func() {
 				})
 			})
 
-			Context("seed cluster with VPA enabled", func() {
-				BeforeEach(func() {
-					values.VPAEnabled = true
-				})
-
-				It("should include VPA resource", func() {
-					Expect(managedResource).To(containsObjs(
-						persesCR,
-						dsAggregate,
-						dsSeed,
-						&vpaautoscalingv1.VerticalPodAutoscaler{
-							ObjectMeta: metav1.ObjectMeta{
-								Name:      "perses-seed",
-								Namespace: namespace,
-								Labels: map[string]string{
-									"app":  "perses",
-									"role": "monitoring",
-								},
-							},
-							Spec: vpaautoscalingv1.VerticalPodAutoscalerSpec{
-								TargetRef: &autoscalingv1.CrossVersionObjectReference{
-									APIVersion: "apps/v1",
-									Kind:       "Deployment",
-									Name:       "perses-seed",
-								},
-								UpdatePolicy: &vpaautoscalingv1.PodUpdatePolicy{
-									UpdateMode: new(vpaautoscalingv1.UpdateModeInPlaceOrRecreate),
-								},
-								ResourcePolicy: &vpaautoscalingv1.PodResourcePolicy{
-									ContainerPolicies: []vpaautoscalingv1.ContainerResourcePolicy{
-										{
-											ContainerName: "perses",
-											MinAllowed: corev1.ResourceList{
-												corev1.ResourceMemory: resource.MustParse("32Mi"),
-											},
-											ControlledValues: new(vpaautoscalingv1.ContainerControlledValuesRequestsOnly),
-										},
-										{
-											ContainerName: vpaautoscalingv1.DefaultContainerResourcePolicy,
-											Mode:          new(vpaautoscalingv1.ContainerScalingModeOff),
-										},
-									},
-								},
-							},
-						},
-						seedServiceMonitor,
-					))
-				})
-			})
-
 			Context("seed cluster with VictoriaLogs enabled", func() {
 				BeforeEach(func() {
 					values.VictoriaLogsEnabled = true
@@ -684,6 +674,7 @@ var _ = Describe("Perses", func() {
 						persesCR,
 						dsGarden,
 						dsLongterm,
+						newExpectedVPA("perses-garden"),
 						gardenServiceMonitor,
 					))
 				})
@@ -702,10 +693,10 @@ var _ = Describe("Perses", func() {
 					})
 				})
 
-				Context("seed cluster with istio and VPA enabled", func() {
+				Context("seed cluster with istio and VPA dashboards", func() {
 					BeforeEach(func() {
 						values.IncludeIstioDashboards = true
-						values.VPAEnabled = true
+						values.IncludeVPADashboards = true
 					})
 
 					It("should additionally deploy the istio and vpa dashboards", func() {
@@ -725,7 +716,7 @@ var _ = Describe("Perses", func() {
 					BeforeEach(func() {
 						values.IsGardenCluster = true
 						values.IncludeIstioDashboards = true
-						values.VPAEnabled = true
+						values.IncludeVPADashboards = true
 					})
 
 					It("should deploy the garden, garden-shoot, istio and vpa dashboards", func() {
