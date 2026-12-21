@@ -1676,10 +1676,22 @@ func (b *Botanist) ReconcileObservabilityTaskGroup() flow.TaskGroup {
 			Fn:           b.WaitForPlutono,
 			Dependencies: flow.NewTaskIDs(deployPlutonoForMonitoring),
 		})
-		_ = g.Add(flow.Task{
+		deployIstioBasicAuthServer = g.Add(flow.Task{
 			Name:         "Deploying istio-basic-auth-server",
 			Fn:           flow.TaskFn(b.Shoot.Components.ControlPlane.IstioBasicAuthServer.Deploy).RetryUntilTimeout(defaultInterval, 2*time.Minute),
 			Dependencies: flow.NewTaskIDs(waitUntilAlertmanagerReconciled, waitUntilPrometheusReconciled, waitUntilPlutonoReconciled),
+		})
+		waitUntilIstioBasicAuthServerReady = g.Add(flow.Task{
+			Name:         "Waiting until istio-basic-auth-server is rolled out",
+			Fn:           b.Shoot.Components.ControlPlane.IstioBasicAuthServer.Wait,
+			SkipIf:       !b.WantsObservabilityComponents(),
+			Dependencies: flow.NewTaskIDs(deployIstioBasicAuthServer),
+		})
+		_ = g.Add(flow.Task{
+			Name:         "Syncing observability credentials to garden",
+			Fn:           flow.TaskFn(b.SyncObservabilityCredentialsToGarden).RetryUntilTimeout(defaultInterval, defaultTimeout),
+			SkipIf:       !b.WantsObservabilityComponents(),
+			Dependencies: flow.NewTaskIDs(waitUntilIstioBasicAuthServerReady),
 		})
 	)
 
