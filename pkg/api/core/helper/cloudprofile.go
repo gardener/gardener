@@ -138,16 +138,6 @@ func FindLifecycleStage(version core.ExpirableVersion, classification core.Versi
 	return nil
 }
 
-// SupportedLifecycleClassification returns the lifecycle stage in which the version is classified as supported.
-// It returns an empty LifecycleStage if no such stage exists.
-func SupportedLifecycleClassification(version core.ExpirableVersion) core.LifecycleStage {
-	if stage := FindLifecycleStage(version, core.ClassificationSupported); stage != nil {
-		return *stage
-	}
-
-	return core.LifecycleStage{}
-}
-
 // FindMachineImageVersion finds the machine image version in the <cloudProfile> for the given <name> and <version>.
 // In case no machine image version can be found with the given <name> or <version>, false is being returned.
 func FindMachineImageVersion(machineImages []core.MachineImage, name, version string) (core.MachineImageVersion, bool) {

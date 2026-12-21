@@ -383,52 +383,6 @@ var _ = Describe("CloudProfile Helper", func() {
 		})
 	})
 
-	Describe("#SupportedLifecycleClassification", func() {
-		It("returns supported stage from explicit lifecycle stages", func() {
-			stage := SupportedLifecycleClassification(core.ExpirableVersion{
-				Version: "1.28.0",
-				Lifecycle: []core.LifecycleStage{
-					{Classification: core.ClassificationPreview},
-					{Classification: core.ClassificationSupported},
-				},
-			})
-			Expect(stage).To(Equal(core.LifecycleStage{Classification: core.ClassificationSupported}))
-		})
-
-		It("returns empty stage when no supported stage exists in lifecycle", func() {
-			stage := SupportedLifecycleClassification(core.ExpirableVersion{
-				Version: "1.28.0",
-				Lifecycle: []core.LifecycleStage{
-					{Classification: core.ClassificationPreview},
-				},
-			})
-			Expect(stage).To(Equal(core.LifecycleStage{}))
-		})
-
-		It("returns supported stage for legacy supported version", func() {
-			stage := SupportedLifecycleClassification(core.ExpirableVersion{
-				Version:        "1.28.0",
-				Classification: new(core.ClassificationSupported),
-			})
-			Expect(stage).To(Equal(core.LifecycleStage{Classification: core.ClassificationSupported}))
-		})
-
-		It("returns empty stage for legacy preview version", func() {
-			stage := SupportedLifecycleClassification(core.ExpirableVersion{
-				Version:        "1.28.0",
-				Classification: new(core.ClassificationPreview),
-			})
-			Expect(stage).To(Equal(core.LifecycleStage{}))
-		})
-
-		It("returns default supported stage for unclassified version", func() {
-			stage := SupportedLifecycleClassification(core.ExpirableVersion{
-				Version: "1.28.0",
-			})
-			Expect(stage).To(Equal(core.LifecycleStage{Classification: core.ClassificationSupported}))
-		})
-	})
-
 	Describe("#FindMachineImageVersion", func() {
 		var machineImages []core.MachineImage
 

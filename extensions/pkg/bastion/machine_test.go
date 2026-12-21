@@ -176,7 +176,7 @@ var _ = Describe("Bastion VM Details", func() {
 			cloudProfile.Spec.MachineImages[0].Versions[0].Architectures = []string{desired.Architecture}
 			cloudProfile.Spec.MachineImages[0].Versions[0].CapabilityFlavors = cloudProfile.Spec.MachineImages[0].Versions[0].CapabilityFlavors[:1]
 			cloudProfile.Spec.MachineTypes = append([]gardencorev1beta1.MachineType{{
-				CPU:          resource.MustParse("8"),
+				CPU:          resource.MustParse("1"),
 				Name:         "arm_machine",
 				Architecture: new(v1beta1constants.ArchitectureARM64),
 				Capabilities: gardencorev1beta1.Capabilities{
