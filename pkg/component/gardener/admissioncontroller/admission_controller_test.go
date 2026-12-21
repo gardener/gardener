@@ -1312,7 +1312,7 @@ func validatingWebhookConfiguration(namespace string, caBundle []byte, testValue
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{gardencorev1beta1.GroupName},
 							APIVersions: []string{"v1beta1"},
-							Resources:   []string{"backupentries"},
+							Resources:   []string{"backupentries", "backupentries/metadata"},
 						},
 					},
 					{
@@ -1320,7 +1320,7 @@ func validatingWebhookConfiguration(namespace string, caBundle []byte, testValue
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{gardencorev1beta1.GroupName},
 							APIVersions: []string{"v1beta1"},
-							Resources:   []string{"backupbuckets", "backupbuckets/status"},
+							Resources:   []string{"backupbuckets", "backupbuckets/metadata", "backupbuckets/status"},
 						},
 					},
 					{
@@ -1328,7 +1328,7 @@ func validatingWebhookConfiguration(namespace string, caBundle []byte, testValue
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{gardencorev1beta1.GroupName},
 							APIVersions: []string{"v1beta1"},
-							Resources:   []string{"seeds"},
+							Resources:   []string{"seeds", "seeds/metadata"},
 						},
 					},
 					{
@@ -1336,7 +1336,7 @@ func validatingWebhookConfiguration(namespace string, caBundle []byte, testValue
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{operationsv1alpha1.GroupName},
 							APIVersions: []string{"v1alpha1"},
-							Resources:   []string{"bastions"},
+							Resources:   []string{"bastions", "bastions/metadata"},
 						},
 					},
 					{
@@ -1344,7 +1344,7 @@ func validatingWebhookConfiguration(namespace string, caBundle []byte, testValue
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{gardencorev1beta1.GroupName},
 							APIVersions: []string{"v1beta1"},
-							Resources:   []string{"controllerinstallations"},
+							Resources:   []string{"controllerinstallations", "controllerinstallations/metadata"},
 						},
 					},
 					{
@@ -1352,7 +1352,7 @@ func validatingWebhookConfiguration(namespace string, caBundle []byte, testValue
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{"seedmanagement.gardener.cloud"},
 							APIVersions: []string{"v1alpha1"},
-							Resources:   []string{"gardenlets"},
+							Resources:   []string{"gardenlets", "gardenlets/metadata"},
 						},
 					},
 					{
@@ -1360,7 +1360,7 @@ func validatingWebhookConfiguration(namespace string, caBundle []byte, testValue
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{"seedmanagement.gardener.cloud"},
 							APIVersions: []string{"v1alpha1"},
-							Resources:   []string{"managedseeds"},
+							Resources:   []string{"managedseeds", "managedseeds/metadata"},
 						},
 					},
 				},
@@ -1401,7 +1401,7 @@ func validatingWebhookConfiguration(namespace string, caBundle []byte, testValue
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{"core.gardener.cloud"},
 							APIVersions: []string{"v1beta1"},
-							Resources:   []string{"backupbuckets", "backupbuckets/status", "backupentries", "controllerinstallations"},
+							Resources:   []string{"backupbuckets", "backupbuckets/metadata", "backupbuckets/status", "backupentries", "backupentries/metadata", "controllerinstallations", "controllerinstallations/metadata"},
 						},
 					},
 					{
@@ -1409,7 +1409,7 @@ func validatingWebhookConfiguration(namespace string, caBundle []byte, testValue
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{"operations.gardener.cloud"},
 							APIVersions: []string{"v1alpha1"},
-							Resources:   []string{"bastions"},
+							Resources:   []string{"bastions", "bastions/metadata"},
 						},
 					},
 					{
@@ -1417,7 +1417,7 @@ func validatingWebhookConfiguration(namespace string, caBundle []byte, testValue
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{"seedmanagement.gardener.cloud"},
 							APIVersions: []string{"v1alpha1"},
-							Resources:   []string{"gardenlets"},
+							Resources:   []string{"gardenlets", "gardenlets/metadata"},
 						},
 					},
 					{
@@ -1425,7 +1425,7 @@ func validatingWebhookConfiguration(namespace string, caBundle []byte, testValue
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{"seedmanagement.gardener.cloud"},
 							APIVersions: []string{"v1alpha1"},
-							Resources:   []string{"managedseeds"},
+							Resources:   []string{"managedseeds", "managedseeds/metadata"},
 						},
 					},
 				},

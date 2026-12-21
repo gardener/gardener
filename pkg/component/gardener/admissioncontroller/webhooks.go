@@ -396,7 +396,7 @@ func (a *gardenerAdmissionController) validatingWebhookConfiguration(caSecret *c
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{gardencorev1beta1.GroupName},
 							APIVersions: []string{"v1beta1"},
-							Resources:   []string{"backupentries"},
+							Resources:   []string{"backupentries", "backupentries/metadata"},
 						},
 					},
 					{
@@ -404,7 +404,7 @@ func (a *gardenerAdmissionController) validatingWebhookConfiguration(caSecret *c
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{gardencorev1beta1.GroupName},
 							APIVersions: []string{"v1beta1"},
-							Resources:   []string{"backupbuckets", "backupbuckets/status"},
+							Resources:   []string{"backupbuckets", "backupbuckets/metadata", "backupbuckets/status"},
 						},
 					},
 					{
@@ -412,7 +412,7 @@ func (a *gardenerAdmissionController) validatingWebhookConfiguration(caSecret *c
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{gardencorev1beta1.GroupName},
 							APIVersions: []string{"v1beta1"},
-							Resources:   []string{"seeds"},
+							Resources:   []string{"seeds", "seeds/metadata"},
 						},
 					},
 					{
@@ -420,7 +420,7 @@ func (a *gardenerAdmissionController) validatingWebhookConfiguration(caSecret *c
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{operationsv1alpha1.GroupName},
 							APIVersions: []string{"v1alpha1"},
-							Resources:   []string{"bastions"},
+							Resources:   []string{"bastions", "bastions/metadata"},
 						},
 					},
 					{
@@ -428,7 +428,7 @@ func (a *gardenerAdmissionController) validatingWebhookConfiguration(caSecret *c
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{gardencorev1beta1.GroupName},
 							APIVersions: []string{"v1beta1"},
-							Resources:   []string{"controllerinstallations"},
+							Resources:   []string{"controllerinstallations", "controllerinstallations/metadata"},
 						},
 					},
 					{
@@ -436,7 +436,7 @@ func (a *gardenerAdmissionController) validatingWebhookConfiguration(caSecret *c
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{seedmanagementv1alpha1.GroupName},
 							APIVersions: []string{"v1alpha1"},
-							Resources:   []string{"gardenlets"},
+							Resources:   []string{"gardenlets", "gardenlets/metadata"},
 						},
 					},
 					{
@@ -444,7 +444,7 @@ func (a *gardenerAdmissionController) validatingWebhookConfiguration(caSecret *c
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{seedmanagementv1alpha1.GroupName},
 							APIVersions: []string{"v1alpha1"},
-							Resources:   []string{"managedseeds"},
+							Resources:   []string{"managedseeds", "managedseeds/metadata"},
 						},
 					},
 				},
@@ -485,7 +485,7 @@ func (a *gardenerAdmissionController) validatingWebhookConfiguration(caSecret *c
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{gardencorev1beta1.GroupName},
 							APIVersions: []string{gardencorev1beta1.SchemeGroupVersion.Version},
-							Resources:   []string{"backupbuckets", "backupbuckets/status", "backupentries", "controllerinstallations"},
+							Resources:   []string{"backupbuckets", "backupbuckets/metadata", "backupbuckets/status", "backupentries", "backupentries/metadata", "controllerinstallations", "controllerinstallations/metadata"},
 						},
 					},
 					{
@@ -493,7 +493,7 @@ func (a *gardenerAdmissionController) validatingWebhookConfiguration(caSecret *c
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{operationsv1alpha1.GroupName},
 							APIVersions: []string{"v1alpha1"},
-							Resources:   []string{"bastions"},
+							Resources:   []string{"bastions", "bastions/metadata"},
 						},
 					},
 					{
@@ -501,7 +501,7 @@ func (a *gardenerAdmissionController) validatingWebhookConfiguration(caSecret *c
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{seedmanagementv1alpha1.GroupName},
 							APIVersions: []string{"v1alpha1"},
-							Resources:   []string{"gardenlets"},
+							Resources:   []string{"gardenlets", "gardenlets/metadata"},
 						},
 					},
 					{
@@ -509,7 +509,7 @@ func (a *gardenerAdmissionController) validatingWebhookConfiguration(caSecret *c
 						Rule: admissionregistrationv1.Rule{
 							APIGroups:   []string{seedmanagementv1alpha1.GroupName},
 							APIVersions: []string{"v1alpha1"},
-							Resources:   []string{"managedseeds"},
+							Resources:   []string{"managedseeds", "managedseeds/metadata"},
 						},
 					},
 				},

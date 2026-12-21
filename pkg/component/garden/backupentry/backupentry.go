@@ -228,5 +228,5 @@ func (b *backupEntry) SetForceDeletionAnnotation(ctx context.Context) error {
 
 	patch := client.MergeFrom(b.backupEntry.DeepCopy())
 	metav1.SetMetaDataAnnotation(&b.backupEntry.ObjectMeta, gardencorev1beta1.BackupEntryForceDeletion, "true")
-	return b.client.Patch(ctx, b.backupEntry, patch)
+	return b.client.SubResource("metadata").Patch(ctx, b.backupEntry, patch)
 }

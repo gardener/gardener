@@ -6,6 +6,7 @@ package backupentry_test
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -17,6 +18,7 @@ import (
 	testclock "k8s.io/utils/clock/testing"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
@@ -309,12 +311,25 @@ var _ = Describe("BackupEntry", func() {
 			Expect(defaultDepWaiter.SetForceDeletionAnnotation(ctx)).To(Succeed())
 		})
 
-		It("should set the force-deletion annotation on the backupentry", func() {
+		It("should set the force-deletion annotation on the backupentry via the metadata subresource", func() {
 			modified := expected.DeepCopy()
 
-			Expect(c.Create(ctx, expected)).To(Succeed())
-			Expect(defaultDepWaiter.SetForceDeletionAnnotation(ctx)).To(Succeed())
-			Expect(c.Get(ctx, client.ObjectKey{Namespace: modified.Namespace, Name: modified.Name}, modified)).To(Succeed())
+			c = fake.NewClientBuilder().
+				WithScheme(c.Scheme()).
+				WithObjects(expected).
+				WithInterceptorFuncs(interceptor.Funcs{
+					Patch: func(_ context.Context, _ client.WithWatch, _ client.Object, _ client.Patch, _ ...client.PatchOption) error {
+						return fmt.Errorf("unexpected patch of the main resource")
+					},
+					SubResourcePatch: func(ctx context.Context, c client.Client, subResourceName string, obj client.Object, patch client.Patch, opts ...client.SubResourcePatchOption) error {
+						Expect(subResourceName).To(Equal("metadata"))
+						return c.SubResource(subResourceName).Patch(ctx, obj, patch, opts...)
+					},
+				}).
+				Build()
+
+			Expect(New(log, c, values, time.Millisecond, 500*time.Millisecond).SetForceDeletionAnnotation(ctx)).To(Succeed())
+			Expect(c.Get(ctx, client.ObjectKeyFromObject(modified), modified)).To(Succeed())
 			Expect(modified.Annotations["backupentry.core.gardener.cloud/force-deletion"]).To(Equal("true"))
 		})
 	})

@@ -91,6 +91,27 @@ Such configurations are not evaluated by Gardener (because it doesn't know/under
 
 Please see [this](../../example/90-shoot.yaml) example manifest and consult the documentation of the provider extension controller to get information about its `spec.provider.controlPlaneConfig`, `.spec.provider.infrastructureConfig`, and `.spec.provider.workers[].providerConfig`.
 
+## `metadata` Subresource
+
+The resources served by the Gardener API server expose a `metadata` subresource (e.g., `/apis/core.gardener.cloud/v1beta1/namespaces/<namespace>/shoots/<name>/metadata`).
+It accepts `get`, `update`, and `patch` requests and always returns the full object, but only changes to `.metadata` (labels, annotations, finalizers, owner references) are persisted.
+Changes to any other field in the request (e.g., `.spec` or `.status`) are discarded.
+
+`gardenlet`s use this subresource for their writes that only change metadata (e.g., adding/removing finalizers, removing the `gardener.cloud/operation` annotation).
+This allows tightening the `gardenlet`'s permissions in the future such that it can no longer write to the main resource, and hence can no longer change the `.spec`, of resources it does not own.
+
+Server-side effects of metadata changes are the same as for requests to the main resource, except for `.spec` changes:
+
+- The `gardener.cloud/operation` annotation is removed and `.metadata.generation` is increased where applicable (e.g., for `reconcile`).
+- `.status` changes the server performs are persisted, e.g., the heartbeat for the `keepalive` operation annotation on `Bastion`s.
+- `.spec` changes the server performs (e.g., field syncing) are discarded.
+
+> [!IMPORTANT]
+> Requests to the `metadata` subresource only reach admission webhooks whose rules match `<resource>/metadata` (or `<resource>/*`, or `*/*`).
+> If you operate admission webhooks for Gardener resources and want to intercept metadata changes performed by `gardenlet`s (e.g., finalizers or annotations), add `<resource>/metadata` to their rules.
+
+The subresource is not meant for general clients. Use the main resource unless you have a dedicated reason.
+
 ## Overview Data Model
 
 ![Gardener Overview Data Model](images/gardener-data-model-overview.png)

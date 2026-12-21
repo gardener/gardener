@@ -252,7 +252,7 @@ func (r *Reconciler) finalizeLiveMigration(ctx context.Context, shoot *gardencor
 	patch := client.MergeFrom(shoot.DeepCopy())
 	controllerutils.RemoveAllTasks(shoot.Annotations)
 	delete(shoot.Annotations, v1beta1constants.AnnotationMigrationLiveMigrate)
-	return r.GardenClient.Patch(ctx, shoot, patch)
+	return r.GardenClient.SubResource("metadata").Patch(ctx, shoot, patch)
 }
 
 func (r *Reconciler) patchLiveMigrationConditions(ctx context.Context, shoot *gardencorev1beta1.Shoot, conditions ...gardencorev1beta1.Condition) error {
