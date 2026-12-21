@@ -114,6 +114,19 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 		networkPolicyLogger := log.WithValues("networkPolicy", client.ObjectKeyFromObject(networkPolicy))
 
 		if !labelsMatchAnySelector(namespace.Labels, policyConfig.namespaceSelectors) {
+			if err := r.RuntimeClient.Get(ctx, client.ObjectKeyFromObject(networkPolicy), networkPolicy); err != nil {
+				if client.IgnoreNotFound(err) != nil {
+					return reconcile.Result{}, fmt.Errorf("failed to get NetworkPolicy %s: %w", client.ObjectKeyFromObject(networkPolicy), err)
+				}
+				continue
+			}
+
+			// Only delete NetworkPolicies managed by this controller, i.e. those carrying the gardener.cloud/description annotation.
+			if _, ok := networkPolicy.Annotations[v1beta1constants.GardenerDescription]; !ok {
+				networkPolicyLogger.Info("Skip NetworkPolicy deletion because it is not managed by gardener")
+				continue
+			}
+
 			networkPolicyLogger.Info("Deleting NetworkPolicy")
 			if err := kubernetesutils.DeleteObject(ctx, r.RuntimeClient, networkPolicy); err != nil {
 				return reconcile.Result{}, fmt.Errorf("failed to delete NetworkPolicy %s: %w", client.ObjectKeyFromObject(networkPolicy), err)
