@@ -34,18 +34,22 @@ func (containerd) Name() string {
 	return ContainerRuntime
 }
 
-func (containerd) Config(_ components.Context) ([]extensionsv1alpha1.Unit, []extensionsv1alpha1.File, error) {
+func (containerd) Config(ctx components.Context) ([]extensionsv1alpha1.Unit, []extensionsv1alpha1.File, error) {
 	const pathLogRotateConfig = "/etc/systemd/containerd.conf"
 
 	logRotateUnits, logRotateFiles := logrotate.Config(pathLogRotateConfig, "/var/log/pods/*/*/*.log", ContainerRuntime)
 
+	filePaths := []string{rootcertificates.PathLocalSSLRootCerts}
+	// The registry CA file is only part of the OperatingSystemConfig if a registry CA bundle is configured, see the
+	// root-certificates component. Referencing it unconditionally would fail the OperatingSystemConfig validation.
+	if ctx.RegistryCABundle != nil {
+		filePaths = append(filePaths, rootcertificates.PathLocalSSLRegistryCACerts)
+	}
+
 	// Unit without content to trigger restart of containerd.service when CAs change.
 	containerdUnit := extensionsv1alpha1.Unit{
-		Name: UnitName,
-		FilePaths: []string{
-			rootcertificates.PathLocalSSLRootCerts,
-			rootcertificates.PathLocalSSLRegistryCACerts,
-		},
+		Name:      UnitName,
+		FilePaths: filePaths,
 	}
 
 	return append(logRotateUnits, containerdUnit), logRotateFiles, nil
