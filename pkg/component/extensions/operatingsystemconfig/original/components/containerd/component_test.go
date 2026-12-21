@@ -30,7 +30,6 @@ var _ = Describe("Component", func() {
 				Name: "containerd.service",
 				FilePaths: []string{
 					"/var/lib/ca-certificates-local/ROOTcerts.crt",
-					"/var/lib/ca-certificates-local/registry-ca.crt",
 				},
 			}
 
@@ -78,6 +77,19 @@ WantedBy=multi-user.target`),
 
 			Expect(units).To(ConsistOf(containerdUnit, logrotateUnit, logrotateTimerUnit))
 			Expect(files).To(ConsistOf(logrotateConfigFile))
+		})
+
+		It("should additionally reference the registry CA file if a registry CA bundle is configured", func() {
+			units, _, err := component.Config(components.Context{RegistryCABundle: new("registry-ca-bundle")})
+
+			Expect(err).NotTo(HaveOccurred())
+			Expect(units).To(ContainElement(extensionsv1alpha1.Unit{
+				Name: "containerd.service",
+				FilePaths: []string{
+					"/var/lib/ca-certificates-local/ROOTcerts.crt",
+					"/var/lib/ca-certificates-local/registry-ca.crt",
+				},
+			}))
 		})
 	})
 })
