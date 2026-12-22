@@ -47,6 +47,7 @@ import (
 	vpnshoot "github.com/gardener/gardener/pkg/component/networking/vpn/shoot"
 	"github.com/gardener/gardener/pkg/component/nodemanagement/machinecontrollermanager"
 	"github.com/gardener/gardener/pkg/component/observability/logging/vali"
+	"github.com/gardener/gardener/pkg/component/observability/logging/victorialogs"
 	"github.com/gardener/gardener/pkg/component/observability/monitoring/alertmanager"
 	"github.com/gardener/gardener/pkg/component/observability/monitoring/prometheus"
 	"github.com/gardener/gardener/pkg/component/observability/opentelemetry/collector"
@@ -182,7 +183,7 @@ type ControlPlane struct {
 	ResourceManager        resourcemanager.Interface
 	Vali                   vali.Interface
 	OtelCollector          collector.Interface
-	VictoriaLogs           component.DeployWaiter
+	VictoriaLogs           victorialogs.Interface
 	VerticalPodAutoscaler  vpa.Interface
 	VPNSeedServer          vpnseedserver.Interface
 }

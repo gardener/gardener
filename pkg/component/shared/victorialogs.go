@@ -32,7 +32,7 @@ func NewVictoriaLogs(
 	secretNameServerCA string,
 	externalExposure *victorialogs.ExposureValues,
 ) (
-	component.DeployWaiter,
+	victorialogs.Interface,
 	error,
 ) {
 	victoriaLogsImage, err := imagevector.Containers().FindImage(imagevector.ContainerImageNameVictoriaLogs)

@@ -240,7 +240,7 @@ func (b *Botanist) DefaultOtelCollector() (collector.Interface, error) {
 }
 
 // DefaultVictoriaLogs returns a deployer for VictoriaLogs.
-func (b *Botanist) DefaultVictoriaLogs() (component.DeployWaiter, error) {
+func (b *Botanist) DefaultVictoriaLogs() (victorialogs.Interface, error) {
 	var storage *resource.Quantity
 
 	pvcAutoscalerEnabled := v1beta1helper.SeedSettingPersistentVolumeClaimAutoscalerEnabled(b.Seed.GetInfo().Spec.Settings)
@@ -249,16 +249,12 @@ func (b *Botanist) DefaultVictoriaLogs() (component.DeployWaiter, error) {
 	}
 
 	var (
-		istioLabels            map[string]string
-		istioNamespace         string
-		wildcardCertSecretName *string
+		istioLabels    map[string]string
+		istioNamespace string
 	)
 	if !b.Shoot.IsSelfHosted() {
 		istioLabels = b.WildcardIstioLabels()
 		istioNamespace = b.WildcardIstioNamespace()
-	}
-	if b.ControlPlaneWildcardCert != nil {
-		wildcardCertSecretName = &b.ControlPlaneWildcardCert.Name
 	}
 
 	deployer, err := shared.NewVictoriaLogs(
@@ -281,7 +277,6 @@ func (b *Botanist) DefaultVictoriaLogs() (component.DeployWaiter, error) {
 			Host:                         b.ComputeVictoriaLogsHost(),
 			IstioIngressGatewayLabels:    istioLabels,
 			IstioIngressGatewayNamespace: istioNamespace,
-			WildcardCertSecretName:       wildcardCertSecretName,
 		},
 	)
 	if err != nil {
