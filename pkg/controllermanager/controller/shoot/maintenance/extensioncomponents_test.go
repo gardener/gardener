@@ -27,8 +27,9 @@ var _ = Describe("Extension component maintenance", func() {
 	const (
 		extensionType = "shoot-traefik"
 		componentName = "traefik"
-		key           = extensionType + "/" + componentName
 	)
+
+	key := extensionComponentKey{extensionType: extensionType, componentName: componentName}
 
 	var (
 		ctx = context.Background()
@@ -53,7 +54,7 @@ var _ = Describe("Extension component maintenance", func() {
 		return *shoot.Spec.Extensions[0].Components[0].Version
 	}
 
-	run := func() map[string]updateResult {
+	run := func() map[extensionComponentKey]updateResult {
 		fakeClient = fakeclient.NewClientBuilder().WithScheme(newTestScheme()).WithObjects(extensionProfile).Build()
 		r = &Reconciler{Client: fakeClient, CELCompiler: celutils.MustNewCompiler()}
 		return r.maintainExtensionComponentVersions(ctx, log, shoot)
@@ -105,7 +106,7 @@ var _ = Describe("Extension component maintenance", func() {
 	It("should fail if the ExtensionProfile does not exist", func() {
 		extensionProfile.Name = "other"
 
-		Expect(run()).To(Equal(map[string]updateResult{key: {
+		Expect(run()).To(Equal(map[extensionComponentKey]updateResult{key: {
 			description: `ExtensionProfile "shoot-traefik" not found`,
 			reason:      "Extension component version maintenance",
 		}}))
@@ -124,7 +125,7 @@ var _ = Describe("Extension component maintenance", func() {
 
 	Describe("auto-update", func() {
 		It("should update to the latest supported patch version by default", func() {
-			Expect(run()).To(Equal(map[string]updateResult{key: {
+			Expect(run()).To(Equal(map[extensionComponentKey]updateResult{key: {
 				description:  `Updated version from "3.1.0" to "3.1.2"`,
 				reason:       "Automatic update of the extension component version is configured (update strategy: patch)",
 				isSuccessful: true,
@@ -139,7 +140,7 @@ var _ = Describe("Extension component maintenance", func() {
 			Expect(componentVersion()).To(Equal("3.1.2"))
 		})
 
-		It("should update to the latest minor version with strategy minor", func() {
+		It("should update to the latest minor version with strategy minor if the current version is the latest patch version", func() {
 			shoot.Spec.Extensions[0].Components[0].Version = new("3.1.2")
 			shoot.Spec.Extensions[0].AutoUpdate = &gardencorev1beta1.ExtensionAutoUpdate{Enabled: true, UpdateStrategy: new(gardencorev1beta1.UpdateStrategyMinor)}
 
@@ -147,7 +148,7 @@ var _ = Describe("Extension component maintenance", func() {
 			Expect(componentVersion()).To(Equal("3.2.0"))
 		})
 
-		It("should update to the overall latest version with strategy major", func() {
+		It("should update to the overall latest version with strategy major if the current version is the latest minor version", func() {
 			shoot.Spec.Extensions[0].Components[0].Version = new("3.2.0")
 			shoot.Spec.Extensions[0].AutoUpdate = &gardencorev1beta1.ExtensionAutoUpdate{Enabled: true, UpdateStrategy: new(gardencorev1beta1.UpdateStrategyMajor)}
 
@@ -188,7 +189,7 @@ var _ = Describe("Extension component maintenance", func() {
 			extensionProfile.Spec.Components[0].UpdateStrategy = &gardencorev1beta1.ExtensionUpdateStrategy{Supported: []gardencorev1beta1.UpdateStrategy{gardencorev1beta1.UpdateStrategyPatch}}
 			shoot.Spec.Extensions[0].AutoUpdate = &gardencorev1beta1.ExtensionAutoUpdate{Enabled: true, UpdateStrategy: new(gardencorev1beta1.UpdateStrategyMajor)}
 
-			Expect(run()).To(Equal(map[string]updateResult{key: {
+			Expect(run()).To(Equal(map[extensionComponentKey]updateResult{key: {
 				description: `update strategy "major" is not supported by ExtensionProfile "shoot-traefik"`,
 				reason:      "Automatic update of the extension component version is configured (update strategy: major)",
 			}}))
@@ -206,7 +207,7 @@ var _ = Describe("Extension component maintenance", func() {
 		It("should update an expired version to the latest patch version even if auto-update is disabled", func() {
 			extensionProfile.Spec.Components[0].Versions[0].Lifecycle = expired
 
-			Expect(run()).To(Equal(map[string]updateResult{key: {
+			Expect(run()).To(Equal(map[extensionComponentKey]updateResult{key: {
 				description:  `Updated version from "3.1.0" to "3.1.2"`,
 				reason:       forceReason,
 				isSuccessful: true,
@@ -222,10 +223,35 @@ var _ = Describe("Extension component maintenance", func() {
 			Expect(componentVersion()).To(Equal("3.2.0"))
 		})
 
+		It("should update an expired version to the next major version if there is no higher minor version", func() {
+			shoot.Spec.Extensions[0].Components[0].Version = new("3.2.0")
+			extensionProfile.Spec.Components[0].Versions[6].Lifecycle = expired
+
+			Expect(run()).To(Equal(map[extensionComponentKey]updateResult{key: {
+				description:  `Updated version from "3.2.0" to "4.0.0"`,
+				reason:       forceReason,
+				isSuccessful: true,
+			}}))
+			Expect(componentVersion()).To(Equal("4.0.0"))
+		})
+
+		It("should update an expired version according to the configured strategy if auto-update is enabled", func() {
+			shoot.Spec.Extensions[0].Components[0].Version = new("3.1.2")
+			shoot.Spec.Extensions[0].AutoUpdate = &gardencorev1beta1.ExtensionAutoUpdate{Enabled: true, UpdateStrategy: new(gardencorev1beta1.UpdateStrategyMajor)}
+			extensionProfile.Spec.Components[0].Versions[2].Lifecycle = expired
+
+			Expect(run()).To(Equal(map[extensionComponentKey]updateResult{key: {
+				description:  `Updated version from "3.1.2" to "4.0.0"`,
+				reason:       forceReason,
+				isSuccessful: true,
+			}}))
+			Expect(componentVersion()).To(Equal("4.0.0"))
+		})
+
 		It("should force-update a version which does not exist in the ExtensionProfile", func() {
 			shoot.Spec.Extensions[0].Components[0].Version = new("3.0.9")
 
-			Expect(run()).To(Equal(map[string]updateResult{key: {
+			Expect(run()).To(Equal(map[extensionComponentKey]updateResult{key: {
 				description:  `Updated version from "3.0.9" to "3.1.2"`,
 				reason:       "Version does not exist in ExtensionProfile - force update required",
 				isSuccessful: true,
@@ -244,12 +270,14 @@ var _ = Describe("Extension component maintenance", func() {
 		It("should keep the version and fail if there is no compatible version to update to", func() {
 			shoot.Spec.Extensions[0].Components[0].Version = new("3.1.2")
 			extensionProfile.Spec.Components[0].Versions[2].Lifecycle = expired
-			extensionProfile.Spec.Components[0].Versions[6].Compatibility = &gardencorev1beta1.ExtensionCompatibility{
+			incompatible := &gardencorev1beta1.ExtensionCompatibility{
 				Validations: []gardencorev1beta1.ExtensionCompatibilityValidation{{Rule: "false"}},
 			}
+			extensionProfile.Spec.Components[0].Versions[6].Compatibility = incompatible
+			extensionProfile.Spec.Components[0].Versions[7].Compatibility = incompatible
 
-			Expect(run()).To(Equal(map[string]updateResult{key: {
-				description: `failed to determine the target version: cannot perform forceful update of expired version "3.1.2", no supported and compatible version found in ExtensionProfile`,
+			Expect(run()).To(Equal(map[extensionComponentKey]updateResult{key: {
+				description: `failed to determine the target version: cannot perform forceful update of version "3.1.2", no supported and compatible higher version found in ExtensionProfile`,
 				reason:      forceReason,
 			}}))
 			Expect(componentVersion()).To(Equal("3.1.2"))
@@ -314,14 +342,14 @@ var _ = Describe("Extension component maintenance", func() {
 			Expect(shoot.Spec.Kubernetes.Version).To(Equal("1.34.1"))
 			Expect(componentVersion()).To(Equal("3.1.2"))
 			Expect(shoot.Status.LastMaintenance.State).To(Equal(gardencorev1beta1.LastOperationStateSucceeded))
-			Expect(shoot.Status.LastMaintenance.Description).To(ContainSubstring(`Extension component "shoot-traefik/traefik": Updated version from "3.1.0" to "3.1.2". Reason: Automatic update of the extension component version is configured (update strategy: patch)`))
+			Expect(shoot.Status.LastMaintenance.Description).To(ContainSubstring(`Extension "shoot-traefik" component "traefik": Updated version from "3.1.0" to "3.1.2". Reason: Automatic update of the extension component version is configured (update strategy: patch)`))
 
 			close(recorder.Events)
 			var recordedEvents []string
 			for event := range recorder.Events {
 				recordedEvents = append(recordedEvents, event)
 			}
-			Expect(recordedEvents).To(ContainElement(`Normal ExtensionComponentVersionMaintenance Extension component "shoot-traefik/traefik": Updated version from "3.1.0" to "3.1.2". Reason: Automatic update of the extension component version is configured (update strategy: patch).`))
+			Expect(recordedEvents).To(ContainElement(`Normal ExtensionComponentVersionMaintenance Extension "shoot-traefik" component "traefik": Updated version from "3.1.0" to "3.1.2". Reason: Automatic update of the extension component version is configured (update strategy: patch).`))
 		})
 	})
 
@@ -330,11 +358,11 @@ var _ = Describe("Extension component maintenance", func() {
 			recorder := &events.FakeRecorder{Events: make(chan string, 2)}
 			r = &Reconciler{Recorder: recorder}
 
-			r.recordMaintenanceEventsForExtensionComponents(map[string]updateResult{key: {description: "no suitable version found", reason: "Extension component version expired - force update required"}}, shoot)
-			Expect(recorder.Events).To(Receive(Equal(`Warning ExtensionComponentVersionMaintenance Extension component "shoot-traefik/traefik": version maintenance failed. Reason for update: Extension component version expired - force update required. Error: no suitable version found`)))
+			r.recordMaintenanceEventsForExtensionComponents(map[extensionComponentKey]updateResult{key: {description: "no suitable version found", reason: "Extension component version expired - force update required"}}, shoot)
+			Expect(recorder.Events).To(Receive(Equal(`Warning ExtensionComponentVersionMaintenance Extension "shoot-traefik" component "traefik": version maintenance failed. Reason for update: Extension component version expired - force update required. Error: no suitable version found`)))
 
-			r.recordMaintenanceEventsForExtensionComponents(map[string]updateResult{key: {description: `Updated version from "3.1.0" to "3.1.1"`, reason: "Extension component version expired - force update required", isSuccessful: true}}, shoot)
-			Expect(recorder.Events).To(Receive(Equal(`Normal ExtensionComponentVersionMaintenance Extension component "shoot-traefik/traefik": Updated version from "3.1.0" to "3.1.1". Reason: Extension component version expired - force update required.`)))
+			r.recordMaintenanceEventsForExtensionComponents(map[extensionComponentKey]updateResult{key: {description: `Updated version from "3.1.0" to "3.1.1"`, reason: "Extension component version expired - force update required", isSuccessful: true}}, shoot)
+			Expect(recorder.Events).To(Receive(Equal(`Normal ExtensionComponentVersionMaintenance Extension "shoot-traefik" component "traefik": Updated version from "3.1.0" to "3.1.1". Reason: Extension component version expired - force update required.`)))
 		})
 	})
 

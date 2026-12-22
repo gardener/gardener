@@ -217,6 +217,8 @@ Consequently, to ensure that `ExposureClass`es in-use are always present in the 
 The controller computes the current classification of each version from its lifecycle and writes it to `.status.components[].versions[]`. It is the only writer of the status.
 It requeues the `ExtensionProfile` when the next lifecycle stage starts.
 
+The `ExtensionProfileValidator` admission plugin of the `gardener-apiserver` ensures that `ExtensionProfile`s in use stay in the system: it rejects the deletion of an `ExtensionProfile` and the removal of a version from it as long as a `Shoot` still pins that version.
+
 ### [`Gardenlet` Controller](../../pkg/controllermanager/controller/gardenlet)
 
 The `Gardenlet` controller sets an owner reference on each `Gardenlet` resource (`seedmanagement.gardener.cloud`) pointing at the object it belongs to, so that the `Gardenlet` is garbage-collected together with its owner.

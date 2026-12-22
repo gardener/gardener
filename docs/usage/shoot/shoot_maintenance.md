@@ -91,7 +91,7 @@ Gardener creates events with the type `ExtensionComponentVersionMaintenance` on 
 
 ```text
 LAST SEEN   TYPE      REASON                                 OBJECT          MESSAGE
-30m         Normal    ExtensionComponentVersionMaintenance   shoot/local     Extension component "shoot-traefik/traefik": Updated version from "3.1.4" to "3.1.7". Reason: Automatic update of the extension component version is configured (update strategy: patch).
+30m         Normal    ExtensionComponentVersionMaintenance   shoot/local     Extension "shoot-traefik" component "traefik": Updated version from "3.1.4" to "3.1.7". Reason: Automatic update of the extension component version is configured (update strategy: patch).
 ```
 
 ## Automatic Credentials Rotation

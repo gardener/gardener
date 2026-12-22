@@ -18,15 +18,16 @@ import (
 	"github.com/gardener/gardener/pkg/controllermanager/controller/shoot/maintenance/helper"
 )
 
-// extensionComponentKey returns the key used for the maintenance results of an extension component.
-func extensionComponentKey(extensionType, componentName string) string {
-	return extensionType + "/" + componentName
+// extensionComponentKey identifies an extension component in the maintenance results.
+type extensionComponentKey struct {
+	extensionType string
+	componentName string
 }
 
 // maintainExtensionComponentVersions updates the pinned extension component versions of the shoot if necessary. It
 // must run after the machine image and Kubernetes maintenance since it evaluates the already maintained shoot.
-func (r *Reconciler) maintainExtensionComponentVersions(ctx context.Context, log logr.Logger, shoot *gardencorev1beta1.Shoot) map[string]updateResult {
-	maintenanceResults := make(map[string]updateResult)
+func (r *Reconciler) maintainExtensionComponentVersions(ctx context.Context, log logr.Logger, shoot *gardencorev1beta1.Shoot) map[extensionComponentKey]updateResult {
+	maintenanceResults := make(map[extensionComponentKey]updateResult)
 
 	for i := range shoot.Spec.Extensions {
 		extension := &shoot.Spec.Extensions[i]
@@ -43,7 +44,7 @@ func (r *Reconciler) maintainExtensionComponentVersions(ctx context.Context, log
 
 			for _, component := range extension.Components {
 				if component.Version != nil {
-					maintenanceResults[extensionComponentKey(extension.Type, component.Name)] = updateResult{description: description, reason: "Extension component version maintenance"}
+					maintenanceResults[extensionComponentKey{extensionType: extension.Type, componentName: component.Name}] = updateResult{description: description, reason: "Extension component version maintenance"}
 				}
 			}
 			continue
@@ -61,7 +62,7 @@ func (r *Reconciler) maintainExtensionComponentVersions(ctx context.Context, log
 				continue
 			}
 
-			key := extensionComponentKey(extension.Type, component.Name)
+			key := extensionComponentKey{extensionType: extension.Type, componentName: component.Name}
 			maintenanceResults[key] = *result
 			if !result.isSuccessful {
 				componentLog.Info("Maintenance of extension component version failed", "reason", result.reason, "error", result.description)
@@ -92,31 +93,26 @@ func (r *Reconciler) maintainExtensionComponentVersion(ctx context.Context, log 
 	enabled, strategy := effectiveExtensionAutoUpdate(extensionProfile, profileComponent, extension, component)
 	strategySupported := slices.Contains(supportedExtensionUpdateStrategies(extensionProfile, profileComponent), strategy)
 
-	var reason string
-	isExpired := true
-	if version := findExtensionVersion(profileComponent, currentVersion); version == nil {
-		reason = "Version does not exist in ExtensionProfile - force update required"
-	} else if v1beta1helper.VersionIsExpired(v1beta1helper.ExtensionVersionToExpirableVersion(*version)) {
-		reason = "Extension component version expired - force update required"
+	reason, forceUpdate := extensionComponentUpdateReason(profileComponent, currentVersion, strategy)
+	if forceUpdate {
+		// Expired versions are force-updated regardless of the auto-update configuration. The configured strategy is only
+		// honoured if auto-update is enabled and the strategy is supported, otherwise the smallest possible step is taken.
+		if !enabled || !strategySupported {
+			strategy = gardencorev1beta1.UpdateStrategyPatch
+		}
 	} else {
-		isExpired = false
-		reason = fmt.Sprintf("Automatic update of the extension component version is configured (update strategy: %s)", strategy)
+		if !enabled {
+			return nil, ""
+		}
+		if !strategySupported {
+			return &updateResult{
+				description: fmt.Sprintf("update strategy %q is not supported by ExtensionProfile %q", strategy, extensionProfile.Name),
+				reason:      reason,
+			}, ""
+		}
 	}
 
-	switch {
-	case isExpired && (!enabled || !strategySupported):
-		// Expired versions are force-updated even if auto-update is disabled, staying within the patch boundary first.
-		strategy = gardencorev1beta1.UpdateStrategyPatch
-	case !enabled:
-		return nil, ""
-	case !strategySupported:
-		return &updateResult{
-			description: fmt.Sprintf("update strategy %q is not supported by ExtensionProfile %q", strategy, extensionProfile.Name),
-			reason:      reason,
-		}, ""
-	}
-
-	targetVersion, err := determineExtensionComponentVersion(currentVersion, r.extensionComponentCandidates(ctx, log, shoot, profileComponent), strategy, isExpired)
+	targetVersion, err := determineExtensionComponentVersion(currentVersion, r.extensionComponentCandidates(ctx, log, shoot, profileComponent), strategy, forceUpdate)
 	if err != nil {
 		return &updateResult{
 			description: fmt.Sprintf("failed to determine the target version: %v", err),
@@ -133,6 +129,19 @@ func (r *Reconciler) maintainExtensionComponentVersion(ctx context.Context, log 
 		reason:       reason,
 		isSuccessful: true,
 	}, targetVersion
+}
+
+// extensionComponentUpdateReason returns the reason for updating the given version and whether the update is forced,
+// i.e. whether the version is expired or not offered by the ExtensionProfile (anymore).
+func extensionComponentUpdateReason(profileComponent *gardencorev1beta1.ExtensionProfileComponent, currentVersion string, strategy gardencorev1beta1.UpdateStrategy) (string, bool) {
+	version := findExtensionVersion(profileComponent, currentVersion)
+	if version == nil {
+		return "Version does not exist in ExtensionProfile - force update required", true
+	}
+	if v1beta1helper.VersionIsExpired(v1beta1helper.ExtensionVersionToExpirableVersion(*version)) {
+		return "Extension component version expired - force update required", true
+	}
+	return fmt.Sprintf("Automatic update of the extension component version is configured (update strategy: %s)", strategy), false
 }
 
 // extensionComponentCandidates returns the versions of the component which qualify as update target, i.e. which are
@@ -170,12 +179,12 @@ func (r *Reconciler) checkExtensionVersionCompatibility(ctx context.Context, sho
 	for _, validation := range version.Compatibility.Validations {
 		compiled, err := r.CELCompiler.Compile(validation.Rule)
 		if err != nil {
-			return err
+			return fmt.Errorf("failed to compile compatibility rule %q: %w", validation.Rule, err)
 		}
 
 		ok, err := compiled.EvalBool(ctx, shoot)
 		if err != nil {
-			return err
+			return fmt.Errorf("failed to evaluate compatibility rule %q: %w", validation.Rule, err)
 		}
 		if !ok {
 			return fmt.Errorf("compatibility rule %q is not satisfied", validation.Rule)
@@ -186,35 +195,33 @@ func (r *Reconciler) checkExtensionVersionCompatibility(ctx context.Context, sho
 }
 
 // determineExtensionComponentVersion returns the highest candidate version within the boundary of the given update
-// strategy. An expired version is force-updated to the highest patch of the next higher minor version if there is no
-// candidate within the strategy boundary. It returns an empty string if the current version is already the latest.
-func determineExtensionComponentVersion(currentVersion string, candidates []gardencorev1beta1.ExpirableVersion, strategy gardencorev1beta1.UpdateStrategy, isExpired bool) (string, error) {
-	getHigherVersionAutoUpdate := map[gardencorev1beta1.UpdateStrategy]helper.GetHigherVersion{
+// strategy. If the update is forced and there is no candidate within the strategy boundary, the version is updated to the
+// highest candidate of the next higher minor version, or, if there is none, of the next higher major version. It returns
+// an empty string if no update is required.
+func determineExtensionComponentVersion(currentVersion string, candidates []gardencorev1beta1.ExpirableVersion, strategy gardencorev1beta1.UpdateStrategy, forceUpdate bool) (string, error) {
+	getHigherVersions := []helper.GetHigherVersion{map[gardencorev1beta1.UpdateStrategy]helper.GetHigherVersion{
 		gardencorev1beta1.UpdateStrategyPatch: v1beta1helper.GetLatestVersionForPatchAutoUpdate,
 		gardencorev1beta1.UpdateStrategyMinor: v1beta1helper.GetLatestVersionForMinorAutoUpdate,
 		gardencorev1beta1.UpdateStrategyMajor: v1beta1helper.GetOverallLatestVersionForAutoUpdate,
-	}[strategy]
-
-	found, version, err := getHigherVersionAutoUpdate(candidates, currentVersion)
-	if err != nil {
-		return "", err
-	}
-	if found {
-		return version, nil
-	}
-	if !isExpired {
-		return "", nil
+	}[strategy]}
+	if forceUpdate {
+		getHigherVersions = append(getHigherVersions, v1beta1helper.GetVersionForForcefulUpdateToNextHigherMinor, v1beta1helper.GetVersionForForcefulUpdateToNextHigherMajor)
 	}
 
-	found, version, err = v1beta1helper.GetVersionForForcefulUpdateToNextHigherMinor(candidates, currentVersion)
-	if err != nil {
-		return "", err
-	}
-	if !found {
-		return "", fmt.Errorf("cannot perform forceful update of expired version %q, no supported and compatible version found in ExtensionProfile", currentVersion)
+	for _, getHigherVersion := range getHigherVersions {
+		found, version, err := getHigherVersion(candidates, currentVersion)
+		if err != nil {
+			return "", err
+		}
+		if found {
+			return version, nil
+		}
 	}
 
-	return version, nil
+	if forceUpdate {
+		return "", fmt.Errorf("cannot perform forceful update of version %q, no supported and compatible higher version found in ExtensionProfile", currentVersion)
+	}
+	return "", nil
 }
 
 // findExtensionVersion returns the version entry of the component, or nil if it does not exist.

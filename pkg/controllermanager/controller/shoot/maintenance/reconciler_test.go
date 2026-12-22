@@ -2443,7 +2443,7 @@ var _ = Describe("Shoot Maintenance", func() {
 			workerK8s       map[string]updateResult
 			workerImage     map[string]updateResult
 			credentials     map[string]updateResult
-			extensions      map[string]updateResult
+			extensions      map[extensionComponentKey]updateResult
 			operations      []string
 			expectedDesc    string
 			expectedFailure string
@@ -2520,15 +2520,15 @@ var _ = Describe("Shoot Maintenance", func() {
 			),
 			Entry("successful extension component update",
 				entry{
-					extensions:   map[string]updateResult{"shoot-traefik/traefik": {isSuccessful: true, description: `Updated version from "3.1.0" to "3.1.1"`, reason: "Automatic update of the extension component version is configured (update strategy: patch)"}},
-					expectedDesc: `All maintenance operations successful. Extension component "shoot-traefik/traefik": Updated version from "3.1.0" to "3.1.1". Reason: Automatic update of the extension component version is configured (update strategy: patch)`,
+					extensions:   map[extensionComponentKey]updateResult{{extensionType: "shoot-traefik", componentName: "traefik"}: {isSuccessful: true, description: `Updated version from "3.1.0" to "3.1.1"`, reason: "Automatic update of the extension component version is configured (update strategy: patch)"}},
+					expectedDesc: `All maintenance operations successful. Extension "shoot-traefik" component "traefik": Updated version from "3.1.0" to "3.1.1". Reason: Automatic update of the extension component version is configured (update strategy: patch)`,
 				},
 			),
 			Entry("failed extension component update",
 				entry{
-					extensions:      map[string]updateResult{"shoot-traefik/traefik": {isSuccessful: false, description: "no suitable version found", reason: "Extension component version expired - force update required"}},
-					expectedDesc:    `(0/1) maintenance operations successful. Extension component "shoot-traefik/traefik": version maintenance failed. Reason for update: Extension component version expired - force update required`,
-					expectedFailure: `Extension component "shoot-traefik/traefik": version maintenance failure due to: no suitable version found`,
+					extensions:      map[extensionComponentKey]updateResult{{extensionType: "shoot-traefik", componentName: "traefik"}: {isSuccessful: false, description: "no suitable version found", reason: "Extension component version expired - force update required"}},
+					expectedDesc:    `(0/1) maintenance operations successful. Extension "shoot-traefik" component "traefik": version maintenance failed. Reason for update: Extension component version expired - force update required`,
+					expectedFailure: `Extension "shoot-traefik" component "traefik": version maintenance failure due to: no suitable version found`,
 				},
 			),
 			Entry("multiple operations",

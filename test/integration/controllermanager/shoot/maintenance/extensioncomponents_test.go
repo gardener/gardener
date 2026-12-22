@@ -132,7 +132,11 @@ var _ = Describe("Shoot Maintenance controller extension component tests", func(
 		})
 
 		By("Create Shoot")
-		Expect(testClient.Create(ctx, shoot)).To(Succeed())
+		// The ExtensionProfile admission plugin looks up the ExtensionProfile via an informer cache, which might not have
+		// observed the ExtensionProfile creation yet, hence retry.
+		Eventually(func() error {
+			return testClient.Create(ctx, shoot)
+		}).Should(Succeed())
 		log.Info("Created shoot for test", "shoot", client.ObjectKeyFromObject(shoot))
 
 		DeferCleanup(func() {
@@ -253,7 +257,7 @@ var _ = Describe("Shoot Maintenance controller extension component tests", func(
 
 				Expect(componentVersion()).To(Equal("3.2.0"))
 				expectLastMaintenance(shoot, gardencorev1beta1.LastOperationStateFailed, "version maintenance failed")
-				Expect(shoot.Status.LastMaintenance.FailureReason).To(PointTo(ContainSubstring(`cannot perform forceful update of expired version "3.2.0"`)))
+				Expect(shoot.Status.LastMaintenance.FailureReason).To(PointTo(ContainSubstring(`cannot perform forceful update of version "3.2.0"`)))
 			})
 		})
 	})
