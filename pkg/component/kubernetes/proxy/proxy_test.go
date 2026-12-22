@@ -37,7 +37,6 @@ import (
 	retryfake "github.com/gardener/gardener/pkg/utils/retry/fake"
 	"github.com/gardener/gardener/pkg/utils/test"
 	. "github.com/gardener/gardener/pkg/utils/test/matchers"
-	versionutils "github.com/gardener/gardener/pkg/utils/version"
 )
 
 var _ = Describe("KubeProxy", func() {
@@ -566,11 +565,6 @@ echo "${KUBE_PROXY_MODE}" >"$1"
 					}
 				}
 
-				kubeProxyContainerLogVerbosity := 2
-				if k8sGreaterEqual1330Less1336, _ := versionutils.CheckVersionMeetsConstraint(pool.KubernetesVersion.String(), ">= 1.33.0, < 1.33.6"); k8sGreaterEqual1330Less1336 {
-					kubeProxyContainerLogVerbosity = 1
-				}
-
 				baseCommand := []string{"/usr/local/bin/kube-proxy", "--config=/var/lib/kube-proxy-config/config.yaml"}
 				if pool.ControlPlane {
 					baseCommand = append(baseCommand, "--master=https://localhost:443")
@@ -613,7 +607,7 @@ echo "${KUBE_PROXY_MODE}" >"$1"
 							Spec: corev1.PodSpec{
 								Containers: []corev1.Container{
 									{
-										Command:         append(baseCommand, fmt.Sprintf("--v=%d", kubeProxyContainerLogVerbosity)),
+										Command:         append(baseCommand, fmt.Sprintf("--v=%d", 2)),
 										Image:           pool.Image,
 										ImagePullPolicy: corev1.PullIfNotPresent,
 										Name:            "kube-proxy",
