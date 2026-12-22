@@ -43,7 +43,6 @@ import (
 	fakesecretsmanager "github.com/gardener/gardener/pkg/utils/secrets/manager/fake"
 	"github.com/gardener/gardener/pkg/utils/test"
 	. "github.com/gardener/gardener/pkg/utils/test/matchers"
-	"github.com/gardener/gardener/pkg/utils/version"
 )
 
 var _ = Describe("GardenerAPIServer", func() {
@@ -105,12 +104,12 @@ var _ = Describe("GardenerAPIServer", func() {
 			}
 		}
 		serviceVirtual                   *corev1.Service
-		endpointsResources               []client.Object
 		clusterRole                      *rbacv1.ClusterRole
 		clusterRoleBinding               *rbacv1.ClusterRoleBinding
 		clusterRoleBindingAuthDelegation *rbacv1.ClusterRoleBinding
 		roleBindingAuthReader            *rbacv1.RoleBinding
 		serviceMonitor                   *monitoringv1.ServiceMonitor
+		endpointSlice                    *discoveryv1.EndpointSlice
 	)
 
 	BeforeEach(func() {
@@ -550,7 +549,7 @@ var _ = Describe("GardenerAPIServer", func() {
 				}},
 			},
 		}
-		endpointSlice := &discoveryv1.EndpointSlice{
+		endpointSlice = &discoveryv1.EndpointSlice{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      "gardener-apiserver",
 				Namespace: "kube-system",
@@ -569,30 +568,7 @@ var _ = Describe("GardenerAPIServer", func() {
 				Addresses: []string{clusterIP},
 			}},
 		}
-		endpoints := &corev1.Endpoints{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      "gardener-apiserver",
-				Namespace: "kube-system",
-				Labels: map[string]string{
-					"app":  "gardener",
-					"role": "apiserver",
-				},
-			},
-			Subsets: []corev1.EndpointSubset{{
-				Ports: []corev1.EndpointPort{{
-					Port:     443,
-					Protocol: corev1.ProtocolTCP,
-				}},
-				Addresses: []corev1.EndpointAddress{{
-					IP: clusterIP,
-				}},
-			}},
-		}
-		if version.ConstraintK8sGreaterEqual134.Check(values.TargetVersion) {
-			endpointsResources = []client.Object{endpointSlice}
-		} else {
-			endpointsResources = []client.Object{endpoints, endpointSlice}
-		}
+
 		clusterRole = &rbacv1.ClusterRole{
 			ObjectMeta: metav1.ObjectMeta{
 				Name: "gardener.cloud:system:apiserver",
@@ -1492,8 +1468,8 @@ kubeConfigFile: /etc/kubernetes/admission-kubeconfigs/validatingadmissionwebhook
 						clusterRoleBinding,
 						clusterRoleBindingAuthDelegation,
 						roleBindingAuthReader,
+						endpointSlice,
 					}
-					expectedVirtualObjects = append(expectedVirtualObjects, endpointsResources...)
 					Expect(managedResourceVirtual).To(consistOf(expectedVirtualObjects...))
 					Expect(managedResourceSecretVirtual.Type).To(Equal(corev1.SecretTypeOpaque))
 					Expect(managedResourceSecretVirtual.Immutable).To(Equal(new(true)))
