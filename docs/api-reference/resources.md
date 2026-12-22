@@ -37,7 +37,7 @@ ManagedResource describes a list of managed resources.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -110,7 +110,7 @@ string
 <td>
 <code>secretRefs</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#localobjectreference-v1-core">LocalObjectReference</a> array
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#localobjectreference-v1-core">LocalObjectReference</a> array
 </em>
 </td>
 <td>
@@ -169,7 +169,7 @@ boolean
 <td>
 <code>equivalences</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#groupkind-v1-meta">GroupKind</a> array
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#groupkind-v1-meta">GroupKind</a> array
 </em>
 </td>
 <td>
@@ -329,7 +329,7 @@ string
 <td>
 <code>uid</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#uid-types-pkg">UID</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#uid-types-pkg">UID</a>
 </em>
 </td>
 <td>

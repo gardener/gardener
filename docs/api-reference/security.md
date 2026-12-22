@@ -92,7 +92,7 @@ string
 <td>
 <code>uid</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#uid-types-pkg">UID</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#uid-types-pkg">UID</a>
 </em>
 </td>
 <td>
@@ -125,7 +125,7 @@ CredentialsBinding represents a binding to credentials in the same or another na
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -147,7 +147,7 @@ Refer to the Kubernetes API documentation for the fields of the <code>metadata</
 <td>
 <code>credentialsRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectreference-v1-core">ObjectReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectreference-v1-core">ObjectReference</a>
 </em>
 </td>
 <td>
@@ -158,7 +158,7 @@ Refer to the Kubernetes API documentation for the fields of the <code>metadata</
 <td>
 <code>quotas</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectreference-v1-core">ObjectReference</a> array
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectreference-v1-core">ObjectReference</a> array
 </em>
 </td>
 <td>
@@ -244,7 +244,7 @@ string
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -278,7 +278,7 @@ TokenRequest is a resource that is used to request WorkloadIdentity tokens.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -398,7 +398,7 @@ string
 <td>
 <code>expirationTimestamp</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -435,7 +435,7 @@ seed or runtime cluster, that make use of identity federation inspired by the OI
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>

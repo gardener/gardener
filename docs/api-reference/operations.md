@@ -37,7 +37,7 @@ Bastion holds details about an SSH bastion for a shoot cluster.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -97,7 +97,7 @@ BastionIngressPolicy represents an ingress policy for SSH bastion hosts.
 <td>
 <code>ipBlock</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#ipblock-v1-networking">IPBlock</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#ipblock-v1-networking">IPBlock</a>
 </em>
 </td>
 <td>
@@ -231,7 +231,7 @@ BastionSpec is the specification of a Bastion.
 <td>
 <code>shootRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#localobjectreference-v1-core">LocalObjectReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#localobjectreference-v1-core">LocalObjectReference</a>
 </em>
 </td>
 <td>
@@ -326,7 +326,7 @@ BastionStatus holds the most recently observed status of the Bastion.
 <td>
 <code>ingress</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#loadbalanceringress-v1-core">LoadBalancerIngress</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#loadbalanceringress-v1-core">LoadBalancerIngress</a>
 </em>
 </td>
 <td>
@@ -350,7 +350,7 @@ Condition array
 <td>
 <code>lastHeartbeatTimestamp</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -362,7 +362,7 @@ Condition array
 <td>
 <code>expirationTimestamp</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>

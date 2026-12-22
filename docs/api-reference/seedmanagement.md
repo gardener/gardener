@@ -60,7 +60,7 @@ Gardenlet represents a Gardenlet configuration for an unmanaged seed.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -133,7 +133,7 @@ GardenletConfig specifies gardenlet deployment parameters and the GardenletConfi
 <td>
 <code>config</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -244,7 +244,7 @@ string
 <td>
 <code>resources</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#resourcerequirements-v1-core">ResourceRequirements</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#resourcerequirements-v1-core">ResourceRequirements</a>
 </em>
 </td>
 <td>
@@ -280,7 +280,7 @@ object (keys:string, values:string)
 <td>
 <code>additionalVolumes</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#volume-v1-core">Volume</a> array
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#volume-v1-core">Volume</a> array
 </em>
 </td>
 <td>
@@ -292,7 +292,7 @@ object (keys:string, values:string)
 <td>
 <code>additionalVolumeMounts</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#volumemount-v1-core">VolumeMount</a> array
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#volumemount-v1-core">VolumeMount</a> array
 </em>
 </td>
 <td>
@@ -304,7 +304,7 @@ object (keys:string, values:string)
 <td>
 <code>env</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#envvar-v1-core">EnvVar</a> array
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#envvar-v1-core">EnvVar</a> array
 </em>
 </td>
 <td>
@@ -316,7 +316,7 @@ object (keys:string, values:string)
 <td>
 <code>tolerations</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#toleration-v1-core">Toleration</a> array
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#toleration-v1-core">Toleration</a> array
 </em>
 </td>
 <td>
@@ -452,7 +452,7 @@ string
 <td>
 <code>resources</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#resourcerequirements-v1-core">ResourceRequirements</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#resourcerequirements-v1-core">ResourceRequirements</a>
 </em>
 </td>
 <td>
@@ -488,7 +488,7 @@ object (keys:string, values:string)
 <td>
 <code>additionalVolumes</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#volume-v1-core">Volume</a> array
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#volume-v1-core">Volume</a> array
 </em>
 </td>
 <td>
@@ -500,7 +500,7 @@ object (keys:string, values:string)
 <td>
 <code>additionalVolumeMounts</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#volumemount-v1-core">VolumeMount</a> array
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#volumemount-v1-core">VolumeMount</a> array
 </em>
 </td>
 <td>
@@ -512,7 +512,7 @@ object (keys:string, values:string)
 <td>
 <code>env</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#envvar-v1-core">EnvVar</a> array
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#envvar-v1-core">EnvVar</a> array
 </em>
 </td>
 <td>
@@ -524,7 +524,7 @@ object (keys:string, values:string)
 <td>
 <code>tolerations</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#toleration-v1-core">Toleration</a> array
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#toleration-v1-core">Toleration</a> array
 </em>
 </td>
 <td>
@@ -632,7 +632,7 @@ GardenletSpec specifies gardenlet deployment parameters and the configuration us
 <td>
 <code>config</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -644,7 +644,7 @@ GardenletSpec specifies gardenlet deployment parameters and the configuration us
 <td>
 <code>kubeconfigSecretRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#localobjectreference-v1-core">LocalObjectReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#localobjectreference-v1-core">LocalObjectReference</a>
 </em>
 </td>
 <td>
@@ -757,7 +757,7 @@ string
 <td>
 <code>pullPolicy</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#pullpolicy-v1-core">PullPolicy</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#pullpolicy-v1-core">PullPolicy</a>
 </em>
 </td>
 <td>
@@ -803,7 +803,7 @@ ManagedSeed represents a Shoot that is registered as Seed.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -860,7 +860,7 @@ ManagedSeedSet represents a set of identical ManagedSeeds.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -933,7 +933,7 @@ integer
 <td>
 <code>selector</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#labelselector-v1-meta">LabelSelector</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#labelselector-v1-meta">LabelSelector</a>
 </em>
 </td>
 <td>
@@ -1272,7 +1272,7 @@ ManagedSeedTemplate is a template for creating a ManagedSeed object.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -1343,7 +1343,7 @@ string
 <td>
 <code>since</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>

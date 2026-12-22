@@ -73,7 +73,7 @@ BackupBucket is a specification for backup bucket.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -156,7 +156,7 @@ string
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -179,7 +179,7 @@ string
 <td>
 <code>secretRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#secretreference-v1-core">SecretReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#secretreference-v1-core">SecretReference</a>
 </em>
 </td>
 <td>
@@ -216,7 +216,7 @@ BackupBucketStatus is the status for an BackupBucket resource.
 <td>
 <code>providerStatus</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -276,7 +276,7 @@ integer
 <td>
 <code>state</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -300,7 +300,7 @@ NamedResourceReference array
 <td>
 <code>generatedSecretRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#secretreference-v1-core">SecretReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#secretreference-v1-core">SecretReference</a>
 </em>
 </td>
 <td>
@@ -334,7 +334,7 @@ BackupEntry is a specification for backup Entry.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -417,7 +417,7 @@ string
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -429,7 +429,7 @@ string
 <td>
 <code>backupBucketProviderStatus</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -463,7 +463,7 @@ string
 <td>
 <code>secretRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#secretreference-v1-core">SecretReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#secretreference-v1-core">SecretReference</a>
 </em>
 </td>
 <td>
@@ -500,7 +500,7 @@ BackupEntryStatus is the status for an BackupEntry resource.
 <td>
 <code>providerStatus</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -560,7 +560,7 @@ integer
 <td>
 <code>state</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -607,7 +607,7 @@ to provide SSH access to shoot nodes.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -667,7 +667,7 @@ BastionIngressPolicy represents an ingress policy for SSH bastion hosts.
 <td>
 <code>ipBlock</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#ipblock-v1-networking">IPBlock</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#ipblock-v1-networking">IPBlock</a>
 </em>
 </td>
 <td>
@@ -824,7 +824,7 @@ string
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -896,7 +896,7 @@ BastionStatus holds the most recently observed status of the Bastion.
 <td>
 <code>providerStatus</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -956,7 +956,7 @@ integer
 <td>
 <code>state</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -980,7 +980,7 @@ NamedResourceReference array
 <td>
 <code>ingress</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#loadbalanceringress-v1-core">LoadBalancerIngress</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#loadbalanceringress-v1-core">LoadBalancerIngress</a>
 </em>
 </td>
 <td>
@@ -1018,7 +1018,7 @@ CARotation contains information about the certificate authority credential rotat
 <td>
 <code>lastInitiationTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -1146,7 +1146,7 @@ config spec. It contains a reference to a secret as the result may contain confi
 <td>
 <code>secretRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#secretreference-v1-core">SecretReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#secretreference-v1-core">SecretReference</a>
 </em>
 </td>
 <td>
@@ -1179,7 +1179,7 @@ Cluster is a specification for a Cluster resource.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -1251,7 +1251,7 @@ string
 <td>
 <code>scaleDownUnneededTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -1263,7 +1263,7 @@ string
 <td>
 <code>scaleDownUnreadyTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -1275,7 +1275,7 @@ string
 <td>
 <code>maxNodeProvisionTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -1313,7 +1313,7 @@ ClusterSpec is the spec for a Cluster resource.
 <td>
 <code>cloudProfile</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -1324,7 +1324,7 @@ ClusterSpec is the spec for a Cluster resource.
 <td>
 <code>seed</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -1336,7 +1336,7 @@ ClusterSpec is the spec for a Cluster resource.
 <td>
 <code>shoot</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -1369,7 +1369,7 @@ ContainerRuntime is a specification for a container runtime resource.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -1452,7 +1452,7 @@ string
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -1512,7 +1512,7 @@ ContainerRuntimeStatus is the status for a ContainerRuntime resource.
 <td>
 <code>providerStatus</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -1572,7 +1572,7 @@ integer
 <td>
 <code>state</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -1633,7 +1633,7 @@ string
 <td>
 <code>selector</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#labelselector-v1-meta">LabelSelector</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#labelselector-v1-meta">LabelSelector</a>
 </em>
 </td>
 <td>
@@ -1727,7 +1727,7 @@ ControlPlane is a specification for a ControlPlane resource.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -1798,7 +1798,7 @@ string
 <td>
 <code>addresses</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#nodeaddress-v1-core">NodeAddress</a> array
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#nodeaddress-v1-core">NodeAddress</a> array
 </em>
 </td>
 <td>
@@ -1858,7 +1858,7 @@ string
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -1870,7 +1870,7 @@ string
 <td>
 <code>infrastructureProviderStatus</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -1893,7 +1893,7 @@ string
 <td>
 <code>secretRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#secretreference-v1-core">SecretReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#secretreference-v1-core">SecretReference</a>
 </em>
 </td>
 <td>
@@ -1930,7 +1930,7 @@ ControlPlaneStatus is the status of a ControlPlane resource.
 <td>
 <code>providerStatus</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -1990,7 +1990,7 @@ integer
 <td>
 <code>state</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -2086,7 +2086,7 @@ DNSRecord is a specification for a DNSRecord resource.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -2169,7 +2169,7 @@ string
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -2181,7 +2181,7 @@ string
 <td>
 <code>secretRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#secretreference-v1-core">SecretReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#secretreference-v1-core">SecretReference</a>
 </em>
 </td>
 <td>
@@ -2287,7 +2287,7 @@ DNSRecordStatus is the status of a DNSRecord resource.
 <td>
 <code>providerStatus</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -2347,7 +2347,7 @@ integer
 <td>
 <code>state</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -2518,7 +2518,7 @@ string
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -2556,7 +2556,7 @@ DefaultStatus contains common status fields for every extension resource.
 <td>
 <code>providerStatus</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -2616,7 +2616,7 @@ integer
 <td>
 <code>state</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -2710,7 +2710,7 @@ Extension is a specification for a Extension resource.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -2807,7 +2807,7 @@ string
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -2868,7 +2868,7 @@ string
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -2918,7 +2918,7 @@ ExtensionStatus is the status for a Extension resource.
 <td>
 <code>providerStatus</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -2978,7 +2978,7 @@ integer
 <td>
 <code>state</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -3475,7 +3475,7 @@ Infrastructure is a specification for cloud provider infrastructure.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -3558,7 +3558,7 @@ string
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -3581,7 +3581,7 @@ string
 <td>
 <code>secretRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#secretreference-v1-core">SecretReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#secretreference-v1-core">SecretReference</a>
 </em>
 </td>
 <td>
@@ -3630,7 +3630,7 @@ InfrastructureStatus is the status for an Infrastructure resource.
 <td>
 <code>providerStatus</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -3690,7 +3690,7 @@ integer
 <td>
 <code>state</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -3967,7 +3967,7 @@ Network is the specification for cluster networking.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -4050,7 +4050,7 @@ string
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -4122,7 +4122,7 @@ NetworkStatus is the status for an Network resource.
 <td>
 <code>providerStatus</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -4182,7 +4182,7 @@ integer
 <td>
 <code>state</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -4312,7 +4312,7 @@ OperatingSystemConfig is a specification for a OperatingSystemConfig resource
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -4409,7 +4409,7 @@ string
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -4506,7 +4506,7 @@ OperatingSystemConfigStatus is the status for a OperatingSystemConfig resource.
 <td>
 <code>providerStatus</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -4566,7 +4566,7 @@ integer
 <td>
 <code>state</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -4687,7 +4687,7 @@ string array
 <td>
 <code>values</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#json-v1-apiextensions-k8s-io">JSON</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#json-v1-apiextensions-k8s-io">JSON</a>
 </em>
 </td>
 <td>
@@ -4891,7 +4891,7 @@ SelfHostedShootExposure contains the configuration for the exposure of a self-ho
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -4974,7 +4974,7 @@ string
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -4986,7 +4986,7 @@ string
 <td>
 <code>credentialsRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectreference-v1-core">ObjectReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectreference-v1-core">ObjectReference</a>
 </em>
 </td>
 <td>
@@ -5046,7 +5046,7 @@ SelfHostedShootExposureStatus is the status for an SelfHostedShootExposure resou
 <td>
 <code>providerStatus</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -5106,7 +5106,7 @@ integer
 <td>
 <code>state</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -5130,7 +5130,7 @@ NamedResourceReference array
 <td>
 <code>ingress</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#loadbalanceringress-v1-core">LoadBalancerIngress</a> array
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#loadbalanceringress-v1-core">LoadBalancerIngress</a> array
 </em>
 </td>
 <td>
@@ -5168,7 +5168,7 @@ ServiceAccountKeyRotation contains information about the service account key cre
 <td>
 <code>lastInitiationTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -5406,7 +5406,7 @@ Worker is a specification for a Worker resource.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -5488,7 +5488,7 @@ integer
 <td>
 <code>maxSurge</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#intorstring-intstr-util">IntOrString</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#intorstring-intstr-util">IntOrString</a>
 </em>
 </td>
 <td>
@@ -5499,7 +5499,7 @@ integer
 <td>
 <code>maxUnavailable</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#intorstring-intstr-util">IntOrString</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#intorstring-intstr-util">IntOrString</a>
 </em>
 </td>
 <td>
@@ -5534,7 +5534,7 @@ object (keys:string, values:string)
 <td>
 <code>taints</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#taint-v1-core">Taint</a> array
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#taint-v1-core">Taint</a> array
 </em>
 </td>
 <td>
@@ -5592,7 +5592,7 @@ string
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -5604,7 +5604,7 @@ string
 <td>
 <code>userDataSecretRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#secretkeyselector-v1-core">SecretKeySelector</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#secretkeyselector-v1-core">SecretKeySelector</a>
 </em>
 </td>
 <td>
@@ -5808,7 +5808,7 @@ string
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -5820,7 +5820,7 @@ string
 <td>
 <code>infrastructureProviderStatus</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -5843,7 +5843,7 @@ string
 <td>
 <code>secretRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#secretreference-v1-core">SecretReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#secretreference-v1-core">SecretReference</a>
 </em>
 </td>
 <td>
@@ -5903,7 +5903,7 @@ WorkerStatus is the status for a Worker resource.
 <td>
 <code>providerStatus</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -5963,7 +5963,7 @@ integer
 <td>
 <code>state</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -5999,7 +5999,7 @@ NamedResourceReference array
 <td>
 <code>machineDeploymentsLastUpdateTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
