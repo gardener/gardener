@@ -19,7 +19,7 @@ jobs:
 
   component-descriptor:
     if: ${{ github.repository == 'gardener/gardener' }}
-    uses: gardener/cc-utils/.github/workflows/post-build.yaml@e01baed8d4b7da23d1bdbfeaf8c42dae4e421ea6 # 1.2893.0
+    uses: gardener/cc-utils/.github/workflows/post-build.yaml@c727fb89026532bf999bb5b1fe0588270e74bc55 # 1.2897.0
     needs:
       - build
     permissions:
