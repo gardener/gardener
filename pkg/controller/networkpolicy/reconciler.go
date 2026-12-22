@@ -25,7 +25,6 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
 	corednsconstants "github.com/gardener/gardener/pkg/component/networking/coredns/constants"
@@ -53,8 +52,6 @@ type Reconciler struct {
 
 // RuntimeNetworkConfig is the configuration of the networks for the runtime cluster.
 type RuntimeNetworkConfig struct {
-	// IPFamilies specifies the IP protocol versions used in the runtime cluster.
-	IPFamilies []gardencorev1beta1.IPFamily
 	// Nodes are the CIDRs of the node network.
 	Nodes []string
 	// Pods are the CIDRs of the pod network.

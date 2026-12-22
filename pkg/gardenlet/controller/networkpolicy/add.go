@@ -77,7 +77,6 @@ func AddToManager(
 		AdditionalNamespaceSelectors: cfg.AdditionalNamespaceSelectors,
 		Resolver:                     resolver,
 		RuntimeNetworks: networkpolicy.RuntimeNetworkConfig{
-			IPFamilies: networks.IPFamilies,
 			Pods:       []string{networks.Pods},
 			Services:   []string{networks.Services},
 			Nodes:      nodes,
