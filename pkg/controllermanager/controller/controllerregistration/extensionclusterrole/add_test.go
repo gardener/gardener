@@ -111,6 +111,49 @@ var _ = Describe("Add", func() {
 		})
 	})
 
+	Describe("#ControllerInstallationPredicate", func() {
+		var (
+			p                      predicate.Predicate
+			controllerInstallation *gardencorev1beta1.ControllerInstallation
+		)
+
+		BeforeEach(func() {
+			p = reconciler.ControllerInstallationPredicate()
+			controllerInstallation = &gardencorev1beta1.ControllerInstallation{
+				Spec: gardencorev1beta1.ControllerInstallationSpec{SeedRef: &corev1.ObjectReference{Name: "my-seed"}},
+			}
+		})
+
+		It("should return true for create events", func() {
+			Expect(p.Create(event.CreateEvent{Object: controllerInstallation})).To(BeTrue())
+		})
+
+		It("should return true for delete events", func() {
+			Expect(p.Delete(event.DeleteEvent{Object: controllerInstallation})).To(BeTrue())
+		})
+
+		It("should return false for update events which do not change the seed reference", func() {
+			newControllerInstallation := controllerInstallation.DeepCopy()
+			newControllerInstallation.Status.Conditions = []gardencorev1beta1.Condition{{Type: "Installed"}}
+
+			Expect(p.Update(event.UpdateEvent{ObjectOld: controllerInstallation, ObjectNew: newControllerInstallation})).To(BeFalse())
+		})
+
+		It("should return true for update events which set the seed reference", func() {
+			oldControllerInstallation := controllerInstallation.DeepCopy()
+			oldControllerInstallation.Spec.SeedRef = nil
+
+			Expect(p.Update(event.UpdateEvent{ObjectOld: oldControllerInstallation, ObjectNew: controllerInstallation})).To(BeTrue())
+		})
+
+		It("should return true for update events which unset the seed reference", func() {
+			newControllerInstallation := controllerInstallation.DeepCopy()
+			newControllerInstallation.Spec.SeedRef = nil
+
+			Expect(p.Update(event.UpdateEvent{ObjectOld: controllerInstallation, ObjectNew: newControllerInstallation})).To(BeTrue())
+		})
+	})
+
 	Describe("#MapToMatchingClusterRoles", func() {
 		var (
 			ctx                                      = context.Background()
@@ -156,13 +199,11 @@ var _ = Describe("Add", func() {
 		})
 	})
 
-	Describe("#MapControllerInstallationToMatchingClusterRoles", func() {
+	Describe("#MapToAllClusterRoles", func() {
 		var (
 			ctx        = context.Background()
 			log        logr.Logger
 			fakeClient client.Client
-
-			controllerInstallation *gardencorev1beta1.ControllerInstallation
 		)
 
 		BeforeEach(func() {
@@ -178,21 +219,16 @@ var _ = Describe("Add", func() {
 			Expect(fakeClient.Create(ctx, &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{
 				Name:        "clusterRole2",
 				Labels:      map[string]string{"authorization.gardener.cloud/custom-extensions-permissions": "true"},
-				Annotations: map[string]string{"authorization.gardener.cloud/extensions-serviceaccount-selector": `{"matchLabels":{"controllerregistration.core.gardener.cloud/name":"provider-azure"}}`},
+				Annotations: map[string]string{"authorization.gardener.cloud/extensions-serviceaccount-selector": `{"matchLabels":{"foo":"bar"}}`},
 			}})).To(Succeed())
-
-			controllerInstallation = &gardencorev1beta1.ControllerInstallation{
-				ObjectMeta: metav1.ObjectMeta{Name: "provider-aws-abc12"},
-				Spec:       gardencorev1beta1.ControllerInstallationSpec{RegistrationRef: corev1.ObjectReference{Name: "provider-aws"}},
-			}
+			Expect(fakeClient.Create(ctx, &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "clusterRole3"}})).To(Succeed())
 		})
 
-		It("should map to the ClusterRoles whose selector matches the referenced ControllerRegistration", func() {
-			Expect(reconciler.MapControllerInstallationToMatchingClusterRoles(log)(ctx, controllerInstallation)).To(HaveExactElements(reconcile.Request{NamespacedName: types.NamespacedName{Name: "clusterRole1"}}))
-		})
-
-		It("should return nil when the object is not a ControllerInstallation", func() {
-			Expect(reconciler.MapControllerInstallationToMatchingClusterRoles(log)(ctx, &corev1.ServiceAccount{})).To(BeNil())
+		It("should map to all ClusterRoles for custom extension permissions", func() {
+			Expect(reconciler.MapToAllClusterRoles(log)(ctx, &gardencorev1beta1.ControllerInstallation{})).To(HaveExactElements(
+				reconcile.Request{NamespacedName: types.NamespacedName{Name: "clusterRole1"}},
+				reconcile.Request{NamespacedName: types.NamespacedName{Name: "clusterRole2"}},
+			))
 		})
 	})
 })

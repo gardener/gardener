@@ -139,14 +139,17 @@ func (r *Reconciler) computeSubjects(ctx context.Context, log logr.Logger, clust
 // A ServiceAccount is backed by a ControllerInstallation if its name encodes one. Default extension ServiceAccounts
 // encode it via their `extension-shoot--<shootName>--<controllerInstallationName>` or
 // `extension-<controllerInstallationName>` prefix, custom permission ServiceAccounts (only supported in seed
-// namespaces) via their `<name>--extension-<controllerInstallationName>` suffix (both set by gardenlet). The ControllerInstallation must exist
-// and its (immutable) shoot or seed reference must own the ServiceAccount's namespace, so that a gardenlet cannot
-// reference a ControllerInstallation of another shoot or seed.
+// namespaces) via their `<name>--extension-<controllerInstallationName>` suffix (both set by gardenlet). The
+// ControllerInstallation must exist and its shoot or seed reference (which only the gardener-controller-manager may set)
+// must own the ServiceAccount's namespace, so that a gardenlet cannot reference a ControllerInstallation of another shoot
+// or seed.
 //
 // For default extension ServiceAccounts, the selector is additionally re-evaluated against the labels derived from the
 // ControllerInstallation rather than the ServiceAccount's own (forgeable) labels. Custom permission ServiceAccounts are
-// matched by their own labels (the whole point of the feature), which is safe because their name - and thus the backing
-// ControllerInstallation - is set by gardenlet, not by the operator.
+// matched by their own labels (the whole point of the feature). As the gardenlet may set arbitrary labels and name them
+// after any ControllerInstallation of its seed, the selector must additionally pin the ControllerRegistration of the
+// backing ControllerInstallation (gardenlet labels custom permission ServiceAccounts accordingly). Otherwise, a gardenlet
+// could obtain the permissions meant for extensions which are not installed on its seed.
 func (r *Reconciler) serviceAccountMatchesControllerInstallation(ctx context.Context, name, namespace string, labelSelector labels.Selector) (bool, error) {
 	var (
 		controllerInstallationName string
@@ -185,17 +188,21 @@ func (r *Reconciler) serviceAccountMatchesControllerInstallation(ctx context.Con
 		}
 	} else if !seedRefOwnsNamespace(controllerInstallation, namespace) {
 		// This is a default or custom permission extension ServiceAccount in a `seed-<seedName>` namespace. A seed
-		// gardenlet may name its ServiceAccount after any ControllerInstallation, so verify that the (immutable) seed
-		// reference points to the seed owning the namespace. This ensures a gardenlet cannot reference a
+		// gardenlet may name its ServiceAccount after any ControllerInstallation, so verify that the seed reference points
+		// to the seed owning the namespace. This ensures a gardenlet cannot reference a
 		// ControllerInstallation installed on another seed.
 		return false, nil
 	}
 
-	if customPermission {
-		return true, nil
+	selectsDefaultServiceAccount := labelSelector.Matches(labels.Set{v1beta1constants.LabelControllerRegistrationName: controllerInstallation.Spec.RegistrationRef.Name})
+	if !customPermission {
+		return selectsDefaultServiceAccount, nil
 	}
 
-	return labelSelector.Matches(labels.Set{v1beta1constants.LabelControllerRegistrationName: controllerInstallation.Spec.RegistrationRef.Name}), nil
+	// Custom permission ServiceAccounts must not inherit the permissions of ClusterRoles meant for the default extension
+	// ServiceAccount, hence the selector must require custom labels in addition.
+	registrationName, ok := labelSelector.RequiresExactMatch(v1beta1constants.LabelControllerRegistrationName)
+	return ok && registrationName == controllerInstallation.Spec.RegistrationRef.Name && !selectsDefaultServiceAccount, nil
 }
 
 func shootRefOwnsNamespace(controllerInstallation *gardencorev1beta1.ControllerInstallation, shootName, namespace string) bool {

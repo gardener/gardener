@@ -202,11 +202,11 @@ var _ = Describe("Reconciler", func() {
 		})
 	})
 
-	Describe("#SuffixCustomPermissionGardenServiceAccountName", func() {
+	Describe("#MutateCustomPermissionGardenAccessSecret", func() {
 		var (
 			controllerInstallation *gardencorev1beta1.ControllerInstallation
 
-			gardenAccessSecret = func(serviceAccountName string) string {
+			gardenAccessSecret = func(serviceAccountName, serviceAccountLabels string) string {
 				return fmt.Sprintf(`apiVersion: v1
 kind: Secret
 metadata:
@@ -217,54 +217,89 @@ metadata:
     resources.gardener.cloud/class: garden
   annotations:
     serviceaccount.resources.gardener.cloud/name: %s
-`, serviceAccountName)
+    serviceaccount.resources.gardener.cloud/labels: '%s'
+`, serviceAccountName, serviceAccountLabels)
 			}
 
-			serviceAccountNameInSecretData = func(secretData map[string][]byte) string {
+			annotationsInSecretData = func(secretData map[string][]byte) map[string]string {
 				GinkgoHelper()
 
 				objects, err := gardenerutils.ObjectsInSecretData(secretData)
 				Expect(err).NotTo(HaveOccurred())
 				Expect(objects).To(HaveLen(1))
-				return objects[0].(client.Object).GetAnnotations()["serviceaccount.resources.gardener.cloud/name"]
+				return objects[0].(client.Object).GetAnnotations()
 			}
 
-			suffix = func(secretData map[string][]byte) {
-				GinkgoHelper()
-
-				Expect(gardenerutils.MutateObjectsInSecretData(
+			mutate = func(secretData map[string][]byte) error {
+				return gardenerutils.MutateObjectsInSecretData(
 					secretData,
 					"extension-provider-aws-abc12",
 					[]string{corev1.GroupName},
-					reconciler.SuffixCustomPermissionGardenServiceAccountName(controllerInstallation),
-				)).To(Succeed())
+					reconciler.MutateCustomPermissionGardenAccessSecret(controllerInstallation),
+				)
 			}
 		)
 
 		BeforeEach(func() {
 			reconciler = &Reconciler{}
-			controllerInstallation = &gardencorev1beta1.ControllerInstallation{ObjectMeta: metav1.ObjectMeta{Name: "provider-aws-abc12"}}
+			controllerInstallation = &gardencorev1beta1.ControllerInstallation{
+				ObjectMeta: metav1.ObjectMeta{Name: "provider-aws-abc12"},
+				Spec:       gardencorev1beta1.ControllerInstallationSpec{RegistrationRef: corev1.ObjectReference{Name: "provider-aws"}},
+			}
 		})
 
-		It("should suffix a custom permission ServiceAccount name with the ControllerInstallation name", func() {
-			secretData := map[string][]byte{"secret.yaml": []byte(gardenAccessSecret("my-custom-component"))}
+		It("should suffix the ServiceAccount name and add the ControllerRegistration label", func() {
+			secretData := map[string][]byte{"secret.yaml": []byte(gardenAccessSecret("my-custom-component", `{"foo":"bar"}`))}
 
-			suffix(secretData)
-			Expect(serviceAccountNameInSecretData(secretData)).To(Equal("my-custom-component--extension-provider-aws-abc12"))
+			Expect(mutate(secretData)).To(Succeed())
+			Expect(annotationsInSecretData(secretData)).To(And(
+				HaveKeyWithValue("serviceaccount.resources.gardener.cloud/name", "my-custom-component--extension-provider-aws-abc12"),
+				HaveKeyWithValue("serviceaccount.resources.gardener.cloud/labels", `{"controllerregistration.core.gardener.cloud/name":"provider-aws","foo":"bar"}`),
+			))
 		})
 
-		It("should not touch a ServiceAccount name already prefixed with extension-", func() {
-			secretData := map[string][]byte{"secret.yaml": []byte(gardenAccessSecret("extension-provider-aws-abc12"))}
+		It("should add the ControllerRegistration label when no labels are configured", func() {
+			secretData := map[string][]byte{"secret.yaml": []byte(gardenAccessSecret("my-custom-component", ""))}
 
-			suffix(secretData)
-			Expect(serviceAccountNameInSecretData(secretData)).To(Equal("extension-provider-aws-abc12"))
+			Expect(mutate(secretData)).To(Succeed())
+			Expect(annotationsInSecretData(secretData)).To(HaveKeyWithValue("serviceaccount.resources.gardener.cloud/labels", `{"controllerregistration.core.gardener.cloud/name":"provider-aws"}`))
 		})
 
-		It("should be idempotent for an already suffixed ServiceAccount name", func() {
-			secretData := map[string][]byte{"secret.yaml": []byte(gardenAccessSecret("my-custom-component--extension-provider-aws-abc12"))}
+		It("should overwrite a configured ControllerRegistration label", func() {
+			secretData := map[string][]byte{"secret.yaml": []byte(gardenAccessSecret("my-custom-component", `{"controllerregistration.core.gardener.cloud/name":"provider-azure"}`))}
 
-			suffix(secretData)
-			Expect(serviceAccountNameInSecretData(secretData)).To(Equal("my-custom-component--extension-provider-aws-abc12"))
+			Expect(mutate(secretData)).To(Succeed())
+			Expect(annotationsInSecretData(secretData)).To(HaveKeyWithValue("serviceaccount.resources.gardener.cloud/labels", `{"controllerregistration.core.gardener.cloud/name":"provider-aws"}`))
+		})
+
+		It("should not touch a garden access secret whose ServiceAccount name is prefixed with extension-", func() {
+			secretData := map[string][]byte{"secret.yaml": []byte(gardenAccessSecret("extension-provider-aws-abc12", `{"foo":"bar"}`))}
+
+			Expect(mutate(secretData)).To(Succeed())
+			Expect(annotationsInSecretData(secretData)).To(And(
+				HaveKeyWithValue("serviceaccount.resources.gardener.cloud/name", "extension-provider-aws-abc12"),
+				HaveKeyWithValue("serviceaccount.resources.gardener.cloud/labels", `{"foo":"bar"}`),
+			))
+		})
+
+		It("should be idempotent for a ServiceAccount name already suffixed with the ControllerInstallation name", func() {
+			secretData := map[string][]byte{"secret.yaml": []byte(gardenAccessSecret("my-custom-component--extension-provider-aws-abc12", `{"foo":"bar"}`))}
+
+			Expect(mutate(secretData)).To(Succeed())
+			Expect(annotationsInSecretData(secretData)).To(HaveKeyWithValue("serviceaccount.resources.gardener.cloud/name", "my-custom-component--extension-provider-aws-abc12"))
+		})
+
+		It("should suffix a ServiceAccount name already suffixed with another ControllerInstallation name", func() {
+			secretData := map[string][]byte{"secret.yaml": []byte(gardenAccessSecret("my-custom-component--extension-provider-azure-def34", `{"foo":"bar"}`))}
+
+			Expect(mutate(secretData)).To(Succeed())
+			Expect(annotationsInSecretData(secretData)).To(HaveKeyWithValue("serviceaccount.resources.gardener.cloud/name", "my-custom-component--extension-provider-azure-def34--extension-provider-aws-abc12"))
+		})
+
+		It("should fail when the configured labels cannot be parsed", func() {
+			secretData := map[string][]byte{"secret.yaml": []byte(gardenAccessSecret("my-custom-component", `{"foo":"bar}`))}
+
+			Expect(mutate(secretData)).To(MatchError(ContainSubstring("failed unmarshalling ServiceAccount labels")))
 		})
 	})
 
@@ -330,6 +365,17 @@ metadata:
 			Expect(reconciler.DeleteStaleCustomPermissionGardenServiceAccounts(ctx, logr.Discard(), controllerInstallation, seed, secretData)).To(Succeed())
 
 			serviceAccount := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: "my-custom-component", Namespace: "seed-my-seed"}}
+			Expect(gardenClient.Get(ctx, client.ObjectKeyFromObject(serviceAccount), serviceAccount)).To(Succeed())
+		})
+
+		It("should not delete anything for a ServiceAccount name prefixed with extension-", func() {
+			Expect(gardenClient.Create(ctx, &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: "extension-provider-azure-def34", Namespace: "seed-my-seed"}})).To(Succeed())
+
+			secretData := map[string][]byte{"secret.yaml": []byte(gardenAccessSecret("extension-provider-azure-def34--extension-provider-aws-abc12", "seed-my-seed"))}
+
+			Expect(reconciler.DeleteStaleCustomPermissionGardenServiceAccounts(ctx, logr.Discard(), controllerInstallation, seed, secretData)).To(Succeed())
+
+			serviceAccount := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: "extension-provider-azure-def34", Namespace: "seed-my-seed"}}
 			Expect(gardenClient.Get(ctx, client.ObjectKeyFromObject(serviceAccount), serviceAccount)).To(Succeed())
 		})
 	})

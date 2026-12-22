@@ -173,7 +173,7 @@ This reconciler watches three resources in the garden cluster:
 
 - `ClusterRole`s labelled with `authorization.gardener.cloud/custom-extensions-permissions=true`
 - `ServiceAccount`s in seed namespaces, the `garden` namespace, and project namespaces (`garden-*`) matching the selector provided via the `authorization.gardener.cloud/extensions-serviceaccount-selector` annotation of such `ClusterRole`s.
-- `ControllerInstallation`s (to re-evaluate the binding once a `ServiceAccount`'s backing `ControllerInstallation` appears)
+- `ControllerInstallation`s (to re-evaluate the binding once a `ServiceAccount`'s backing `ControllerInstallation` appears, disappears, or its `.spec.seedRef` changes)
 
 Its core task is to maintain a `ClusterRoleBinding` resource referencing the respective `ClusterRole`.
 This gets bound to all extension `ServiceAccount`s whose labels match the selector provided via the `authorization.gardener.cloud/extensions-serviceaccount-selector` annotation of such `ClusterRole`s.
@@ -181,7 +181,7 @@ This gets bound to all extension `ServiceAccount`s whose labels match the select
 
 Before binding a `ServiceAccount`, the reconciler verifies that it is genuinely backed by the `ControllerInstallation` encoded in its name: the `ControllerInstallation` must exist, and its `.spec.shootRef` must point to the shoot owning the namespace (self-hosted shoot case) or its `.spec.seedRef` must point to the seed owning the namespace (seed case).
 For a default extension `ServiceAccount` (named `extension-shoot--<shoot-name>--<controller-installation-name>` in the `garden`/project namespaces, or `extension-<controller-installation-name>` in seed namespaces), the selector is additionally re-evaluated against the `ControllerRegistration` the `ControllerInstallation` refers to rather than against the `ServiceAccount`'s own labels.
-A custom permission `ServiceAccount` (named `<name>--extension-<controller-installation-name>` in seed namespaces, see [this document](../extensions/garden-api-access.md#custom-permissions)) is matched by its own labels, which is safe because its name - and thus the backing `ControllerInstallation` - is assigned by gardenlet.
+A custom permission `ServiceAccount` (named `<name>--extension-<controller-installation-name>` in seed namespaces, see [this document](../extensions/garden-api-access.md#custom-permissions)) is matched by its own labels, but only if the selector requires both the `controllerregistration.core.gardener.cloud/name` label with the name of the `ControllerRegistration` the `ControllerInstallation` refers to and additional custom labels. Otherwise, a gardenlet could forge labels and obtain permissions meant for extensions not installed on its seed.
 
 You can read more about the purpose of this reconciler in [this document](../extensions/garden-api-access.md#additional-permissions).
 

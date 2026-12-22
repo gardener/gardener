@@ -118,12 +118,13 @@ var _ = Describe("ExtensionClusterRole controller tests", func() {
 			},
 		}
 		// Custom permission extension ServiceAccount: name-anchored to a ControllerInstallation via the
-		// `--extension-<controllerInstallationName>` suffix set by gardenlet.
+		// `--extension-<controllerInstallationName>` suffix set by gardenlet. It must not be bound by ClusterRoles which
+		// only select the ControllerRegistration.
 		customPermissionSASeedNamespace2 = &corev1.ServiceAccount{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      "my-custom-component--extension-provider-foo-foo1",
 				Namespace: seedNamespace2.Name,
-				Labels:    map[string]string{testID: testRunID, "controllerregistration.core.gardener.cloud/name": "provider-foo"},
+				Labels:    map[string]string{testID: testRunID, "controllerregistration.core.gardener.cloud/name": "provider-foo", "foo": "bar"},
 			},
 		}
 		defaultSASeedNamespace2 = &corev1.ServiceAccount{
@@ -386,11 +387,6 @@ var _ = Describe("ExtensionClusterRole controller tests", func() {
 				Name:      extensionSA2SeedNamespace1.Name,
 				Namespace: seedNamespace1.Name,
 			},
-			rbacv1.Subject{
-				Kind:      "ServiceAccount",
-				Name:      customPermissionSASeedNamespace2.Name,
-				Namespace: seedNamespace2.Name,
-			},
 		))
 	})
 
@@ -459,6 +455,92 @@ var _ = Describe("ExtensionClusterRole controller tests", func() {
 		})
 	})
 
+	When("the label selector selects custom permission ServiceAccounts", func() {
+		It("should only bind the custom permission ServiceAccounts", func() {
+			Eventually(func() error {
+				return testClient.Get(ctx, client.ObjectKeyFromObject(clusterRoleBinding), clusterRoleBinding)
+			}).Should(Succeed())
+
+			By("Patch ClusterRole")
+			patch := client.MergeFrom(clusterRole.DeepCopy())
+			clusterRole.Annotations["authorization.gardener.cloud/extensions-serviceaccount-selector"] = `{"matchLabels":{"controllerregistration.core.gardener.cloud/name":"provider-foo","foo":"bar"}}`
+			Expect(testClient.Patch(ctx, clusterRole, patch)).To(Succeed())
+
+			Eventually(func(g Gomega) []rbacv1.Subject {
+				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(clusterRoleBinding), clusterRoleBinding)).To(Succeed())
+				return clusterRoleBinding.Subjects
+			}).Should(HaveExactElements(rbacv1.Subject{
+				Kind:      "ServiceAccount",
+				Name:      customPermissionSASeedNamespace2.Name,
+				Namespace: seedNamespace2.Name,
+			}))
+		})
+	})
+
+	When("the backing ControllerInstallation of a bound ServiceAccount changes", func() {
+		var (
+			serviceAccount         *corev1.ServiceAccount
+			controllerInstallation *gardencorev1beta1.ControllerInstallation
+		)
+
+		BeforeEach(func() {
+			serviceAccount = &corev1.ServiceAccount{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "extension-provider-foo-bar4",
+					Namespace: seedNamespace1.Name,
+					Labels:    map[string]string{testID: testRunID, "controllerregistration.core.gardener.cloud/name": "provider-foo"},
+				},
+			}
+			controllerInstallation = &gardencorev1beta1.ControllerInstallation{
+				ObjectMeta: metav1.ObjectMeta{Name: "provider-foo-bar4", Labels: map[string]string{testID: testRunID}},
+				Spec: gardencorev1beta1.ControllerInstallationSpec{
+					RegistrationRef: corev1.ObjectReference{Name: "provider-foo"},
+					SeedRef:         &corev1.ObjectReference{Name: "bar"},
+					ShootRef:        &corev1.ObjectReference{Name: "bar", Namespace: projectNamespace.Name},
+				},
+			}
+
+			By("Create ServiceAccount and backing ControllerInstallation")
+			Expect(testClient.Create(ctx, serviceAccount)).To(Succeed())
+			log.Info("Created ServiceAccount for test", "serviceAccount", client.ObjectKeyFromObject(serviceAccount))
+
+			Expect(testClient.Create(ctx, controllerInstallation)).To(Succeed())
+			log.Info("Created ControllerInstallation for test", "controllerInstallation", client.ObjectKeyFromObject(controllerInstallation))
+
+			DeferCleanup(func() {
+				By("Delete ServiceAccount and backing ControllerInstallation")
+				Expect(testClient.Delete(ctx, serviceAccount)).To(Or(Succeed(), BeNotFoundError()))
+				Expect(testClient.Delete(ctx, controllerInstallation)).To(Or(Succeed(), BeNotFoundError()))
+			})
+
+			By("Ensure the ServiceAccount is bound")
+			Eventually(func(g Gomega) []rbacv1.Subject {
+				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(clusterRoleBinding), clusterRoleBinding)).To(Succeed())
+				return clusterRoleBinding.Subjects
+			}).Should(ContainElement(rbacv1.Subject{Kind: "ServiceAccount", Name: serviceAccount.Name, Namespace: serviceAccount.Namespace}))
+		})
+
+		It("should remove the ServiceAccount from the subjects when the ControllerInstallation is deleted", func() {
+			Expect(testClient.Delete(ctx, controllerInstallation)).To(Succeed())
+
+			Eventually(func(g Gomega) []rbacv1.Subject {
+				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(clusterRoleBinding), clusterRoleBinding)).To(Succeed())
+				return clusterRoleBinding.Subjects
+			}).ShouldNot(ContainElement(rbacv1.Subject{Kind: "ServiceAccount", Name: serviceAccount.Name, Namespace: serviceAccount.Namespace}))
+		})
+
+		It("should remove the ServiceAccount from the subjects when the seed reference of the ControllerInstallation is removed", func() {
+			patch := client.MergeFrom(controllerInstallation.DeepCopy())
+			controllerInstallation.Spec.SeedRef = nil
+			Expect(testClient.Patch(ctx, controllerInstallation, patch)).To(Succeed())
+
+			Eventually(func(g Gomega) []rbacv1.Subject {
+				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(clusterRoleBinding), clusterRoleBinding)).To(Succeed())
+				return clusterRoleBinding.Subjects
+			}).ShouldNot(ContainElement(rbacv1.Subject{Kind: "ServiceAccount", Name: serviceAccount.Name, Namespace: serviceAccount.Namespace}))
+		})
+	})
+
 	When("a ServiceAccount is added or deleted", func() {
 		It("should adjust the subjects", func() {
 			serviceAccount3SeedNamespace1 := &corev1.ServiceAccount{
@@ -523,11 +605,6 @@ var _ = Describe("ExtensionClusterRole controller tests", func() {
 					Name:      serviceAccount3SeedNamespace1.Name,
 					Namespace: seedNamespace1.Name,
 				},
-				rbacv1.Subject{
-					Kind:      "ServiceAccount",
-					Name:      customPermissionSASeedNamespace2.Name,
-					Namespace: seedNamespace2.Name,
-				},
 			))
 
 			By("Delete ServiceAccount")
@@ -556,11 +633,6 @@ var _ = Describe("ExtensionClusterRole controller tests", func() {
 					Kind:      "ServiceAccount",
 					Name:      serviceAccount3SeedNamespace1.Name,
 					Namespace: seedNamespace1.Name,
-				},
-				rbacv1.Subject{
-					Kind:      "ServiceAccount",
-					Name:      customPermissionSASeedNamespace2.Name,
-					Namespace: seedNamespace2.Name,
 				},
 			))
 		})
@@ -630,11 +702,6 @@ var _ = Describe("ExtensionClusterRole controller tests", func() {
 					Kind:      "ServiceAccount",
 					Name:      extensionSA2SeedNamespace1.Name,
 					Namespace: seedNamespace1.Name,
-				},
-				rbacv1.Subject{
-					Kind:      "ServiceAccount",
-					Name:      customPermissionSASeedNamespace2.Name,
-					Namespace: seedNamespace2.Name,
 				},
 			))
 
