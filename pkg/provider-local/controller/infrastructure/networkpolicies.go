@@ -81,7 +81,7 @@ func kindPeers() []networkingv1.NetworkPolicyPeer {
 }
 
 func allowToPublicNetworks() networkingv1.NetworkPolicyEgressRule {
-	peers, _ := networkpolicy.GetNetworkPolicyPeersWithExceptions(
+	peers := networkpolicy.GetNetworkPolicyPeersWithExceptions(
 		networkpolicy.AllNetworks(),
 		networkpolicy.PrivateNetworks(),
 	)
