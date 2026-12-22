@@ -86,6 +86,12 @@ var _ = Describe("Add", func() {
 				serviceAccount.Name = "non-extension-sa"
 				Expect(f(serviceAccount)).To(BeFalse())
 			})
+
+			It("should return false because namespace is a project namespace and name is a custom permission SA", func() {
+				serviceAccount.Namespace = "garden-my-project"
+				serviceAccount.Name = "custom-permissions--extension-foo"
+				Expect(f(serviceAccount)).To(BeFalse())
+			})
 		}
 
 		Describe("#Create", func() {

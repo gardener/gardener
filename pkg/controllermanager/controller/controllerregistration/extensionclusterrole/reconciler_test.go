@@ -118,6 +118,13 @@ var _ = Describe("Reconciler", func() {
 
 				Expect(reconcile()).To(BeEmpty())
 			})
+
+			It("should not bind a custom permission ServiceAccount", func() {
+				createServiceAccount("garden-my-project", "custom-permissions--extension-provider-aws-def34")
+				createControllerInstallation("provider-aws-def34", "provider-aws", nil, &corev1.ObjectReference{Name: "my-shoot", Namespace: "garden-my-project"})
+
+				Expect(reconcile()).To(BeEmpty())
+			})
 		})
 
 		Context("default extension ServiceAccounts in seed namespaces", func() {

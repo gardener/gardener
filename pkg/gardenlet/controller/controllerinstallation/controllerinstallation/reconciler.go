@@ -464,18 +464,22 @@ func (r *Reconciler) reconcile(
 		return reconcile.Result{}, fmt.Errorf("failed to inject garden access secrets: %w", err)
 	}
 
-	if err := gardenerutils.MutateObjectsInSecretData(
-		secretData,
-		namespace.Name,
-		[]string{corev1.GroupName},
-		r.SuffixCustomPermissionGardenServiceAccountName(controllerInstallation),
-	); err != nil {
-		return reconcile.Result{}, fmt.Errorf("failed suffixing custom permission garden ServiceAccount names: %w", err)
-	}
+	// Custom permission garden ServiceAccounts are only supported for seeds since self-hosted shoot gardenlets may only
+	// create `extension-shoot--` prefixed ServiceAccounts in the garden cluster.
+	if r.SelfHostedShootMeta == nil {
+		if err := gardenerutils.MutateObjectsInSecretData(
+			secretData,
+			namespace.Name,
+			[]string{corev1.GroupName},
+			r.SuffixCustomPermissionGardenServiceAccountName(controllerInstallation),
+		); err != nil {
+			return reconcile.Result{}, fmt.Errorf("failed suffixing custom permission garden ServiceAccount names: %w", err)
+		}
 
-	// TODO(rfranzke): Remove this migration code after v1.160 has been released.
-	if err := r.DeleteStaleCustomPermissionGardenServiceAccounts(gardenCtx, log, controllerInstallation, seed, secretData); err != nil {
-		return reconcile.Result{}, fmt.Errorf("failed deleting stale custom permission garden ServiceAccounts: %w", err)
+		// TODO(rfranzke): Remove this migration code after v1.160 has been released.
+		if err := r.DeleteStaleCustomPermissionGardenServiceAccounts(gardenCtx, log, controllerInstallation, seed, secretData); err != nil {
+			return reconcile.Result{}, fmt.Errorf("failed deleting stale custom permission garden ServiceAccounts: %w", err)
+		}
 	}
 
 	managedResourceName := gardenerutils.ManagedResourceNameForControllerInstallation(controllerInstallation)
@@ -685,11 +689,8 @@ func (r *Reconciler) DeleteStaleCustomPermissionGardenServiceAccounts(
 			}
 
 			namespace := secret.Annotations[resourcesv1alpha1.ServiceAccountNamespace]
-			if namespace == "" && seed != nil {
-				namespace = gardenerutils.ComputeGardenNamespace(seed.Name)
-			}
 			if namespace == "" {
-				return nil
+				namespace = gardenerutils.ComputeGardenNamespace(seed.Name)
 			}
 
 			log.Info("Deleting stale custom permission garden ServiceAccount", "serviceAccountName", unsuffixedName, "serviceAccountNamespace", namespace)

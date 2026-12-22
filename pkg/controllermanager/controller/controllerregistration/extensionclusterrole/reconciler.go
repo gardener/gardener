@@ -31,17 +31,11 @@ func isExtensionServiceAccount(name, namespace string) bool {
 		return true
 	}
 
-	if namespace != v1beta1constants.GardenNamespace && !strings.HasPrefix(namespace, gardenerutils.ProjectNamespacePrefix) {
+	if !strings.HasPrefix(name, v1beta1constants.ExtensionShootServiceAccountPrefix) {
 		return false
 	}
 
-	// In the garden and project namespaces, only extension ServiceAccounts of self-hosted shoot clusters are relevant:
-	// default ones carry the `extension-shoot--` prefix, custom permission ones the `--extension-<name>` suffix.
-	if strings.HasPrefix(name, v1beta1constants.ExtensionShootServiceAccountPrefix) {
-		return true
-	}
-	_, _, ok := gardenerutils.ParseCustomPermissionGardenServiceAccountName(name)
-	return ok
+	return namespace == v1beta1constants.GardenNamespace || strings.HasPrefix(namespace, gardenerutils.ProjectNamespacePrefix)
 }
 
 // Reconciler reconciles ClusterRoles for additional extension permissions and creates ClusterRoleBindings for binding
@@ -144,8 +138,8 @@ func (r *Reconciler) computeSubjects(ctx context.Context, log logr.Logger, clust
 //
 // A ServiceAccount is backed by a ControllerInstallation if its name encodes one. Default extension ServiceAccounts
 // encode it via their `extension-shoot--<shootName>--<controllerInstallationName>` or
-// `extension-<controllerInstallationName>` prefix, custom permission ServiceAccounts via their
-// `<name>--extension-<controllerInstallationName>` suffix (both set by gardenlet). The ControllerInstallation must exist
+// `extension-<controllerInstallationName>` prefix, custom permission ServiceAccounts (only supported in seed
+// namespaces) via their `<name>--extension-<controllerInstallationName>` suffix (both set by gardenlet). The ControllerInstallation must exist
 // and its (immutable) shoot or seed reference must own the ServiceAccount's namespace, so that a gardenlet cannot
 // reference a ControllerInstallation of another shoot or seed.
 //
@@ -180,8 +174,7 @@ func (r *Reconciler) serviceAccountMatchesControllerInstallation(ctx context.Con
 		return false, fmt.Errorf("failed getting ControllerInstallation %q for ServiceAccount %s/%s: %w", controllerInstallationName, namespace, name, err)
 	}
 
-	switch {
-	case expectedShootName != "":
+	if expectedShootName != "" {
 		// This is a self-hosted shoot extension ServiceAccount in a project namespace. Verify that the
 		// ControllerInstallation belongs to the shoot owning the namespace. Both the ServiceAccount name (the shoot
 		// name) and namespace are forgeable by the shoot's gardenlet, but a gardenlet may only create ServiceAccounts in
@@ -190,26 +183,12 @@ func (r *Reconciler) serviceAccountMatchesControllerInstallation(ctx context.Con
 		if !shootRefOwnsNamespace(controllerInstallation, expectedShootName, namespace) {
 			return false, nil
 		}
-	case customPermission:
-		// This is a custom permission ServiceAccount. It may be backed by a self-hosted shoot or a seed
-		// ControllerInstallation (the name does not reveal which), so verify ownership against whichever reference the
-		// ControllerInstallation carries.
-		if controllerInstallation.Spec.ShootRef != nil {
-			if controllerInstallation.Spec.ShootRef.Namespace != namespace {
-				return false, nil
-			}
-		} else if !seedRefOwnsNamespace(controllerInstallation, namespace) {
-			return false, nil
-		}
-	default:
-		// This is a seed extension ServiceAccount in a `seed-<seedName>` namespace. A shoot-ownership check as above does
-		// not apply here (these ServiceAccounts are not scoped to a shoot). However, a seed gardenlet may name its
-		// ServiceAccount after any ControllerInstallation, so verify that the (immutable) seed reference points to the
-		// seed owning the namespace. This ensures a gardenlet cannot reference a ControllerInstallation installed on
-		// another seed.
-		if !seedRefOwnsNamespace(controllerInstallation, namespace) {
-			return false, nil
-		}
+	} else if !seedRefOwnsNamespace(controllerInstallation, namespace) {
+		// This is a default or custom permission extension ServiceAccount in a `seed-<seedName>` namespace. A seed
+		// gardenlet may name its ServiceAccount after any ControllerInstallation, so verify that the (immutable) seed
+		// reference points to the seed owning the namespace. This ensures a gardenlet cannot reference a
+		// ControllerInstallation installed on another seed.
+		return false, nil
 	}
 
 	if customPermission {
