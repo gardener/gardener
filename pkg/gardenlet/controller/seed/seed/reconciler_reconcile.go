@@ -73,7 +73,7 @@ func (r *Reconciler) reconcile(
 }
 
 func (r *Reconciler) checkMinimumK8SVersion(version string, log logr.Logger) error {
-	const minKubernetesVersion = "1.33"
+	const minKubernetesVersion = "1.34"
 
 	seedVersionOK, err := versionutils.CompareVersions(version, ">=", minKubernetesVersion)
 	if err != nil {
