@@ -1076,7 +1076,7 @@ func (c *validationContext) validateMachineImage(idxPath *field.Path, worker cor
 			detail += fmt.Sprintf("does not support CPU architecture %q, ", *worker.Machine.Architecture)
 		}
 		if !activeMachineImageVersion {
-			detail += "is expired, "
+			detail += "is expired or unavailable, "
 		}
 		if isUpdateStrategyInPlace && !inPlaceUpdateSupported {
 			if a.GetOperation() == admission.Update && !isNewWorkerPool {
@@ -1321,10 +1321,14 @@ func validateKubernetesVersionConstraints(a admission.Attributes, constraints []
 
 	var validValues []string
 	for _, versionConstraint := range constraints {
+		if v1beta1helper.VersionIsUnavailable(versionConstraint) {
+			continue
+		}
+
 		// Disallow usage of an expired Kubernetes version on Shoot creation and new worker pool creation
 		// Updating an existing worker to a higher (ensured by validation) expired Kubernetes version is necessary for consecutive maintenance force updates
 		if a.GetOperation() == admission.Create || isNewWorkerPool {
-			if !v1beta1helper.VersionIsActive(versionConstraint) {
+			if v1beta1helper.VersionIsExpired(versionConstraint) {
 				continue
 			}
 		}

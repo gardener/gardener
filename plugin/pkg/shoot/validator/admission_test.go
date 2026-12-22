@@ -77,6 +77,7 @@ var _ = Describe("validator", func() {
 			baseDomain           = "example.com"
 
 			validMachineImageName = "some-machine-image"
+			unavailableLifecycle  []gardencorev1beta1.LifecycleStage
 			capabilityDefinitions = []gardencorev1beta1.CapabilityDefinition{
 				{Name: "architecture", Values: []string{v1beta1constants.ArchitectureAMD64}},
 				{Name: "someCapability", Values: []string{"value1", "value2"}},
@@ -336,6 +337,10 @@ var _ = Describe("validator", func() {
 			ctx = context.Background()
 			ctrl = gomock.NewController(GinkgoT())
 			auth = nil
+			unavailableLifecycle = []gardencorev1beta1.LifecycleStage{{
+				Classification: gardencorev1beta1.ClassificationSupported,
+				StartTime:      &metav1.Time{Time: metav1.Now().Add(time.Second * 1000)},
+			}}
 
 			project = projectBase
 			cloudProfile = *cloudProfileBase.DeepCopy()
@@ -2874,6 +2879,7 @@ var _ = Describe("validator", func() {
 				highestSupported126Release gardencorev1beta1.ExpirableVersion
 				highestPreviewVersion      gardencorev1beta1.ExpirableVersion
 				expiredVersion             gardencorev1beta1.ExpirableVersion
+				unavailableVersion         gardencorev1beta1.ExpirableVersion
 			)
 			BeforeEach(func() {
 				preview := gardencorev1beta1.ClassificationPreview
@@ -2883,6 +2889,10 @@ var _ = Describe("validator", func() {
 				highestSupportedVersion = gardencorev1beta1.ExpirableVersion{Version: "1.27.3"}
 				highestSupported126Release = gardencorev1beta1.ExpirableVersion{Version: "1.26.7"}
 				expiredVersion = gardencorev1beta1.ExpirableVersion{Version: "1.26.8", Classification: &deprecatedClassification, ExpirationDate: &metav1.Time{Time: metav1.Now().Add(time.Second * -1000)}}
+				unavailableVersion = gardencorev1beta1.ExpirableVersion{
+					Version:   "1.30.1",
+					Lifecycle: unavailableLifecycle,
+				}
 
 				cloudProfile.Spec.Kubernetes.Versions = []gardencorev1beta1.ExpirableVersion{
 					highestPreviewVersion,
@@ -2893,6 +2903,7 @@ var _ = Describe("validator", func() {
 					expiredVersion,
 					{Version: "1.25.11"},
 					{Version: "1.24.12", Classification: &deprecatedClassification, ExpirationDate: &metav1.Time{Time: metav1.Now().Add(time.Second * -1000)}},
+					unavailableVersion,
 				}
 
 				Expect(coreInformerFactory.Core().V1beta1().Projects().Informer().GetStore().Add(&project)).To(Succeed())
@@ -2947,6 +2958,25 @@ var _ = Describe("validator", func() {
 				Expect(err).ToNot(HaveOccurred())
 			})
 
+			It("should reject create a cluster with an unavailable kubernetes version", func() {
+				shoot.Spec.Kubernetes.Version = unavailableVersion.Version
+
+				attrs := admission.NewAttributesRecord(&shoot, nil, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, userInfo)
+				err := admissionHandler.Validate(ctx, attrs, nil)
+
+				Expect(err).To(MatchError(ContainSubstring("spec.kubernetes.version: Unsupported value: %q", unavailableVersion.Version)))
+			})
+
+			It("should reject updating a cluster to an unavailable kubernetes version", func() {
+				oldShoot := shoot.DeepCopy()
+				shoot.Spec.Kubernetes.Version = unavailableVersion.Version
+
+				attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
+				err := admissionHandler.Validate(ctx, attrs, nil)
+
+				Expect(err).To(MatchError(ContainSubstring("spec.kubernetes.version: Unsupported value: %q", unavailableVersion.Version)))
+			})
+
 			It("should allow to delete a cluster with an expired kubernetes version", func() {
 				shoot.Spec.Kubernetes.Version = expiredVersion.Version
 
@@ -2990,6 +3020,16 @@ var _ = Describe("validator", func() {
 				Expect(err).To(MatchError(ContainSubstring("spec.provider.workers[0].kubernetes.version: Unsupported value: %q", expiredVersion.Version)))
 			})
 
+			It("should reject to create a cluster with an unavailable worker group kubernetes version", func() {
+				shoot.Spec.Kubernetes.Version = highestSupportedVersion.Version
+				shoot.Spec.Provider.Workers[0].Kubernetes = &core.WorkerKubernetes{Version: &unavailableVersion.Version}
+
+				attrs := admission.NewAttributesRecord(&shoot, nil, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, userInfo)
+				err := admissionHandler.Validate(ctx, attrs, nil)
+
+				Expect(err).To(MatchError(ContainSubstring("spec.provider.workers[0].kubernetes.version: Unsupported value: %q", unavailableVersion.Version)))
+			})
+
 			It("should allow updating a cluster to an expired worker group kubernetes version", func() {
 				oldShoot := shoot.DeepCopy()
 				shoot.Spec.Kubernetes.Version = highestSupportedVersion.Version
@@ -3000,6 +3040,18 @@ var _ = Describe("validator", func() {
 				err := admissionHandler.Validate(ctx, attrs, nil)
 
 				Expect(err).ToNot(HaveOccurred())
+			})
+
+			It("should forbid updating a cluster to an unavailable worker group kubernetes version", func() {
+				oldShoot := shoot.DeepCopy()
+				shoot.Spec.Kubernetes.Version = highestSupportedVersion.Version
+				shoot.Spec.Provider.Workers[0].Kubernetes = &core.WorkerKubernetes{Version: &unavailableVersion.Version}
+
+				attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
+
+				err := admissionHandler.Validate(ctx, attrs, nil)
+
+				Expect(err).To(MatchError(ContainSubstring("spec.provider.workers[0].kubernetes.version: Unsupported value: %q", unavailableVersion.Version)))
 			})
 
 			It("should forbid updating a cluster with a new worker pool with an expired worker group kubernetes version", func() {
@@ -3040,6 +3092,47 @@ var _ = Describe("validator", func() {
 						Type:    metav1.CauseTypeFieldValueNotSupported,
 						Field:   "spec.provider.workers[1].kubernetes.version",
 						Message: "Unsupported value: \"1.26.8\": supported values: \"1.28.0 (preview)\", \"1.27.3\", \"1.27.2\", \"1.26.6\", \"1.26.7\", \"1.25.11\"",
+					})))
+			})
+
+			It("should forbid updating a cluster with a new worker pool with an unavailable worker group kubernetes version", func() {
+				oldShoot := shoot.DeepCopy()
+				shoot.Spec.Kubernetes.Version = highestSupportedVersion.Version
+
+				// add new worker pool with unavailable Kubernetes version
+				newWorker := core.Worker{
+					Name:       "worker-new",
+					Kubernetes: &core.WorkerKubernetes{Version: &unavailableVersion.Version},
+					Machine: core.Machine{
+						Type: "machine-type-1",
+						Image: &core.ShootMachineImage{
+							Name:    validMachineImageName,
+							Version: "0.0.1",
+						},
+						Architecture: new("amd64"),
+					},
+					Minimum: 1,
+					Maximum: 1,
+					Volume: &core.Volume{
+						VolumeSize: "40Gi",
+						Type:       &volumeType,
+					},
+					Zones: []string{"europe-a"},
+				}
+
+				shoot.Spec.Provider.Workers = append(shoot.Spec.Provider.Workers, newWorker)
+
+				attrs := admission.NewAttributesRecord(&shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
+
+				err := admissionHandler.Validate(ctx, attrs, nil)
+
+				Expect(err).To(HaveOccurred())
+				Expect(err).To(BeInvalidError())
+				Expect(err).To(HaveStatusCauses(ConsistOf(
+					metav1.StatusCause{
+						Type:    metav1.CauseTypeFieldValueNotSupported,
+						Field:   "spec.provider.workers[1].kubernetes.version",
+						Message: "Unsupported value: \"1.30.1\": supported values: \"1.28.0 (preview)\", \"1.27.3\", \"1.27.2\", \"1.26.6\", \"1.26.7\", \"1.25.11\"",
 					})))
 			})
 
@@ -3447,6 +3540,7 @@ var _ = Describe("validator", func() {
 				latestNonExpiredVersionThatSupportsCapabilities = "2.0.1"
 				latestNonExpiredVersion                         = "2.1.0"
 				previewVersion                                  = "3.0.0"
+				unavailableVersion                              = "4.0.0"
 
 				cloudProfileMachineImages []gardencorev1beta1.MachineImage
 			)
@@ -3517,6 +3611,16 @@ var _ = Describe("validator", func() {
 								ExpirableVersion: gardencorev1beta1.ExpirableVersion{
 									Version:        expiredVersion,
 									ExpirationDate: &metav1.Time{Time: metav1.Now().Add(time.Second * -1000)},
+								},
+								CapabilityFlavors: []gardencorev1beta1.MachineImageFlavor{
+									{Capabilities: gardencorev1beta1.Capabilities{"architecture": []string{v1beta1constants.ArchitectureAMD64}}},
+									{Capabilities: gardencorev1beta1.Capabilities{"architecture": []string{v1beta1constants.ArchitectureARM64}}},
+								},
+							},
+							{
+								ExpirableVersion: gardencorev1beta1.ExpirableVersion{
+									Version:   unavailableVersion,
+									Lifecycle: unavailableLifecycle,
 								},
 								CapabilityFlavors: []gardencorev1beta1.MachineImageFlavor{
 									{Capabilities: gardencorev1beta1.Capabilities{"architecture": []string{v1beta1constants.ArchitectureAMD64}}},
@@ -3643,6 +3747,13 @@ var _ = Describe("validator", func() {
 									},
 									Architectures: []string{"amd64", "arm64"},
 								},
+								{
+									ExpirableVersion: gardencorev1beta1.ExpirableVersion{
+										Version:   unavailableVersion,
+										Lifecycle: unavailableLifecycle,
+									},
+									Architectures: []string{"amd64", "arm64"},
+								},
 							},
 						},
 						{
@@ -3731,7 +3842,20 @@ var _ = Describe("validator", func() {
 					err := admissionHandler.Validate(ctx, attrs, nil)
 
 					Expect(err).To(BeInvalidError())
-					Expect(err).To(MatchError(ContainSubstring("machine image version 'some-machine-image:1.1.1' is expired")))
+					Expect(err).To(MatchError(ContainSubstring("machine image version 'some-machine-image:1.1.1' is expired or unavailable")))
+				})
+
+				It("should reject due to an unavailable machine image version", func() {
+					shoot.Spec.Provider.Workers[0].Machine.Image = &core.ShootMachineImage{
+						Name:    validMachineImageName,
+						Version: unavailableVersion,
+					}
+
+					attrs := admission.NewAttributesRecord(&shoot, nil, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, userInfo)
+					err := admissionHandler.Validate(ctx, attrs, nil)
+
+					Expect(err).To(BeInvalidError())
+					Expect(err).To(MatchError(ContainSubstring("machine image version 'some-machine-image:4.0.0' is expired or unavailable")))
 				})
 
 				It("should reject due to a machine image version with non-supported architecture", func() {
@@ -3849,7 +3973,7 @@ var _ = Describe("validator", func() {
 					err := admissionHandler.Validate(ctx, attrs, nil)
 
 					Expect(err).To(BeInvalidError())
-					Expect(err).To(MatchError(ContainSubstring("machine image version '%s' does not support CPU architecture %q, is expired, supported machine image versions are: [%s]", fmt.Sprintf("%s:%s", validMachineImageName, expiredVersion), "amd64", fmt.Sprintf("%s:%s", validMachineImageName, latestNonExpiredVersionThatSupportsCapabilities))))
+					Expect(err).To(MatchError(ContainSubstring("machine image version '%s' does not support CPU architecture %q, is expired or unavailable, supported machine image versions are: [%s]", fmt.Sprintf("%s:%s", validMachineImageName, expiredVersion), "amd64", fmt.Sprintf("%s:%s", validMachineImageName, latestNonExpiredVersionThatSupportsCapabilities))))
 				})
 
 				It("should reject due to a machine image version with no support for inplace updates when the workerpool update strategy is an in-place update strategy", func() {
@@ -4028,7 +4152,7 @@ var _ = Describe("validator", func() {
 					err := admissionHandler.Validate(ctx, attrs, nil)
 
 					Expect(err).To(BeInvalidError())
-					Expect(err).To(MatchError(ContainSubstring("machine image version '%s' does not support CPU architecture %q, is expired, does not support in-place updates, supported machine image versions are: [%s %s]", fmt.Sprintf("%s:%s", validMachineImageName, expiredVersion), "amd64", fmt.Sprintf("%s:%s", validMachineImageName, nonExpiredVersion), fmt.Sprintf("%s:%s", validMachineImageName, latestNonExpiredVersionThatSupportsCapabilities))))
+					Expect(err).To(MatchError(ContainSubstring("machine image version '%s' does not support CPU architecture %q, is expired or unavailable, does not support in-place updates, supported machine image versions are: [%s %s]", fmt.Sprintf("%s:%s", validMachineImageName, expiredVersion), "amd64", fmt.Sprintf("%s:%s", validMachineImageName, nonExpiredVersion), fmt.Sprintf("%s:%s", validMachineImageName, latestNonExpiredVersionThatSupportsCapabilities))))
 				})
 
 				It("should reject due to a machine image that does not match the kubeletVersionConstraint when the control plane K8s version does not match", func() {
@@ -4167,7 +4291,7 @@ var _ = Describe("validator", func() {
 					attrs := admission.NewAttributesRecord(&shoot, nil, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, userInfo)
 					err := admissionHandler.Validate(ctx, attrs, nil)
 
-					Expect(err).To(MatchError(ContainSubstring("machine image version 'some-machine-image:%s' is expired", expiredVersion)))
+					Expect(err).To(MatchError(ContainSubstring("machine image version 'some-machine-image:%s' is expired or unavailable", expiredVersion)))
 				})
 
 				It("should allow supported CRI and CRs", func() {
@@ -4358,7 +4482,7 @@ var _ = Describe("validator", func() {
 
 					Expect(err).To(BeInvalidError())
 					Expect(err.Error()).To(ContainSubstring("machine image version"))
-					Expect(err.Error()).To(ContainSubstring("is expired"))
+					Expect(err.Error()).To(ContainSubstring("is expired or unavailable"))
 				})
 			})
 
@@ -4590,7 +4714,7 @@ var _ = Describe("validator", func() {
 					err := admissionHandler.Validate(ctx, attrs, nil)
 
 					Expect(err).To(BeInvalidError())
-					Expect(err.Error()).To(ContainSubstring("machine image version 'constraint-image-name:1.2.4' is expired"))
+					Expect(err.Error()).To(ContainSubstring("machine image version 'constraint-image-name:1.2.4' is expired or unavailable"))
 					Expect(err.Error()).To(ContainSubstring("spec.provider.workers[1].machine.image"))
 				})
 
@@ -4649,7 +4773,7 @@ var _ = Describe("validator", func() {
 					err := admissionHandler.Validate(ctx, attrs, nil)
 
 					Expect(err).To(BeInvalidError())
-					Expect(err.Error()).To(ContainSubstring("machine image version 'constraint-image-name:1.2.3' is expired"))
+					Expect(err.Error()).To(ContainSubstring("machine image version 'constraint-image-name:1.2.3' is expired or unavailable"))
 				})
 
 				It("should allow updating to a higher expired machine image for an existing worker pool", func() {
@@ -4707,6 +4831,120 @@ var _ = Describe("validator", func() {
 					err := admissionHandler.Validate(ctx, attrs, nil)
 
 					Expect(err).ToNot(HaveOccurred())
+				})
+
+				It("should forbid updating to a higher unavailable machine image for an existing worker pool", func() {
+					cloudProfile.Spec.MachineImages = append(cloudProfile.Spec.MachineImages,
+						gardencorev1beta1.MachineImage{
+							Name: "constraint-image-name",
+							Versions: []gardencorev1beta1.MachineImageVersion{
+								{
+									ExpirableVersion: gardencorev1beta1.ExpirableVersion{
+										Version:   "1.2.4",
+										Lifecycle: unavailableLifecycle,
+									},
+									Architectures: []string{"amd64"},
+								},
+								{
+									ExpirableVersion: gardencorev1beta1.ExpirableVersion{
+										Version: "1.2.3",
+									},
+									Architectures: []string{"amd64"},
+								},
+							},
+						},
+					)
+
+					shoot.Spec.Provider.Workers = []core.Worker{
+						{
+							Machine: core.Machine{
+								Type: "machine-type-1",
+								Image: &core.ShootMachineImage{
+									Name:    "constraint-image-name",
+									Version: "1.2.3",
+								},
+								Architecture: new("amd64"),
+							},
+						},
+					}
+
+					newShoot := shoot.DeepCopy()
+
+					newShoot.Spec.Provider.Workers = []core.Worker{
+						{
+							Machine: core.Machine{
+								Type: "machine-type-1",
+								Image: &core.ShootMachineImage{
+									Name:    "constraint-image-name",
+									Version: "1.2.4",
+								},
+								Architecture: new("amd64"),
+							},
+						},
+					}
+
+					attrs := admission.NewAttributesRecord(newShoot, &shoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
+					err := admissionHandler.Validate(ctx, attrs, nil)
+
+					Expect(err).To(BeInvalidError())
+					Expect(err.Error()).To(ContainSubstring("machine image version 'constraint-image-name:1.2.4' is expired or unavailable"))
+				})
+
+				It("should forbid adding a new worker pool with an unavailable machine image", func() {
+					cloudProfile.Spec.MachineImages = append(cloudProfile.Spec.MachineImages,
+						gardencorev1beta1.MachineImage{
+							Name: "constraint-image-name",
+							Versions: []gardencorev1beta1.MachineImageVersion{
+								{
+									ExpirableVersion: gardencorev1beta1.ExpirableVersion{
+										Version:   "1.2.4",
+										Lifecycle: unavailableLifecycle,
+									},
+									Architectures: []string{"amd64"},
+								},
+								{
+									ExpirableVersion: gardencorev1beta1.ExpirableVersion{
+										Version: "1.2.3",
+									},
+									Architectures: []string{"amd64"},
+								},
+							},
+						},
+					)
+
+					shoot.Spec.Provider.Workers = []core.Worker{
+						{
+							Name: "existing-worker",
+							Machine: core.Machine{
+								Type: "machine-type-1",
+								Image: &core.ShootMachineImage{
+									Name:    "constraint-image-name",
+									Version: "1.2.3",
+								},
+								Architecture: new("amd64"),
+							},
+						},
+					}
+
+					newShoot := shoot.DeepCopy()
+					newShoot.Spec.Provider.Workers = append(newShoot.Spec.Provider.Workers, core.Worker{
+						Name: "new-worker",
+						Machine: core.Machine{
+							Type: "machine-type-1",
+							Image: &core.ShootMachineImage{
+								Name:    "constraint-image-name",
+								Version: "1.2.4",
+							},
+							Architecture: new("amd64"),
+						},
+					})
+
+					attrs := admission.NewAttributesRecord(newShoot, &shoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
+					err := admissionHandler.Validate(ctx, attrs, nil)
+
+					Expect(err).To(BeInvalidError())
+					Expect(err.Error()).To(ContainSubstring("machine image version 'constraint-image-name:1.2.4' is expired or unavailable"))
+					Expect(err.Error()).To(ContainSubstring("spec.provider.workers[1].machine.image"))
 				})
 
 				It("should forbid updating to a higher machine image for an existing worker pool with in-place update strategy if the image does not support in-place update", func() {
@@ -5083,7 +5321,7 @@ var _ = Describe("validator", func() {
 
 					Expect(err).To(BeInvalidError())
 					Expect(err.Error()).To(ContainSubstring("machine image version"))
-					Expect(err.Error()).To(ContainSubstring("is expired"))
+					Expect(err.Error()).To(ContainSubstring("is expired or unavailable"))
 				})
 			})
 
