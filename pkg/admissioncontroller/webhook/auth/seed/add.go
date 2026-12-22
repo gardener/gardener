@@ -7,7 +7,6 @@ package seed
 import (
 	"context"
 
-	"k8s.io/utils/clock"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
 	"github.com/gardener/gardener/pkg/utils/graph"
@@ -33,7 +32,6 @@ func (w *Webhook) AddToManager(ctx context.Context, mgr manager.Manager) error {
 			w.Logger,
 			mgr.GetAPIReader(),
 			g,
-			authorizerwebhook.NewWithSelectorsChecker(ctx, w.Logger, w.ClientSet, clock.RealClock{}),
 		)
 	}
 

@@ -41,7 +41,6 @@ import (
 	graphutils "github.com/gardener/gardener/pkg/utils/graph"
 	mockgraph "github.com/gardener/gardener/pkg/utils/graph/mock"
 	"github.com/gardener/gardener/pkg/utils/kubernetes/bootstraptoken"
-	fakeauthorizerwebhook "github.com/gardener/gardener/pkg/webhook/authorizer/fake"
 )
 
 var _ = Describe("Seed", func() {
@@ -67,7 +66,7 @@ var _ = Describe("Seed", func() {
 		log = logger.MustNewZapLogger(logger.DebugLevel, logger.FormatJSON, logzap.WriteTo(GinkgoWriter))
 		graph = mockgraph.NewMockInterface(ctrl)
 		fakeReader = fakeclient.NewClientBuilder().WithScheme(kubernetes.GardenScheme).Build()
-		authorizer = NewAuthorizer(log, fakeReader, graph, fakeauthorizerwebhook.NewWithSelectorsChecker(true))
+		authorizer = NewAuthorizer(log, fakeReader, graph)
 
 		seedName = "seed"
 		gardenletUser = &user.DefaultInfo{
@@ -268,7 +267,7 @@ var _ = Describe("Seed", func() {
 					attrs.Verb = "delete"
 
 					fakeReader = fakeclient.NewClientBuilder().WithScheme(kubernetes.GardenScheme).WithObjects(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}).Build()
-					authorizer = NewAuthorizer(log, fakeReader, graph, fakeauthorizerwebhook.NewWithSelectorsChecker(true))
+					authorizer = NewAuthorizer(log, fakeReader, graph)
 
 					graph.EXPECT().HasVertex(graphutils.VertexTypeConfigMap, namespace, name).Return(false)
 					graph.EXPECT().HasPathFrom(graphutils.VertexTypeConfigMap, namespace, name, graphutils.VertexTypeSeed, "", seedName).Return(false)
@@ -686,7 +685,7 @@ var _ = Describe("Seed", func() {
 					attrs.Verb = "delete"
 
 					fakeReader = fakeclient.NewClientBuilder().WithScheme(kubernetes.GardenScheme).WithObjects(&gardencorev1beta1.ShootState{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}).Build()
-					authorizer = NewAuthorizer(log, fakeReader, graph, fakeauthorizerwebhook.NewWithSelectorsChecker(true))
+					authorizer = NewAuthorizer(log, fakeReader, graph)
 
 					graph.EXPECT().HasVertex(graphutils.VertexTypeShootState, namespace, name).Return(false)
 					graph.EXPECT().HasPathFrom(graphutils.VertexTypeShootState, namespace, name, graphutils.VertexTypeSeed, "", seedName).Return(false)
@@ -1077,7 +1076,7 @@ var _ = Describe("Seed", func() {
 					attrs.Verb = "delete"
 
 					fakeReader = fakeclient.NewClientBuilder().WithScheme(kubernetes.GardenScheme).WithObjects(&gardencorev1beta1.BackupBucket{ObjectMeta: metav1.ObjectMeta{Name: name}}).Build()
-					authorizer = NewAuthorizer(log, fakeReader, graph, fakeauthorizerwebhook.NewWithSelectorsChecker(true))
+					authorizer = NewAuthorizer(log, fakeReader, graph)
 
 					graph.EXPECT().HasVertex(graphutils.VertexTypeBackupBucket, "", name).Return(false)
 					graph.EXPECT().HasPathFrom(graphutils.VertexTypeBackupBucket, "", name, graphutils.VertexTypeSeed, "", seedName).Return(false)
@@ -1095,7 +1094,7 @@ var _ = Describe("Seed", func() {
 							return fmt.Errorf("fake")
 						},
 					}).Build()
-					authorizer = NewAuthorizer(log, fakeReader, graph, fakeauthorizerwebhook.NewWithSelectorsChecker(true))
+					authorizer = NewAuthorizer(log, fakeReader, graph)
 
 					graph.EXPECT().HasVertex(graphutils.VertexTypeBackupBucket, "", name).Return(false)
 					decision, reason, err := authorizer.Authorize(ctx, attrs)
@@ -2429,7 +2428,7 @@ var _ = Describe("Seed", func() {
 					attrs.Verb = "delete"
 
 					fakeReader = fakeclient.NewClientBuilder().WithScheme(kubernetes.GardenScheme).WithObjects(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}).Build()
-					authorizer = NewAuthorizer(log, fakeReader, graph, fakeauthorizerwebhook.NewWithSelectorsChecker(true))
+					authorizer = NewAuthorizer(log, fakeReader, graph)
 
 					graph.EXPECT().HasVertex(graphutils.VertexTypeSecret, namespace, name).Return(false)
 					graph.EXPECT().HasPathFrom(graphutils.VertexTypeSecret, namespace, name, graphutils.VertexTypeSeed, "", seedName).Return(false)
@@ -2499,7 +2498,7 @@ var _ = Describe("Seed", func() {
 					attrs.Verb = "delete"
 
 					fakeReader = fakeclient.NewClientBuilder().WithScheme(kubernetes.GardenScheme).WithObjects(&gardencorev1beta1.InternalSecret{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}).Build()
-					authorizer = NewAuthorizer(log, fakeReader, graph, fakeauthorizerwebhook.NewWithSelectorsChecker(true))
+					authorizer = NewAuthorizer(log, fakeReader, graph)
 
 					graph.EXPECT().HasVertex(graphutils.VertexTypeInternalSecret, namespace, name).Return(false)
 					graph.EXPECT().HasPathFrom(graphutils.VertexTypeInternalSecret, namespace, name, graphutils.VertexTypeSeed, "", seedName).Return(false)

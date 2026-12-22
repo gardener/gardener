@@ -40,8 +40,6 @@ import (
 	graphutils "github.com/gardener/gardener/pkg/utils/graph"
 	mockgraph "github.com/gardener/gardener/pkg/utils/graph/mock"
 	"github.com/gardener/gardener/pkg/utils/kubernetes/bootstraptoken"
-	authorizerwebhook "github.com/gardener/gardener/pkg/webhook/authorizer"
-	fakeauthorizerwebhook "github.com/gardener/gardener/pkg/webhook/authorizer/fake"
 )
 
 var _ = Describe("Shoot", func() {
@@ -49,11 +47,10 @@ var _ = Describe("Shoot", func() {
 		ctx  context.Context
 		ctrl *gomock.Controller
 
-		log                      logr.Logger
-		graph                    *mockgraph.MockInterface
-		fakeClient               client.Client
-		fakeWithSelectorsChecker authorizerwebhook.WithSelectorsChecker
-		authorizer               auth.Authorizer
+		log        logr.Logger
+		graph      *mockgraph.MockInterface
+		fakeClient client.Client
+		authorizer auth.Authorizer
 
 		shootNamespace          string
 		shootName               string
@@ -70,8 +67,7 @@ var _ = Describe("Shoot", func() {
 		log = logger.MustNewZapLogger(logger.DebugLevel, logger.FormatJSON, logzap.WriteTo(GinkgoWriter))
 		graph = mockgraph.NewMockInterface(ctrl)
 		fakeClient = fake.NewClientBuilder().WithScheme(kubernetes.GardenScheme).Build()
-		fakeWithSelectorsChecker = fakeauthorizerwebhook.NewWithSelectorsChecker(true)
-		authorizer = NewAuthorizer(log, fakeClient, fakeClient, graph, fakeWithSelectorsChecker, nil)
+		authorizer = NewAuthorizer(log, fakeClient, fakeClient, graph, nil)
 
 		shootNamespace = "shoot-namespace"
 		shootName = "shoot-name"
@@ -154,7 +150,7 @@ var _ = Describe("Shoot", func() {
 				seedAuthorizer := auth.AuthorizerFunc(func(_ context.Context, _ auth.Attributes) (auth.Decision, string, error) {
 					return auth.DecisionAllow, "", nil
 				})
-				authorizer = NewAuthorizer(log, fakeClient, fakeClient, graph, fakeWithSelectorsChecker, seedAuthorizer)
+				authorizer = NewAuthorizer(log, fakeClient, fakeClient, graph, seedAuthorizer)
 
 				graph.EXPECT().HasVertex(graphutils.VertexTypeSeed, "", shootName).Return(true)
 
@@ -175,7 +171,7 @@ var _ = Describe("Shoot", func() {
 				seedAuthorizer := auth.AuthorizerFunc(func(_ context.Context, _ auth.Attributes) (auth.Decision, string, error) {
 					return auth.DecisionNoOpinion, "", nil
 				})
-				authorizer = NewAuthorizer(log, fakeClient, fakeClient, graph, fakeWithSelectorsChecker, seedAuthorizer)
+				authorizer = NewAuthorizer(log, fakeClient, fakeClient, graph, seedAuthorizer)
 
 				graph.EXPECT().HasVertex(graphutils.VertexTypeSeed, "", shootName).Return(true)
 
@@ -197,7 +193,7 @@ var _ = Describe("Shoot", func() {
 					Fail("seed authorizer should not be called")
 					return auth.DecisionNoOpinion, "", nil
 				})
-				authorizer = NewAuthorizer(log, fakeClient, fakeClient, graph, fakeWithSelectorsChecker, seedAuthorizer)
+				authorizer = NewAuthorizer(log, fakeClient, fakeClient, graph, seedAuthorizer)
 
 				graph.EXPECT().HasVertex(graphutils.VertexTypeSeed, "", shootName).Return(false)
 
@@ -219,7 +215,7 @@ var _ = Describe("Shoot", func() {
 					Fail("seed authorizer should not be called")
 					return auth.DecisionNoOpinion, "", nil
 				})
-				authorizer = NewAuthorizer(log, fakeClient, fakeClient, graph, fakeWithSelectorsChecker, seedAuthorizer)
+				authorizer = NewAuthorizer(log, fakeClient, fakeClient, graph, seedAuthorizer)
 
 				decision, reason, err := authorizer.Authorize(ctx, auth.AttributesRecord{
 					User:            gardenletUser,
@@ -239,7 +235,7 @@ var _ = Describe("Shoot", func() {
 					Fail("seed authorizer should not be called")
 					return auth.DecisionNoOpinion, "", nil
 				})
-				authorizer = NewAuthorizer(log, fakeClient, fakeClient, graph, fakeWithSelectorsChecker, seedAuthorizer)
+				authorizer = NewAuthorizer(log, fakeClient, fakeClient, graph, seedAuthorizer)
 
 				decision, reason, err := authorizer.Authorize(ctx, auth.AttributesRecord{
 					User:            extensionUser,
@@ -323,7 +319,7 @@ var _ = Describe("Shoot", func() {
 					attrs.Verb = "delete"
 
 					reader := fake.NewClientBuilder().WithScheme(kubernetes.GardenScheme).WithObjects(&gardencorev1beta1.BackupBucket{ObjectMeta: metav1.ObjectMeta{Name: name}}).Build()
-					authorizer = NewAuthorizer(log, fakeClient, reader, graph, fakeWithSelectorsChecker, nil)
+					authorizer = NewAuthorizer(log, fakeClient, reader, graph, nil)
 
 					graph.EXPECT().HasVertex(graphutils.VertexTypeBackupBucket, "", name).Return(false)
 					graph.EXPECT().HasPathFrom(graphutils.VertexTypeBackupBucket, "", name, graphutils.VertexTypeShoot, shootNamespace, shootName).Return(false)
@@ -341,7 +337,7 @@ var _ = Describe("Shoot", func() {
 							return fmt.Errorf("fake")
 						},
 					}).Build()
-					authorizer = NewAuthorizer(log, fakeClient, reader, graph, fakeWithSelectorsChecker, nil)
+					authorizer = NewAuthorizer(log, fakeClient, reader, graph, nil)
 
 					graph.EXPECT().HasVertex(graphutils.VertexTypeBackupBucket, "", name).Return(false)
 					decision, reason, err := authorizer.Authorize(ctx, attrs)
@@ -787,7 +783,7 @@ var _ = Describe("Shoot", func() {
 					attrs.Verb = "delete"
 
 					reader := fake.NewClientBuilder().WithScheme(kubernetes.GardenScheme).WithObjects(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}).Build()
-					authorizer = NewAuthorizer(log, fakeClient, reader, graph, fakeWithSelectorsChecker, nil)
+					authorizer = NewAuthorizer(log, fakeClient, reader, graph, nil)
 
 					graph.EXPECT().HasVertex(graphutils.VertexTypeConfigMap, namespace, name).Return(false)
 					graph.EXPECT().HasPathFrom(graphutils.VertexTypeConfigMap, namespace, name, graphutils.VertexTypeShoot, shootNamespace, shootName).Return(false)
@@ -1655,7 +1651,7 @@ var _ = Describe("Shoot", func() {
 					attrs.Verb = "delete"
 
 					reader := fake.NewClientBuilder().WithScheme(kubernetes.GardenScheme).WithObjects(&gardencorev1beta1.InternalSecret{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}).Build()
-					authorizer = NewAuthorizer(log, fakeClient, reader, graph, fakeWithSelectorsChecker, nil)
+					authorizer = NewAuthorizer(log, fakeClient, reader, graph, nil)
 
 					graph.EXPECT().HasVertex(graphutils.VertexTypeInternalSecret, namespace, name).Return(false)
 					graph.EXPECT().HasPathFrom(graphutils.VertexTypeInternalSecret, namespace, name, graphutils.VertexTypeShoot, shootNamespace, shootName).Return(false)
@@ -2614,7 +2610,7 @@ var _ = Describe("Shoot", func() {
 					attrs.Verb = "delete"
 
 					reader := fake.NewClientBuilder().WithScheme(kubernetes.GardenScheme).WithObjects(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}).Build()
-					authorizer = NewAuthorizer(log, fakeClient, reader, graph, fakeWithSelectorsChecker, nil)
+					authorizer = NewAuthorizer(log, fakeClient, reader, graph, nil)
 
 					graph.EXPECT().HasVertex(graphutils.VertexTypeSecret, namespace, name).Return(false)
 					graph.EXPECT().HasPathFrom(graphutils.VertexTypeSecret, namespace, name, graphutils.VertexTypeShoot, shootNamespace, shootName).Return(false)

@@ -8,7 +8,6 @@ import (
 	"context"
 
 	auth "k8s.io/apiserver/pkg/authorization/authorizer"
-	"k8s.io/utils/clock"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
 	"github.com/gardener/gardener/pkg/utils/graph"
@@ -37,7 +36,6 @@ func (w *Webhook) AddToManager(ctx context.Context, mgr manager.Manager, seedAut
 				mgr.GetClient(),
 				mgr.GetAPIReader(),
 				g,
-				authorizerwebhook.NewWithSelectorsChecker(ctx, w.Logger, w.ClientSet, clock.RealClock{}),
 				seedAuthorizer,
 			),
 		}
