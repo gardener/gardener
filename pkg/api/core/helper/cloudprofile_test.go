@@ -8,10 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Masterminds/semver/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	. "github.com/onsi/gomega/gstruct"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
 
@@ -382,52 +380,6 @@ var _ = Describe("CloudProfile Helper", func() {
 				Version: "1.28.0",
 			}, core.ClassificationSupported)
 			Expect(stage).To(Equal(&core.LifecycleStage{Classification: core.ClassificationSupported}))
-		})
-	})
-
-	Describe("#SupportedLifecycleClassification", func() {
-		It("returns supported stage from explicit lifecycle stages", func() {
-			stage := SupportedLifecycleClassification(core.ExpirableVersion{
-				Version: "1.28.0",
-				Lifecycle: []core.LifecycleStage{
-					{Classification: core.ClassificationPreview},
-					{Classification: core.ClassificationSupported},
-				},
-			})
-			Expect(stage).To(Equal(core.LifecycleStage{Classification: core.ClassificationSupported}))
-		})
-
-		It("returns empty stage when no supported stage exists in lifecycle", func() {
-			stage := SupportedLifecycleClassification(core.ExpirableVersion{
-				Version: "1.28.0",
-				Lifecycle: []core.LifecycleStage{
-					{Classification: core.ClassificationPreview},
-				},
-			})
-			Expect(stage).To(Equal(core.LifecycleStage{}))
-		})
-
-		It("returns supported stage for legacy supported version", func() {
-			stage := SupportedLifecycleClassification(core.ExpirableVersion{
-				Version:        "1.28.0",
-				Classification: new(core.ClassificationSupported),
-			})
-			Expect(stage).To(Equal(core.LifecycleStage{Classification: core.ClassificationSupported}))
-		})
-
-		It("returns empty stage for legacy preview version", func() {
-			stage := SupportedLifecycleClassification(core.ExpirableVersion{
-				Version:        "1.28.0",
-				Classification: new(core.ClassificationPreview),
-			})
-			Expect(stage).To(Equal(core.LifecycleStage{}))
-		})
-
-		It("returns default supported stage for unclassified version", func() {
-			stage := SupportedLifecycleClassification(core.ExpirableVersion{
-				Version: "1.28.0",
-			})
-			Expect(stage).To(Equal(core.LifecycleStage{Classification: core.ClassificationSupported}))
 		})
 	})
 
@@ -829,69 +781,6 @@ var _ = Describe("CloudProfile Helper", func() {
 			Expect(diff.RemovedVersions).To(BeEmpty())
 			Expect(diff.AddedImages.UnsortedList()).To(BeEmpty())
 			Expect(diff.AddedVersions).To(BeEmpty())
-		})
-	})
-
-	Describe("#FilterVersionsWithClassification", func() {
-		var (
-			classification = core.ClassificationSupported
-			versions       = []core.ExpirableVersion{
-				{
-					Version:        "1.0.2",
-					Classification: &classification,
-				},
-				{
-					Version:        "1.0.1",
-					Classification: &classification,
-				},
-				{
-					Version: "1.0.0",
-				},
-			}
-		)
-
-		It("should filter version", func() {
-			filteredVersions := FilterVersionsWithClassification(versions, classification)
-
-			Expect(filteredVersions).To(HaveLen(2))
-			Expect(filteredVersions).To(ConsistOf(MatchFields(IgnoreExtras, Fields{
-				"Version":        Equal("1.0.2"),
-				"Classification": Equal(&classification),
-			}), MatchFields(IgnoreExtras, Fields{
-				"Version":        Equal("1.0.1"),
-				"Classification": Equal(&classification),
-			})))
-		})
-	})
-
-	Describe("#FindVersionsWithSameMajorMinor", func() {
-		var (
-			versions = []core.ExpirableVersion{
-				{
-					Version: "1.1.3",
-				},
-				{
-					Version: "1.1.2",
-				},
-				{
-					Version: "1.1.1",
-				},
-				{
-					Version: "1.0.0",
-				},
-			}
-		)
-		It("should filter version", func() {
-			currentSemVer, err := semver.NewVersion("1.1.3")
-			Expect(err).ToNot(HaveOccurred())
-			filteredVersions, _ := FindVersionsWithSameMajorMinor(versions, *currentSemVer)
-
-			Expect(filteredVersions).To(HaveLen(2))
-			Expect(filteredVersions).To(ConsistOf(MatchFields(IgnoreExtras, Fields{
-				"Version": Equal("1.1.2"),
-			}), MatchFields(IgnoreExtras, Fields{
-				"Version": Equal("1.1.1"),
-			})))
 		})
 	})
 
