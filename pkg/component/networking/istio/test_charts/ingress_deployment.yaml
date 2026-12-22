@@ -45,6 +45,8 @@ spec:
             # Limit idle HTTP streams and connections to 6 hours
             "httpIdleTimeout": "21600s"
             "httpStreamIdleTimeout": "21600s"
+            # Drop headers with underscores instead of rejecting the requests
+            "httpHeadersWithUnderscoresAction": "HEADERS_WITH_UNDERSCORES_DROP_HEADER"
           protocolDetectionTimeout: 100ms
           runtimeValues:
             # Limits for mitigating HTTP/2 "Rapid Reset" DoS Vulnerability
