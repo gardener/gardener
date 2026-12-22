@@ -110,7 +110,7 @@ The complete list of fields that trigger a rolling update:
 * `.spec.provider.workers[].providerConfig` (provider extension dependent)
 * `.spec.provider.workers[].cri.name`
 * `.spec.provider.workers[].kubernetes.version` (except for patch version changes)
-* `.spec.systemComponents.nodeLocalDNS.enabled` (for Kubernetes version < 1.34 or if `kube-proxy` runs in `IPVS` mode)
+* `.spec.systemComponents.nodeLocalDNS.enabled` (if `kube-proxy` runs in `IPVS` mode)
 * `.status.credentials.rotation.certificateAuthorities.lastInitiationTime` (changed by Gardener when a shoot CA rotation is initiated) when worker pool is not part of `.status.credentials.rotation.certificateAuthorities.pendingWorkersRollouts[]`
 * `.status.credentials.rotation.serviceAccountKey.lastInitiationTime` (changed by Gardener when a shoot service account signing key rotation is initiated) when worker pool is not part of `.status.credentials.rotation.serviceAccountKey.pendingWorkersRollouts[]`
 * `.spec.kubernetes.kubelet.kubeReserved` (unless a worker pool-specific value is set)
@@ -171,7 +171,7 @@ An in-place update of the shoot worker nodes is triggered for rolling update tri
 * `.spec.provider.workers[].volume.type`
 * `.spec.provider.workers[].volume.size`
 * `.spec.provider.workers[].cri.name`
-* `.spec.systemComponents.nodeLocalDNS.enabled` (for Kubernetes version < 1.34 or if `kube-proxy` runs in `IPVS` mode)
+* `.spec.systemComponents.nodeLocalDNS.enabled` (if `kube-proxy` runs in `IPVS` mode)
 
 > There are validations which restricts changing the above mentioned exception fields when an `in-place` update strategy is configured.
 

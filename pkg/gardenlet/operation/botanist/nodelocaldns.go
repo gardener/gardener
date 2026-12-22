@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/Masterminds/semver/v3"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
@@ -22,7 +21,6 @@ import (
 	"github.com/gardener/gardener/pkg/component/networking/nodelocaldns"
 	imagevectorutils "github.com/gardener/gardener/pkg/utils/imagevector"
 	kubernetesutils "github.com/gardener/gardener/pkg/utils/kubernetes"
-	versionutils "github.com/gardener/gardener/pkg/utils/version"
 )
 
 // DefaultNodeLocalDNS returns a deployer for the node-local-dns.
@@ -91,37 +89,11 @@ func (b *Botanist) ReconcileNodeLocalDNS(ctx context.Context) error {
 		return b.Shoot.Components.SystemComponents.NodeLocalDNS.Deploy(ctx)
 	}
 
-	atLeastOnePoolLowerKubernetes134, err := v1beta1helper.IsOneWorkerPoolLowerKubernetes134(b.Shoot.KubernetesVersion, b.Shoot.GetInfo().Spec.Provider.Workers)
-	if err != nil {
-		return err
-	}
-
 	kubeProxyConfig := b.Shoot.GetInfo().Spec.Kubernetes.KubeProxy
 	if stillDesired, err := b.isNodeLocalDNSStillDesired(ctx); err != nil {
 		return err
-	} else if stillDesired && (atLeastOnePoolLowerKubernetes134 || v1beta1helper.IsKubeProxyIPVSMode(kubeProxyConfig)) {
+	} else if stillDesired && v1beta1helper.IsKubeProxyIPVSMode(kubeProxyConfig) {
 		// Leave NodeLocalDNS components in the cluster until all nodes have been rolled
-		if !v1beta1helper.IsKubeProxyIPVSMode(kubeProxyConfig) {
-			if err := nodelocaldns.MarkNodesForCleanup(ctx, b.ShootClientSet.Client(), b.Shoot.GetInfo().Spec.Provider.Workers); err != nil {
-				return fmt.Errorf("failed to mark nodes for cleanup: %w", err)
-			}
-
-			imageAlpine, err := imagevector.Containers().FindImage(imagevector.ContainerImageNameAlpineIptables, imagevectorutils.RuntimeVersion(b.ShootVersion()), imagevectorutils.TargetVersion(b.ShootVersion()))
-			if err != nil {
-				return err
-			}
-
-			cleanupRequired, err := hasKubernetesVersionsBelowAndAbove134(b.Shoot.KubernetesVersion, b.Shoot.GetInfo().Spec.Provider.Workers)
-			if err != nil {
-				return err
-			}
-
-			if cleanupRequired {
-				if err = nodelocaldns.RunCleanup(ctx, b.ShootClientSet.Client(), imageAlpine.String(), b.Logger); err != nil {
-					return fmt.Errorf("failed to run node-local-dns cleanup: %w", err)
-				}
-			}
-		}
 		return nil
 	}
 
@@ -160,32 +132,4 @@ func (b *Botanist) computeWorkerPoolNamesForNodeLocalDNS(ctx context.Context) ([
 	}
 
 	return sets.List(pools), nil
-}
-
-// hasKubernetesVersionsBelowAndAbove134 checks if there are worker pools with Kubernetes versions below 1.34 and others with versions 1.34 or above.
-func hasKubernetesVersionsBelowAndAbove134(controlPlaneVersion *semver.Version, workers []gardencorev1beta1.Worker) (bool, error) {
-	hasLower134 := false
-	hasGreaterOrEqual134 := false
-	controlPlaneIsLower134 := versionutils.ConstraintK8sLess134.Check(controlPlaneVersion)
-	for _, worker := range workers {
-		if worker.Kubernetes != nil && worker.Kubernetes.Version != nil {
-			kubernetesVersion, err := semver.NewVersion(*worker.Kubernetes.Version)
-			if err != nil {
-				return hasLower134 && hasGreaterOrEqual134, err
-			}
-
-			if versionutils.ConstraintK8sLess134.Check(kubernetesVersion) {
-				hasLower134 = true
-			} else {
-				hasGreaterOrEqual134 = true
-			}
-		} else {
-			if controlPlaneIsLower134 {
-				hasLower134 = true
-			} else {
-				hasGreaterOrEqual134 = true
-			}
-		}
-	}
-	return hasLower134 && hasGreaterOrEqual134, nil
 }
