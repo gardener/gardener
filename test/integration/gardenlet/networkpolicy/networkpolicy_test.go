@@ -448,7 +448,7 @@ var _ = Describe("NetworkPolicy controller tests", func() {
 					PolicyTypes: []networkingv1.PolicyType{"Egress"},
 					Egress: []networkingv1.NetworkPolicyEgressRule{{
 						To: []networkingv1.NetworkPolicyPeer{
-							{IPBlock: &networkingv1.IPBlock{CIDR: "10.0.0.0/8", Except: []string{"10.0.0.0/16", "10.1.0.0/16", "10.2.0.0/16"}}},
+							{IPBlock: &networkingv1.IPBlock{CIDR: "10.0.0.0/8", Except: []string{"10.0.0.0/15", "10.2.0.0/16"}}},
 							{IPBlock: &networkingv1.IPBlock{CIDR: "100.64.0.0/10"}},
 							{IPBlock: &networkingv1.IPBlock{CIDR: "172.16.0.0/12"}},
 							{IPBlock: &networkingv1.IPBlock{CIDR: "192.168.0.0/16"}},

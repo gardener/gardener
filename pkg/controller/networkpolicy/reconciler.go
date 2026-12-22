@@ -344,6 +344,14 @@ func (r *Reconciler) reconcileNetworkPolicyAllowToPublicNetworks(ctx context.Con
 		slices.Concat(PrivateNetworks(), clusterNetworks),
 	)
 
+	var egressRules []networkingv1.NetworkPolicyEgressRule
+	// Only add a rule when it has destinations; an empty To matches all destinations.
+	if len(peers) > 0 {
+		egressRules = append(egressRules, networkingv1.NetworkPolicyEgressRule{
+			To: peers,
+		})
+	}
+
 	return r.reconcileNetworkPolicy(ctx, log, networkPolicy, func(policy *networkingv1.NetworkPolicy) {
 		metav1.SetMetaDataAnnotation(&policy.ObjectMeta, v1beta1constants.GardenerDescription, fmt.Sprintf("Allows "+
 			"egress from pods labeled with '%s=%s' to all public network IPs, except for private networks (RFC1918), "+
@@ -353,7 +361,7 @@ func (r *Reconciler) reconcileNetworkPolicyAllowToPublicNetworks(ctx context.Con
 
 		policy.Spec = networkingv1.NetworkPolicySpec{
 			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{v1beta1constants.LabelNetworkPolicyToPublicNetworks: v1beta1constants.LabelNetworkPolicyAllowed}},
-			Egress:      []networkingv1.NetworkPolicyEgressRule{{To: peers}},
+			Egress:      egressRules,
 			Ingress:     []networkingv1.NetworkPolicyIngressRule{},
 			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
 		}
@@ -361,6 +369,24 @@ func (r *Reconciler) reconcileNetworkPolicyAllowToPublicNetworks(ctx context.Con
 }
 
 func (r *Reconciler) reconcileNetworkPolicyAllowToBlockedCIDRs(ctx context.Context, log logr.Logger, networkPolicy *networkingv1.NetworkPolicy) error {
+	blockedNetworks, err := ParseCIDRStringsToPrefixes(r.RuntimeNetworks.BlockCIDRs)
+	if err != nil {
+		return fmt.Errorf("cannot parse blocked networks: %w", err)
+	}
+
+	peers := GetNetworkPolicyPeersWithExceptions(
+		blockedNetworks,
+		nil,
+	)
+
+	var egressRules []networkingv1.NetworkPolicyEgressRule
+	// Only add a rule when it has destinations; an empty To matches all destinations.
+	if len(peers) > 0 {
+		egressRules = append(egressRules, networkingv1.NetworkPolicyEgressRule{
+			To: peers,
+		})
+	}
+
 	return r.reconcileNetworkPolicy(ctx, log, networkPolicy, func(policy *networkingv1.NetworkPolicy) {
 		metav1.SetMetaDataAnnotation(&policy.ObjectMeta, v1beta1constants.GardenerDescription, fmt.Sprintf("Allows "+
 			"egress from pods labeled with '%s=%s' to explicitly blocked addresses configured by human operators.",
@@ -368,19 +394,9 @@ func (r *Reconciler) reconcileNetworkPolicyAllowToBlockedCIDRs(ctx context.Conte
 
 		policy.Spec = networkingv1.NetworkPolicySpec{
 			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{v1beta1constants.LabelNetworkPolicyToBlockedCIDRs: v1beta1constants.LabelNetworkPolicyAllowed}},
-			Egress:      []networkingv1.NetworkPolicyEgressRule{},
+			Egress:      egressRules,
 			Ingress:     []networkingv1.NetworkPolicyIngressRule{},
 			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
-		}
-
-		for _, cidr := range r.RuntimeNetworks.BlockCIDRs {
-			policy.Spec.Egress = append(policy.Spec.Egress, networkingv1.NetworkPolicyEgressRule{
-				To: []networkingv1.NetworkPolicyPeer{{
-					IPBlock: &networkingv1.IPBlock{
-						CIDR: cidr,
-					},
-				}},
-			})
 		}
 	})
 }
@@ -397,6 +413,14 @@ func (r *Reconciler) reconcileNetworkPolicyAllowToPrivateNetworks(ctx context.Co
 		clusterNetworks,
 	)
 
+	var egressRules []networkingv1.NetworkPolicyEgressRule
+	// Only add a rule when it has destinations; an empty To matches all destinations.
+	if len(peers) > 0 {
+		egressRules = append(egressRules, networkingv1.NetworkPolicyEgressRule{
+			To: peers,
+		})
+	}
+
 	return r.reconcileNetworkPolicy(ctx, log, networkPolicy, func(policy *networkingv1.NetworkPolicy) {
 		metav1.SetMetaDataAnnotation(&policy.ObjectMeta, v1beta1constants.GardenerDescription, fmt.Sprintf("Allows "+
 			"egress from pods labeled with '%s=%s' to the private networks (RFC1918) and carrier-grade NAT (RFC6598), "+
@@ -405,7 +429,7 @@ func (r *Reconciler) reconcileNetworkPolicyAllowToPrivateNetworks(ctx context.Co
 
 		policy.Spec = networkingv1.NetworkPolicySpec{
 			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{v1beta1constants.LabelNetworkPolicyToPrivateNetworks: v1beta1constants.LabelNetworkPolicyAllowed}},
-			Egress:      []networkingv1.NetworkPolicyEgressRule{{To: peers}},
+			Egress:      egressRules,
 			Ingress:     []networkingv1.NetworkPolicyIngressRule{},
 			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
 		}

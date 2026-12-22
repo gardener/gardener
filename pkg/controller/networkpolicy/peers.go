@@ -53,15 +53,18 @@ func ParseCIDRStringsToPrefixes(cidrs []string) ([]netip.Prefix, error) {
 }
 
 // GetNetworkPolicyPeersWithExceptions returns a NetworkPolicyPeer slice which allows traffic to all peers while adding all applicable exceptions to each peer.
-// If a whole peer would be excluded by an exception, this exception is NOT applied.
+// If a whole peer would be excluded by one or multiple combined exceptions, it is removed altogether.
 func GetNetworkPolicyPeersWithExceptions(peers []netip.Prefix, exceptions []netip.Prefix) []networkingv1.NetworkPolicyPeer {
 	var result []networkingv1.NetworkPolicyPeer
 
-	peers = getDistinctNetworks(peers)
-	exceptions = getDistinctNetworks(exceptions)
+	peers = collapsePrefixes(peers)
+	exceptions = collapsePrefixes(exceptions)
 
 	for _, peer := range peers {
-		exceptionsForPeer := getExceptionsForPeer(peer, exceptions)
+		exceptionsForPeer, peerFullyExcluded := getExceptionsForPeer(peer, exceptions)
+		if peerFullyExcluded {
+			continue
+		}
 
 		result = append(result, networkingv1.NetworkPolicyPeer{
 			IPBlock: &networkingv1.IPBlock{
@@ -71,6 +74,36 @@ func GetNetworkPolicyPeersWithExceptions(peers []netip.Prefix, exceptions []neti
 		})
 	}
 	return result
+}
+
+// collapsePrefixes masks and unmaps each Prefix, sorts them and then combines them as much as possible.
+// This results in the shortest possible list of Prefixes that contain all IPs of the input.
+func collapsePrefixes(prefixes []netip.Prefix) []netip.Prefix {
+	if len(prefixes) == 0 {
+		return prefixes
+	}
+
+	// Mask, unmap and sort the prefixes
+	prefixes = slices.SortedFunc(apisutils.TransformElements(prefixes, maskAndUnmapPrefix), netip.Prefix.Compare)
+
+	mergedPrefixes := prefixes[:1]
+	for _, prefix := range prefixes[1:] {
+		// Do not use prefixes that are already contained in the list.
+		// As the list is sorted, the previous prefix always either fully contains the next
+		// or there is no overlap at all.
+		if n := len(mergedPrefixes); mergedPrefixes[n-1].Contains(prefix.Addr()) {
+			continue
+		}
+
+		// Merge the prefix with the previous one as long as possible.
+		// As each merge results in a larger prefix, there may be another merge possible afterward.
+		for len(mergedPrefixes) > 0 && canBeMerged(mergedPrefixes[len(mergedPrefixes)-1], prefix) {
+			prefix = netip.PrefixFrom(mergedPrefixes[len(mergedPrefixes)-1].Addr(), prefix.Bits()-1).Masked()
+			mergedPrefixes = mergedPrefixes[:len(mergedPrefixes)-1]
+		}
+		mergedPrefixes = append(mergedPrefixes, prefix)
+	}
+	return mergedPrefixes
 }
 
 // maskAndUnmapPrefix applies the netmask to a CIDR and unmaps IPv4-mapped IPv6 addresses to plain IPv4.
@@ -86,33 +119,30 @@ func maskAndUnmapPrefix(input netip.Prefix) netip.Prefix {
 	return netip.PrefixFrom(masked.Addr().Unmap(), masked.Bits()-96)
 }
 
-// getDistinctNetworks returns the minimal set of input networks such that no network is a subset of another.
-func getDistinctNetworks(networks []netip.Prefix) []netip.Prefix {
-	if len(networks) == 0 {
-		return networks
+// canBeMerged checks if two prefixes can be merged into a single one with a Netmask of one bit smaller that still contains all Addresses.
+func canBeMerged(net1, net2 netip.Prefix) bool {
+	// Two prefixes can only be merged if they have the same Netmask.
+	if net1.Bits() != net2.Bits() ||
+		net1.Bits() == 0 {
+		return false
 	}
-
-	// Sort by address family, then masked prefix address, then prefix length, then unmasked address.
-	networks = slices.SortedFunc(apisutils.TransformElements(networks, maskAndUnmapPrefix), netip.Prefix.Compare)
-
-	distinctNetworks := []netip.Prefix{networks[0]}
-	for _, net := range networks[1:] {
-		// Since the networks are sorted, it is enough to check if the network is contained in the previous distinct network.
-		if !distinctNetworks[len(distinctNetworks)-1].Contains(net.Addr()) {
-			distinctNetworks = append(distinctNetworks, net)
-		}
-	}
-	return distinctNetworks
+	// They also need to contain all Addresses from both Prefixes as they may be neighbors but still cannot be merged,
+	// e.g. 10.1.0.0/16 and 10.2.0.0/16
+	merged := netip.PrefixFrom(net1.Addr(), net1.Bits()-1).Masked()
+	return merged.Contains(net2.Addr())
 }
 
-func getExceptionsForPeer(peer netip.Prefix, exceptions []netip.Prefix) []string {
-	var exceptionsForPeer []string
-
+// getExceptionsForPeer returns all exceptions that are located within a peer and whether the whole peer is excluded.
+func getExceptionsForPeer(peer netip.Prefix, exceptions []netip.Prefix) (exceptionsForPeer []string, peerFullyExcluded bool) {
 	for _, exception := range exceptions {
 		// Only add exceptions that are within the peer and which have a larger Netmask.
-		if peer.Overlaps(exception) && peer.Bits() < exception.Bits() {
+		if peer.Overlaps(exception) {
+			if peer.Bits() >= exception.Bits() {
+				// The peer is fully excluded by an exception
+				return nil, true
+			}
 			exceptionsForPeer = append(exceptionsForPeer, exception.String())
 		}
 	}
-	return exceptionsForPeer
+	return exceptionsForPeer, false
 }

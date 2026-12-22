@@ -44,9 +44,9 @@ var _ = Describe("Network", func() {
 					Shoot: &shoot.Shoot{
 						ControlPlaneNamespace: namespaceName,
 						Networks: &shoot.Networks{
-							Pods:     []net.IPNet{{IP: net.ParseIP("10.1.2.3"), Mask: net.CIDRMask(8, 32)}},
-							Services: []net.IPNet{{IP: net.ParseIP("10.4.5.6"), Mask: net.CIDRMask(8, 32)}},
-							Nodes:    []net.IPNet{{IP: net.ParseIP("10.7.8.9"), Mask: net.CIDRMask(8, 32)}},
+							Pods:     []net.IPNet{{IP: net.ParseIP("10.1.2.3"), Mask: net.CIDRMask(16, 32)}},
+							Services: []net.IPNet{{IP: net.ParseIP("10.4.5.6"), Mask: net.CIDRMask(16, 32)}},
+							Nodes:    []net.IPNet{{IP: net.ParseIP("10.7.8.9"), Mask: net.CIDRMask(16, 32)}},
 						},
 					},
 					SeedClientSet: fakekubernetes.
