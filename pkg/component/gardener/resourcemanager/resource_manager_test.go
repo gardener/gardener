@@ -590,11 +590,10 @@ var _ = Describe("ResourceManager", func() {
 												Port:   intstr.FromInt32(healthPort),
 											},
 										},
-										InitialDelaySeconds: 30,
-										FailureThreshold:    5,
-										PeriodSeconds:       10,
-										SuccessThreshold:    1,
-										TimeoutSeconds:      5,
+										FailureThreshold: 5,
+										PeriodSeconds:    10,
+										SuccessThreshold: 1,
+										TimeoutSeconds:   5,
 									},
 									Name: "gardener-resource-manager",
 									Ports: []corev1.ContainerPort{
@@ -608,6 +607,19 @@ var _ = Describe("ResourceManager", func() {
 											ContainerPort: healthPort,
 											Protocol:      corev1.ProtocolTCP,
 										},
+									},
+									StartupProbe: &corev1.Probe{
+										ProbeHandler: corev1.ProbeHandler{
+											HTTPGet: &corev1.HTTPGetAction{
+												Path:   "/healthz",
+												Scheme: "HTTP",
+												Port:   intstr.FromInt32(healthPort),
+											},
+										},
+										FailureThreshold: 24,
+										PeriodSeconds:    10,
+										SuccessThreshold: 1,
+										TimeoutSeconds:   5,
 									},
 									ReadinessProbe: &corev1.Probe{
 										ProbeHandler: corev1.ProbeHandler{

@@ -69,8 +69,16 @@ spec:
             path: /healthz
             port: {{ .Values.global.config.server.healthProbes.port }}
             scheme: HTTP
-          initialDelaySeconds: 30
           failureThreshold: 5
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 5
+        startupProbe:
+          httpGet:
+            path: /healthz
+            port: {{ .Values.global.config.server.healthProbes.port }}
+            scheme: HTTP
+          failureThreshold: 24
           periodSeconds: 10
           successThreshold: 1
           timeoutSeconds: 5

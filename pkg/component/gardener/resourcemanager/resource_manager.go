@@ -965,11 +965,26 @@ func (r *resourceManager) ensureDeployment(ctx context.Context, configMap *corev
 									Port:   intstr.FromInt32(r.healthPort()),
 								},
 							},
-							InitialDelaySeconds: 30,
-							FailureThreshold:    5,
-							PeriodSeconds:       10,
-							SuccessThreshold:    1,
-							TimeoutSeconds:      5,
+							FailureThreshold: 5,
+							PeriodSeconds:    10,
+							SuccessThreshold: 1,
+							TimeoutSeconds:   5,
+						},
+						// The health probe server only starts once the manager is started, but the setup before that
+						// talks to the target cluster (e.g., discovery). Give it up to 4m to start against a slow target
+						// API server before the liveness probe takes over.
+						StartupProbe: &corev1.Probe{
+							ProbeHandler: corev1.ProbeHandler{
+								HTTPGet: &corev1.HTTPGetAction{
+									Path:   "/healthz",
+									Scheme: "HTTP",
+									Port:   intstr.FromInt32(r.healthPort()),
+								},
+							},
+							FailureThreshold: 24,
+							PeriodSeconds:    10,
+							SuccessThreshold: 1,
+							TimeoutSeconds:   5,
 						},
 						ReadinessProbe: &corev1.Probe{
 							ProbeHandler: corev1.ProbeHandler{
