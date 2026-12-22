@@ -32,6 +32,7 @@ import (
 	mockcomponent "github.com/gardener/gardener/pkg/component/mock"
 	mockvali "github.com/gardener/gardener/pkg/component/observability/logging/vali/mock"
 	victorialogsconstants "github.com/gardener/gardener/pkg/component/observability/logging/victorialogs/constants"
+	mockvictorialogs "github.com/gardener/gardener/pkg/component/observability/logging/victorialogs/mock"
 	mockcollector "github.com/gardener/gardener/pkg/component/observability/opentelemetry/collector/mock"
 	"github.com/gardener/gardener/pkg/features"
 	gardenletfeatures "github.com/gardener/gardener/pkg/gardenlet/features"
@@ -55,7 +56,7 @@ var _ = Describe("Logging", func() {
 		eventLoggerDeployer   *mockcomponent.MockDeployer
 		otelCollectorDeployer *mockcollector.MockInterface
 		valiDeployer          *mockvali.MockInterface
-		victoriaLogsDeployer  *mockcomponent.MockDeployWaiter
+		victoriaLogsDeployer  *mockvictorialogs.MockInterface
 		fakeSecretManager     secretsmanager.Interface
 		chartApplier          *mock.MockChartApplier
 		ctx                   = context.TODO()
@@ -63,6 +64,14 @@ var _ = Describe("Logging", func() {
 		shootName             = "bar"
 		projectNamespace      = "garden-foo"
 		fakeErr               = fmt.Errorf("fake error")
+
+		wildcardCert = &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "wildcard-cert", Namespace: "garden"}}
+
+		// expectVictoriaLogsDeploy expects the wildcard certificate to be set on VictoriaLogs before it is deployed.
+		expectVictoriaLogsDeploy = func() *gomock.Call {
+			setWildcardCert := victoriaLogsDeployer.EXPECT().SetIngressWildcardCertSecret(wildcardCert)
+			return victoriaLogsDeployer.EXPECT().Deploy(ctx).After(setWildcardCert)
+		}
 
 		shootPurposeDevelopment = gardencorev1beta1.ShootPurposeDevelopment
 		shootPurposeTesting     = gardencorev1beta1.ShootPurposeTesting
@@ -82,7 +91,7 @@ var _ = Describe("Logging", func() {
 		eventLoggerDeployer = mockcomponent.NewMockDeployer(ctrl)
 		otelCollectorDeployer = mockcollector.NewMockInterface(ctrl)
 		valiDeployer = mockvali.NewMockInterface(ctrl)
-		victoriaLogsDeployer = mockcomponent.NewMockDeployWaiter(ctrl)
+		victoriaLogsDeployer = mockvictorialogs.NewMockInterface(ctrl)
 		fakeSecretManager = fakesecretsmanager.New(fakeClient, controlPlaneNamespace)
 
 		botanist = &Botanist{
@@ -115,7 +124,8 @@ var _ = Describe("Logging", func() {
 						},
 					},
 				},
-				Seed: &seedpkg.Seed{},
+				ControlPlaneWildcardCert: wildcardCert,
+				Seed:                     &seedpkg.Seed{},
 				Shoot: &shootpkg.Shoot{
 					ControlPlaneNamespace: controlPlaneNamespace,
 					Purpose:               "development",
@@ -159,7 +169,7 @@ var _ = Describe("Logging", func() {
 	Describe("#DeployLogging", func() {
 		BeforeEach(func() {
 			DeferCleanup(test.WithFeatureGate(features.DefaultFeatureGate, features.OpenTelemetryCollector, false))
-			DeferCleanup(test.WithFeatureGate(features.DefaultFeatureGate, features.VictoriaLogsBackend, false))
+			DeferCleanup(test.WithFeatureGate(features.DefaultFeatureGate, features.VictoriaLogsBackend, true))
 			DeferCleanup(test.WithFeatureGate(features.DefaultFeatureGate, features.RemoveVali, false))
 		})
 
@@ -169,6 +179,7 @@ var _ = Describe("Logging", func() {
 				eventLoggerDeployer.EXPECT().Destroy(ctx),
 				otelCollectorDeployer.EXPECT().Destroy(ctx),
 				victoriaLogsDeployer.EXPECT().Destroy(ctx),
+				victoriaLogsDeployer.EXPECT().WaitCleanup(ctx),
 				valiDeployer.EXPECT().Destroy(ctx),
 			)
 
@@ -181,6 +192,7 @@ var _ = Describe("Logging", func() {
 				eventLoggerDeployer.EXPECT().Destroy(ctx),
 				otelCollectorDeployer.EXPECT().Destroy(ctx),
 				victoriaLogsDeployer.EXPECT().Destroy(ctx),
+				victoriaLogsDeployer.EXPECT().WaitCleanup(ctx),
 				valiDeployer.EXPECT().Destroy(ctx),
 			)
 
@@ -190,7 +202,7 @@ var _ = Describe("Logging", func() {
 		Context("When there are no control plane components yet", func() {
 			It("should successfully deploy the logging stack when it is enabled and there is no gardener-resource-manager", func() {
 				// No GRM deployment in fakeClient → Get returns NotFound → ReadyReplicas == 0
-				victoriaLogsDeployer.EXPECT().Deploy(ctx)
+				expectVictoriaLogsDeploy()
 				valiDeployer.EXPECT().WithAuthenticationProxy(false)
 				valiDeployer.EXPECT().Deploy(ctx)
 				otelCollectorDeployer.EXPECT().Destroy(ctx)
@@ -227,7 +239,7 @@ var _ = Describe("Logging", func() {
 			})
 
 			It("should successfully deploy all of the components except otel collector in the logging stack when it is enabled", func() {
-				victoriaLogsDeployer.EXPECT().Deploy(ctx)
+				expectVictoriaLogsDeploy()
 				valiDeployer.EXPECT().WithAuthenticationProxy(true)
 				valiDeployer.EXPECT().Deploy(ctx)
 				otelCollectorDeployer.EXPECT().Destroy(ctx)
@@ -243,7 +255,7 @@ var _ = Describe("Logging", func() {
 
 				It("should successfully deploy all of the components including otel collector in the logging stack when it is enabled", func() {
 					gardenletfeatures.RegisterFeatureGates()
-					victoriaLogsDeployer.EXPECT().Deploy(ctx)
+					expectVictoriaLogsDeploy()
 					valiDeployer.EXPECT().WithAuthenticationProxy(false)
 					valiDeployer.EXPECT().Deploy(ctx)
 					otelCollectorDeployer.EXPECT().WithAuthenticationProxy(true)
@@ -261,7 +273,7 @@ var _ = Describe("Logging", func() {
 
 				It("should successfully deploy all of the components including VictoriaLogs when it is enabled", func() {
 					gardenletfeatures.RegisterFeatureGates()
-					victoriaLogsDeployer.EXPECT().Deploy(ctx)
+					expectVictoriaLogsDeploy()
 					valiDeployer.EXPECT().WithAuthenticationProxy(true)
 					valiDeployer.EXPECT().Deploy(ctx)
 					otelCollectorDeployer.EXPECT().Destroy(ctx)
@@ -272,7 +284,7 @@ var _ = Describe("Logging", func() {
 
 				It("should fail to deploy the logging stack when VictoriaLogs Deploy returns error", func() {
 					gardenletfeatures.RegisterFeatureGates()
-					victoriaLogsDeployer.EXPECT().Deploy(ctx).Return(fakeErr)
+					expectVictoriaLogsDeploy().Return(fakeErr)
 
 					Expect(botanist.DeployLogging(ctx)).ToNot(Succeed())
 				})
@@ -286,7 +298,7 @@ var _ = Describe("Logging", func() {
 
 				It("should successfully deploy all components when both VictoriaLogs and OpenTelemetryCollector are enabled", func() {
 					gardenletfeatures.RegisterFeatureGates()
-					victoriaLogsDeployer.EXPECT().Deploy(ctx)
+					expectVictoriaLogsDeploy()
 					valiDeployer.EXPECT().WithAuthenticationProxy(false)
 					valiDeployer.EXPECT().Deploy(ctx)
 					otelCollectorDeployer.EXPECT().WithAuthenticationProxy(true)
@@ -299,7 +311,7 @@ var _ = Describe("Logging", func() {
 
 			It("should not deploy event logger when it is disabled", func() {
 				*botanist.Config.Logging.ShootEventLogging.Enabled = false
-				victoriaLogsDeployer.EXPECT().Deploy(ctx)
+				expectVictoriaLogsDeploy()
 				valiDeployer.EXPECT().WithAuthenticationProxy(true)
 				valiDeployer.EXPECT().Deploy(ctx)
 				otelCollectorDeployer.EXPECT().Destroy(ctx)
@@ -310,7 +322,7 @@ var _ = Describe("Logging", func() {
 
 			It("should not deploy shoot node logging for workerless shoot", func() {
 				botanist.Shoot.IsWorkerless = true
-				victoriaLogsDeployer.EXPECT().Deploy(ctx)
+				expectVictoriaLogsDeploy()
 				valiDeployer.EXPECT().WithAuthenticationProxy(true)
 				valiDeployer.EXPECT().Deploy(ctx)
 				otelCollectorDeployer.EXPECT().Destroy(ctx)
@@ -321,7 +333,7 @@ var _ = Describe("Logging", func() {
 
 			It("should not deploy shoot node logging when it is disabled", func() {
 				botanist.Config.Logging.ShootNodeLogging = nil
-				victoriaLogsDeployer.EXPECT().Deploy(ctx)
+				expectVictoriaLogsDeploy()
 				valiDeployer.EXPECT().WithAuthenticationProxy(true)
 				valiDeployer.EXPECT().Deploy(ctx)
 				otelCollectorDeployer.EXPECT().Destroy(ctx)
@@ -332,7 +344,7 @@ var _ = Describe("Logging", func() {
 
 			It("should not deploy shoot node logging and Vali when Vali is disabled", func() {
 				*botanist.Config.Logging.Vali.Enabled = false
-				victoriaLogsDeployer.EXPECT().Deploy(ctx)
+				expectVictoriaLogsDeploy()
 				valiDeployer.EXPECT().WithAuthenticationProxy(true)
 				valiDeployer.EXPECT().Destroy(ctx)
 				otelCollectorDeployer.EXPECT().Destroy(ctx)
@@ -354,6 +366,7 @@ var _ = Describe("Logging", func() {
 						eventLoggerDeployer.EXPECT().Destroy(ctx),
 						otelCollectorDeployer.EXPECT().Destroy(ctx),
 						victoriaLogsDeployer.EXPECT().Destroy(ctx),
+						victoriaLogsDeployer.EXPECT().WaitCleanup(ctx),
 						valiDeployer.EXPECT().Destroy(ctx).Return(fakeErr),
 					)
 
@@ -361,7 +374,7 @@ var _ = Describe("Logging", func() {
 				})
 
 				It("should fail to deploy the logging stack when ShootEventLoggerDeployer Deploy returns an error", func() {
-					victoriaLogsDeployer.EXPECT().Deploy(ctx)
+					expectVictoriaLogsDeploy()
 					valiDeployer.EXPECT().WithAuthenticationProxy(true)
 					valiDeployer.EXPECT().Deploy(ctx)
 					otelCollectorDeployer.EXPECT().Destroy(ctx)
@@ -371,7 +384,7 @@ var _ = Describe("Logging", func() {
 				})
 
 				It("should fail to deploy the logging stack when deploying of the shoot event logging fails", func() {
-					victoriaLogsDeployer.EXPECT().Deploy(ctx)
+					expectVictoriaLogsDeploy()
 					valiDeployer.EXPECT().WithAuthenticationProxy(true)
 					valiDeployer.EXPECT().Deploy(ctx)
 					otelCollectorDeployer.EXPECT().Destroy(ctx)
@@ -381,7 +394,7 @@ var _ = Describe("Logging", func() {
 				})
 
 				It("should fail to deploy the logging stack when ValiDeployer Deploy returns error", func() {
-					victoriaLogsDeployer.EXPECT().Deploy(ctx)
+					expectVictoriaLogsDeploy()
 					valiDeployer.EXPECT().WithAuthenticationProxy(true)
 					valiDeployer.EXPECT().Deploy(ctx).Return(fakeErr)
 
@@ -439,6 +452,69 @@ var _ = Describe("Logging", func() {
 		Entry("clamped to the seed minimum volume size when the PVC autoscaler is enabled", true, new(resource.MustParse("20Gi")), resource.MustParse("20Gi")),
 		Entry("initial size when it exceeds the seed minimum volume size", true, new(resource.MustParse("2Gi")), resource.MustParse("5Gi")),
 	)
+
+	Describe("VictoriaLogs lifecycle", func() {
+		BeforeEach(func() {
+			DeferCleanup(test.WithFeatureGate(features.DefaultFeatureGate, features.OpenTelemetryCollector, false))
+			DeferCleanup(test.WithFeatureGate(features.DefaultFeatureGate, features.RemoveVali, false))
+		})
+
+		DescribeTable("#DeployLogging when VictoriaLogs is not wanted",
+			func(mutate func()) {
+				mutate()
+
+				gomock.InOrder(
+					victoriaLogsDeployer.EXPECT().Destroy(ctx),
+					victoriaLogsDeployer.EXPECT().WaitCleanup(ctx),
+				)
+				valiDeployer.EXPECT().WithAuthenticationProxy(gomock.Any())
+				valiDeployer.EXPECT().Deploy(ctx)
+				otelCollectorDeployer.EXPECT().Destroy(ctx)
+
+				Expect(botanist.DeployLogging(ctx)).To(Succeed())
+			},
+
+			Entry("when the VictoriaLogsBackend feature gate is disabled", func() {
+				DeferCleanup(test.WithFeatureGate(features.DefaultFeatureGate, features.VictoriaLogsBackend, false))
+			}),
+			Entry("when VictoriaLogs is disabled in the gardenlet config", func() {
+				DeferCleanup(test.WithFeatureGate(features.DefaultFeatureGate, features.VictoriaLogsBackend, true))
+				botanist.Config.Logging.VictoriaLogs.Enabled = new(false)
+			}),
+		)
+
+		It("should return the error if destroying VictoriaLogs fails when it is not wanted", func() {
+			DeferCleanup(test.WithFeatureGate(features.DefaultFeatureGate, features.VictoriaLogsBackend, false))
+			victoriaLogsDeployer.EXPECT().Destroy(ctx).Return(fakeErr)
+
+			Expect(botanist.DeployLogging(ctx)).To(MatchError(ContainSubstring("destroying VictoriaLogs")))
+		})
+
+		It("should not wait for the cleanup of VictoriaLogs when destroying the logging stack and VictoriaLogs is wanted", func() {
+			DeferCleanup(test.WithFeatureGate(features.DefaultFeatureGate, features.VictoriaLogsBackend, true))
+			gomock.InOrder(
+				eventLoggerDeployer.EXPECT().Destroy(ctx),
+				otelCollectorDeployer.EXPECT().Destroy(ctx),
+				victoriaLogsDeployer.EXPECT().Destroy(ctx),
+				valiDeployer.EXPECT().Destroy(ctx),
+			)
+
+			Expect(botanist.DestroySeedLogging(ctx)).To(Succeed())
+		})
+
+		It("should wait for the cleanup of VictoriaLogs when destroying the logging stack and VictoriaLogs is not wanted", func() {
+			DeferCleanup(test.WithFeatureGate(features.DefaultFeatureGate, features.VictoriaLogsBackend, false))
+			gomock.InOrder(
+				eventLoggerDeployer.EXPECT().Destroy(ctx),
+				otelCollectorDeployer.EXPECT().Destroy(ctx),
+				victoriaLogsDeployer.EXPECT().Destroy(ctx),
+				victoriaLogsDeployer.EXPECT().WaitCleanup(ctx),
+				valiDeployer.EXPECT().Destroy(ctx),
+			)
+
+			Expect(botanist.DestroySeedLogging(ctx)).To(Succeed())
+		})
+	})
 
 	DescribeTable("#DefaultOtelCollector RemoveVali pipeline",
 		func(removeVali bool) {
