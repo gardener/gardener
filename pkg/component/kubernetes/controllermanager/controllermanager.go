@@ -761,20 +761,17 @@ func (k *kubeControllerManager) computeCommand(port int32) []string {
 
 		controllersToDisable.Insert(
 			"attachdetach",
+			"device-taint-eviction-controller",
 			"endpoint",
 			"ephemeral-volume",
 			"nodeipam",
 			"nodelifecycle",
 			"persistentvolume-binder",
 			"persistentvolume-expander",
+			"podcertificaterequest-cleaner-controller",
 			"pv-protection",
 			"ttl",
-			"device-taint-eviction-controller",
 		)
-
-		if versionutils.ConstraintK8sGreaterEqual134.Check(k.values.TargetVersion) {
-			controllersToDisable.Insert("podcertificaterequest-cleaner-controller")
-		}
 
 		if versionutils.ConstraintK8sGreaterEqual136.Check(k.values.TargetVersion) {
 			controllersToDisable.Insert("podgroup-protection-controller")
