@@ -20,6 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	"github.com/gardener/gardener/pkg/client/kubernetes"
 	. "github.com/gardener/gardener/pkg/controllermanager/controller/controllerregistration/extensionclusterrole"
 )
@@ -85,6 +86,12 @@ var _ = Describe("Add", func() {
 				serviceAccount.Name = "non-extension-sa"
 				Expect(f(serviceAccount)).To(BeFalse())
 			})
+
+			It("should return false because namespace is a project namespace and name is a custom permission SA", func() {
+				serviceAccount.Namespace = "garden-my-project"
+				serviceAccount.Name = "custom-permissions--extension-foo"
+				Expect(f(serviceAccount)).To(BeFalse())
+			})
 		}
 
 		Describe("#Create", func() {
@@ -101,6 +108,49 @@ var _ = Describe("Add", func() {
 
 		Describe("#Generic", func() {
 			tests(func(obj client.Object) bool { return p.Generic(event.GenericEvent{Object: obj}) })
+		})
+	})
+
+	Describe("#ControllerInstallationPredicate", func() {
+		var (
+			p                      predicate.Predicate
+			controllerInstallation *gardencorev1beta1.ControllerInstallation
+		)
+
+		BeforeEach(func() {
+			p = reconciler.ControllerInstallationPredicate()
+			controllerInstallation = &gardencorev1beta1.ControllerInstallation{
+				Spec: gardencorev1beta1.ControllerInstallationSpec{SeedRef: &corev1.ObjectReference{Name: "my-seed"}},
+			}
+		})
+
+		It("should return true for create events", func() {
+			Expect(p.Create(event.CreateEvent{Object: controllerInstallation})).To(BeTrue())
+		})
+
+		It("should return true for delete events", func() {
+			Expect(p.Delete(event.DeleteEvent{Object: controllerInstallation})).To(BeTrue())
+		})
+
+		It("should return false for update events which do not change the seed reference", func() {
+			newControllerInstallation := controllerInstallation.DeepCopy()
+			newControllerInstallation.Status.Conditions = []gardencorev1beta1.Condition{{Type: "Installed"}}
+
+			Expect(p.Update(event.UpdateEvent{ObjectOld: controllerInstallation, ObjectNew: newControllerInstallation})).To(BeFalse())
+		})
+
+		It("should return true for update events which set the seed reference", func() {
+			oldControllerInstallation := controllerInstallation.DeepCopy()
+			oldControllerInstallation.Spec.SeedRef = nil
+
+			Expect(p.Update(event.UpdateEvent{ObjectOld: oldControllerInstallation, ObjectNew: controllerInstallation})).To(BeTrue())
+		})
+
+		It("should return true for update events which unset the seed reference", func() {
+			newControllerInstallation := controllerInstallation.DeepCopy()
+			newControllerInstallation.Spec.SeedRef = nil
+
+			Expect(p.Update(event.UpdateEvent{ObjectOld: controllerInstallation, ObjectNew: newControllerInstallation})).To(BeTrue())
 		})
 	})
 
@@ -146,6 +196,39 @@ var _ = Describe("Add", func() {
 			}})).To(Succeed())
 
 			Expect(reconciler.MapToMatchingClusterRoles(log)(ctx, serviceAccount)).To(HaveExactElements(reconcile.Request{NamespacedName: types.NamespacedName{Name: clusterRole1.Name}}))
+		})
+	})
+
+	Describe("#MapToAllClusterRoles", func() {
+		var (
+			ctx        = context.Background()
+			log        logr.Logger
+			fakeClient client.Client
+		)
+
+		BeforeEach(func() {
+			log = logr.Discard()
+			fakeClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.GardenScheme).Build()
+			reconciler.Client = fakeClient
+
+			Expect(fakeClient.Create(ctx, &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{
+				Name:        "clusterRole1",
+				Labels:      map[string]string{"authorization.gardener.cloud/custom-extensions-permissions": "true"},
+				Annotations: map[string]string{"authorization.gardener.cloud/extensions-serviceaccount-selector": `{"matchLabels":{"controllerregistration.core.gardener.cloud/name":"provider-aws"}}`},
+			}})).To(Succeed())
+			Expect(fakeClient.Create(ctx, &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{
+				Name:        "clusterRole2",
+				Labels:      map[string]string{"authorization.gardener.cloud/custom-extensions-permissions": "true"},
+				Annotations: map[string]string{"authorization.gardener.cloud/extensions-serviceaccount-selector": `{"matchLabels":{"foo":"bar"}}`},
+			}})).To(Succeed())
+			Expect(fakeClient.Create(ctx, &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "clusterRole3"}})).To(Succeed())
+		})
+
+		It("should map to all ClusterRoles for custom extension permissions", func() {
+			Expect(reconciler.MapToAllClusterRoles(log)(ctx, &gardencorev1beta1.ControllerInstallation{})).To(HaveExactElements(
+				reconcile.Request{NamespacedName: types.NamespacedName{Name: "clusterRole1"}},
+				reconcile.Request{NamespacedName: types.NamespacedName{Name: "clusterRole2"}},
+			))
 		})
 	})
 })

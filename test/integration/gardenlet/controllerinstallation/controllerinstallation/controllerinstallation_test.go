@@ -61,7 +61,7 @@ var _ = Describe("ControllerInstallation controller tests", func() {
 		//   helm package . --version 0.1.0 --app-version 0.1.0 --destination /tmp/chart
 		//   cat /tmp/chart/test-0.1.0.tgz | base64 | tr -d '\n'
 		var err error
-		chartWithGardenKubeconfig, err = base64.StdEncoding.DecodeString(`H4sIFAAAAAAA/ykAK2FIUjBjSE02THk5NWIzVjBkUzVpWlM5Nk9WVjZNV2xqYW5keVRRbz1IZWxtAOyWX2uzMBSHvc6nOF/g1cRG++Jtd7tdjFHY5UHPZqjGYNJCsf3uQzu7TjY6WP+wzecmzSlRE37PIY6sC2Y51s5fY1l454BzzmMpu5FzPhy5kFNPyGkc8ngiYulxEYp44gE/y9cMWFqHtce//a7h5n4IaNScaqsqncBKMDRmP+W+8DnLyKa1Mq4rPZB1LK9KSiB3ztgkCBb/ra+qIKeiZBrbf9pIsdX7p1x7myOf0PnvqDQFOrJBWukn9XziVnDM/zDkA//lJIpG/y/BwP+F0lkCsy4Ft2hYSQ4zdJgwgJ3du4S8Tq3BlBJoGvDvqSC05N/1ZdhuWb90hcWSbAIb1jTgqkcsC/DnXRE2oHRG2oFsV1z7PP4aA/8zMkW1Lkmf8jpw1P9IDPyPwqkc/b8Eh/6jMTbYN4GbfRQ+6AJvOfliJ7CG0nZ5H7X2N0BfbUkr7VBpqm1f+QcHF4prH9TIyMjIL+MlAAD//xIdYCMAEAAA`)
+		chartWithGardenKubeconfig, err = base64.StdEncoding.DecodeString(`H4sIFAAAAAAA/ywAcnIoAGFIUjBjSE02THk5NWIzVjBkUzVpWlM5Nk9WVjZNV2xqYW5keVRRbz1IZWxtAOyX32+bQAzHeb6/wspLn4A7AmHitXvdJm1TpT26h9ugwt31fESK0v7vEw10atat3dZfmrAfEhzZBuX78ZlAHNLjNfqQbLFro+cwKaVc5Xkk93b4KVVeRqrIykIWZZkVkVSZKlUEcirwnNZzQB/Jf+518FBT+K0buuaEPDfWVLBRAp27vZSJSqSoibVvXLgJfSUOYm07qmAdguMqTS/ecdLYdE1tJwwOvwySEpu7VaZ2s70xG/6sNFDnWgzEqbbmrDl/4lHwEP9ZJg/4z5er5cz/K/B/0Zi6guMbFXxAJzoKWGPASgDs6d4rZLxkh5oq2O0g+UwtIVPycQrD9bWYUjfY9sQVXIndDoL9hl0LyclNEK6gMTWZAPmQMd3XzP/r8N9zsF3syHcND6qIz9HXZGLUmpj/bjA8xH9RriJVLFWW5ypbriKZqaWa+X89/r+Q9hTugf+OGOKfxPLIqQDQ4im1PEwGAE9se6+Jk3118olubV+nrvfO8rBQ2AsysafLnjhY//ss3SLzdKcCAI2xAYf1ZezH5DeNJtTa9iYkvyy0H3fdNta2c9aQCX+UPj4iHO0WZ9YuqsUp+sX1kQhbRxV8cnjZk3hz/NfkWrvtyDzl68CD53+hDs7/Yimzmf+X5h+d4/R2CLy/lcI9g+CHTh7JPDvSA3+T1EYWx+jwXVsTsDHkR04B4rHZcEbNi8ELLwazzz77f+/fBwDniUO+ABQAAA==`)
 		Expect(err).NotTo(HaveOccurred())
 		chartWithoutGardenKubeconfig, err = base64.StdEncoding.DecodeString(`H4sIFAAAAAAA/ykAK2FIUjBjSE02THk5NWIzVjBkUzVpWlM5Nk9WVjZNV2xqYW5keVRRbz1IZWxtAOyWQW+cMBCFOftXjHJfYxYKFdf02h6qKlKPE5hk3TXGYmZXjTb57xVQtilqlUpNdluF72L5IY+x9d7IQizx5QY70XfYuOglMMaYPMuG0RgzH02SFVGSFfna5GlSFJFJ1kleRGBe5G9m7Fiwi8xf7zU/3H8CBntFHdvWl7BPFIZwnBqdaKNq4qqzQQbpE7GoTdtQCRuRwGUcb9+ytm28Idcoj/2X3lJq/3OVcx9z4TcM+RdqgkMhjqvW39jbZ24FT+V/vTaz/Gdpniz5PwWz/G+tr0u4HFzwHoNqSLBGwVIBjOkeHfJ9ygErKuFwAP2RHCGT/jDJ8PCgpqV7dDviEu7V4QDSfsbGgb4aRLgH62vyAlm/4tz38dqY5b+m4Nq7hvxzPgeeyn+ap7P8v0lNtuT/FDzOP4bA8bEJvDta4Rdd4IdP/rATADi8Jsd9CQD6KuT7TVnfYleTp05Xrt3VsfVfqJLVqK62u2saG04JFzfomC4UB6r6KpNpx4qT2lO1XtB66nhSVvDoaXLuK19YWFj4J/gWAAD//1y8BI4AEAAA`)
 		Expect(err).NotTo(HaveOccurred())
@@ -281,6 +281,13 @@ var _ = Describe("ControllerInstallation controller tests", func() {
 				g.Expect(deployment.Spec.Template.Spec.Containers[0].Env).To(HaveExactElements(
 					corev1.EnvVar{Name: "GARDEN_KUBECONFIG", Value: "/var/run/secrets/gardener.cloud/garden/generic-kubeconfig/kubeconfig"},
 					corev1.EnvVar{Name: "SEED_NAME", Value: seed.Name},
+				))
+
+				customPermissionSecret := &corev1.Secret{}
+				g.Expect(runtime.DecodeInto(newCodec(), secret.Data["test_templates_custom-permission-garden-access.yaml"], customPermissionSecret)).To(Succeed())
+				g.Expect(customPermissionSecret.Annotations).To(And(
+					HaveKeyWithValue("serviceaccount.resources.gardener.cloud/name", "my-component--extension-"+controllerInstallation.Name),
+					HaveKeyWithValue("serviceaccount.resources.gardener.cloud/labels", `{"controllerregistration.core.gardener.cloud/name":"`+controllerRegistration.Name+`","foo":"bar"}`),
 				))
 			}).Should(Succeed())
 
@@ -1009,6 +1016,18 @@ var _ = Describe("ControllerInstallation controller tests", func() {
 				Expect(secret.Annotations).To(And(
 					HaveKeyWithValue("serviceaccount.resources.gardener.cloud/name", v1beta1constants.ExtensionShootServiceAccountPrefix+"my-shoot--"+selfHostedControllerInstall.Name),
 					HaveKeyWithValue("serviceaccount.resources.gardener.cloud/namespace", projectNamespace.Name),
+				))
+
+				By("Ensure custom permission garden access secret was not mutated")
+				managedResource := &resourcesv1alpha1.ManagedResource{ObjectMeta: metav1.ObjectMeta{Name: selfHostedControllerInstall.Name, Namespace: "garden"}}
+				Expect(testClient.Get(ctx, client.ObjectKeyFromObject(managedResource), managedResource)).To(Succeed())
+				managedResourceSecret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: managedResource.Spec.SecretRefs[0].Name, Namespace: managedResource.Namespace}}
+				Expect(testClient.Get(ctx, client.ObjectKeyFromObject(managedResourceSecret), managedResourceSecret)).To(Succeed())
+				customPermissionSecret := &corev1.Secret{}
+				Expect(runtime.DecodeInto(newCodec(), managedResourceSecret.Data["test_templates_custom-permission-garden-access.yaml"], customPermissionSecret)).To(Succeed())
+				Expect(customPermissionSecret.Annotations).To(And(
+					HaveKeyWithValue("serviceaccount.resources.gardener.cloud/name", "my-component"),
+					HaveKeyWithValue("serviceaccount.resources.gardener.cloud/labels", `{"foo":"bar"}`),
 				))
 			})
 		})

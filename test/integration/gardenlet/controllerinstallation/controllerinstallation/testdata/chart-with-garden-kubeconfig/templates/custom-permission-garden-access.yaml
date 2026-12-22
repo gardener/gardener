@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: garden-access-custom-permission
+  namespace: {{ .Release.Namespace }}
+  labels:
+    resources.gardener.cloud/purpose: token-requestor
+    resources.gardener.cloud/class: garden
+  annotations:
+    serviceaccount.resources.gardener.cloud/name: my-component
+    serviceaccount.resources.gardener.cloud/labels: '{"foo":"bar"}'
+type: Opaque

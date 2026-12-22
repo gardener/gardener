@@ -12,6 +12,7 @@ import (
 	"github.com/go-logr/logr"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/selection"
@@ -20,11 +21,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	"github.com/gardener/gardener/pkg/controllerutils"
 	"github.com/gardener/gardener/pkg/utils"
@@ -72,6 +75,11 @@ func (r *Reconciler) AddToManager(mgr manager.Manager) error {
 			handler.EnqueueRequestsFromMapFunc(r.MapToMatchingClusterRoles(mgr.GetLogger().WithValues("controller", ControllerName))),
 			builder.WithPredicates(r.ServiceAccountPredicate()),
 		).
+		Watches(
+			&gardencorev1beta1.ControllerInstallation{},
+			handler.EnqueueRequestsFromMapFunc(r.MapToAllClusterRoles(mgr.GetLogger().WithValues("controller", ControllerName))),
+			builder.WithPredicates(r.ControllerInstallationPredicate()),
+		).
 		Complete(r)
 }
 
@@ -83,32 +91,67 @@ func (r *Reconciler) ServiceAccountPredicate() predicate.Predicate {
 	})
 }
 
+// ControllerInstallationPredicate returns true for all ControllerInstallation events except for updates which do not
+// change the seed reference. The registration and shoot references are immutable, while the seed reference may be set
+// or unset (e.g., for self-hosted shoots which are also seeds).
+func (r *Reconciler) ControllerInstallationPredicate() predicate.Predicate {
+	return predicate.Funcs{
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			oldControllerInstallation, ok := e.ObjectOld.(*gardencorev1beta1.ControllerInstallation)
+			if !ok {
+				return false
+			}
+			newControllerInstallation, ok := e.ObjectNew.(*gardencorev1beta1.ControllerInstallation)
+			if !ok {
+				return false
+			}
+			return !apiequality.Semantic.DeepEqual(oldControllerInstallation.Spec.SeedRef, newControllerInstallation.Spec.SeedRef)
+		},
+	}
+}
+
 // MapToMatchingClusterRoles returns reconcile.Request objects for all ClusterRoles whose service account selector
 // matches the labels of the given service account object.
 func (r *Reconciler) MapToMatchingClusterRoles(log logr.Logger) handler.MapFunc {
 	return func(ctx context.Context, serviceAccount client.Object) []reconcile.Request {
-		clusterRoleList := &metav1.PartialObjectMetadataList{}
-		clusterRoleList.SetGroupVersionKind(rbacv1.SchemeGroupVersion.WithKind("ClusterRoleList"))
-		if err := r.Client.List(ctx, clusterRoleList, client.MatchingLabelsSelector{Selector: labels.NewSelector().Add(utils.MustNewRequirement(v1beta1constants.LabelAuthorizationCustomExtensionsPermissions, selection.In, "true"))}); err != nil {
-			log.Error(err, "Failed to list ClusterRoles")
-			return nil
-		}
-
-		var requests []reconcile.Request
-		for _, clusterRole := range clusterRoleList.Items {
-			labelSelector, err := clusterRoleServiceAccountLabelSelectorToSelector(clusterRole.Annotations)
-			if err != nil {
-				log.Error(err, "Failed parsing label selector", "clusterRoleName", clusterRole.Name)
-				continue
-			}
-
-			if labelSelector.Matches(labels.Set(serviceAccount.GetLabels())) {
-				requests = append(requests, reconcile.Request{NamespacedName: types.NamespacedName{Name: clusterRole.Name}})
-			}
-		}
-
-		return requests
+		return r.mapToClusterRoles(ctx, log, func(labelSelector labels.Selector) bool {
+			return labelSelector.Matches(labels.Set(serviceAccount.GetLabels()))
+		})
 	}
+}
+
+// MapToAllClusterRoles returns reconcile.Request objects for all ClusterRoles. It is used for ControllerInstallations
+// to ensure that ServiceAccounts which are backed by a ControllerInstallation created after them get bound once the
+// ControllerInstallation appears (and unbound once it disappears or its seed reference changes). Enqueueing all ClusterRoles is cheap as
+// ControllerInstallations are rarely created or deleted and there are only few such operator-authored ClusterRoles.
+func (r *Reconciler) MapToAllClusterRoles(log logr.Logger) handler.MapFunc {
+	return func(ctx context.Context, _ client.Object) []reconcile.Request {
+		return r.mapToClusterRoles(ctx, log, func(labels.Selector) bool { return true })
+	}
+}
+
+func (r *Reconciler) mapToClusterRoles(ctx context.Context, log logr.Logger, matches func(labels.Selector) bool) []reconcile.Request {
+	clusterRoleList := &metav1.PartialObjectMetadataList{}
+	clusterRoleList.SetGroupVersionKind(rbacv1.SchemeGroupVersion.WithKind("ClusterRoleList"))
+	if err := r.Client.List(ctx, clusterRoleList, client.MatchingLabelsSelector{Selector: labels.NewSelector().Add(utils.MustNewRequirement(v1beta1constants.LabelAuthorizationCustomExtensionsPermissions, selection.In, "true"))}); err != nil {
+		log.Error(err, "Failed to list ClusterRoles")
+		return nil
+	}
+
+	var requests []reconcile.Request
+	for _, clusterRole := range clusterRoleList.Items {
+		labelSelector, err := clusterRoleServiceAccountLabelSelectorToSelector(clusterRole.Annotations)
+		if err != nil {
+			log.Error(err, "Failed parsing label selector", "clusterRoleName", clusterRole.Name)
+			continue
+		}
+
+		if matches(labelSelector) {
+			requests = append(requests, reconcile.Request{NamespacedName: types.NamespacedName{Name: clusterRole.Name}})
+		}
+	}
+
+	return requests
 }
 
 func clusterRoleServiceAccountLabelSelectorToSelector(annotations map[string]string) (labels.Selector, error) {

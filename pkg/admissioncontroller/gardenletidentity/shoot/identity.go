@@ -114,7 +114,7 @@ func getIdentityForServiceAccountsGroup(u user.Info) (namespace string, name str
 		return "", "", false, ""
 	}
 
-	shootName, ok := gardenerutils.ParseExtensionShootServiceAccountName(saName)
+	shootName, _, ok := gardenerutils.ParseExtensionShootServiceAccountName(saName)
 	if !ok {
 		return "", "", false, ""
 	}
