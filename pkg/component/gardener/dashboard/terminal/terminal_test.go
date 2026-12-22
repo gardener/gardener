@@ -737,30 +737,11 @@ var _ = Describe("Terminal", func() {
 					topologyAwareRouting = true
 				})
 
-				When("runtime Kubernetes version is >= 1.34", func() {
-					BeforeEach(func() {
-						runtimeVersion = semver.MustParse("1.34.0")
-					})
+				It("should successfully deploy all resources", func() {
+					service.Spec.TrafficDistribution = new(corev1.ServiceTrafficDistributionPreferSameZone)
 
-					It("should successfully deploy all resources", func() {
-						service.Spec.TrafficDistribution = new(corev1.ServiceTrafficDistributionPreferSameZone)
-
-						Expect(managedResourceRuntime).To(consistOf(expectedRuntimeObjects...))
-						Expect(managedResourceVirtual).To(consistOf(expectedVirtualObjects...))
-					})
-				})
-
-				When("runtime Kubernetes version is >= 1.32", func() {
-					BeforeEach(func() {
-						runtimeVersion = semver.MustParse("1.32.1")
-					})
-
-					It("should successfully deploy all resources", func() {
-						service.Spec.TrafficDistribution = new(corev1.ServiceTrafficDistributionPreferClose)
-
-						Expect(managedResourceRuntime).To(consistOf(expectedRuntimeObjects...))
-						Expect(managedResourceVirtual).To(consistOf(expectedVirtualObjects...))
-					})
+					Expect(managedResourceRuntime).To(consistOf(expectedRuntimeObjects...))
+					Expect(managedResourceVirtual).To(consistOf(expectedVirtualObjects...))
 				})
 			})
 		})

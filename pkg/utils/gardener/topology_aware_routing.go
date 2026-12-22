@@ -5,26 +5,15 @@
 package gardener
 
 import (
-	"github.com/Masterminds/semver/v3"
 	corev1 "k8s.io/api/core/v1"
-
-	versionutils "github.com/gardener/gardener/pkg/utils/version"
 )
 
 // ReconcileTopologyAwareRoutingSettings adds or removes the required annotation, label and spec field to make a Service topology-aware.
-//
-// <k8sVersion> is the runtime cluster's Kubernetes version.
-func ReconcileTopologyAwareRoutingSettings(service *corev1.Service, topologyAwareRoutingEnabled bool, k8sVersion *semver.Version) {
+func ReconcileTopologyAwareRoutingSettings(service *corev1.Service, topologyAwareRoutingEnabled bool) {
 	service.Spec.TrafficDistribution = nil
 
 	if !topologyAwareRoutingEnabled {
 		return
 	}
-	if versionutils.ConstraintK8sGreaterEqual134.Check(k8sVersion) {
-		// For Kubernetes >= 1.34, only use the PreferSameZone strategy of the ServiceTrafficDistribution feature.
-		// PreferClose is deprecated. PreferSameZone is a new alias for PreferClose (https://kubernetes.io/blog/2025/08/27/kubernetes-v1-34-release/#preferclose-traffic-distribution-is-deprecated).
-		service.Spec.TrafficDistribution = new(corev1.ServiceTrafficDistributionPreferSameZone)
-	} else {
-		service.Spec.TrafficDistribution = new(corev1.ServiceTrafficDistributionPreferClose)
-	}
+	service.Spec.TrafficDistribution = new(corev1.ServiceTrafficDistributionPreferSameZone)
 }

@@ -51,7 +51,7 @@ func (t *terminal) service() *corev1.Service {
 		Protocol: new(corev1.ProtocolTCP),
 	}))
 
-	gardenerutils.ReconcileTopologyAwareRoutingSettings(svc, t.values.TopologyAwareRoutingEnabled, t.values.RuntimeVersion)
+	gardenerutils.ReconcileTopologyAwareRoutingSettings(svc, t.values.TopologyAwareRoutingEnabled)
 
 	return svc
 }
