@@ -389,6 +389,9 @@ const (
 	// is expired. The lifetime can be extended, but at most by the minimal value of the 'clusterLifetimeDays' property
 	// of referenced quotas.
 	ShootExpirationTimestamp = "shoot.gardener.cloud/expiration-timestamp"
+	// ShootDeleteAfter is an annotation on a Shoot resource whose value (RFC3339) represents the time after which the
+	// Shoot is automatically deleted. It is independent of quotas and can only shorten a quota-based lifetime.
+	ShootDeleteAfter = "shoot.gardener.cloud/delete-after"
 	// ShootStatus is a constant for a label on a Shoot resource indicating that the Shoot's health.
 	ShootStatus = "shoot.gardener.cloud/status"
 	// FailedShootNeedsRetryOperation is a constant for an annotation on a Shoot in a failed state indicating that a retry operation should be triggered during the next maintenance time window.

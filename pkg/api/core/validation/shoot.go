@@ -256,6 +256,11 @@ func ValidateShootWithOpts(shoot *core.Shoot, opts shootValidationOptions) field
 	allErrs = append(allErrs, apivalidation.ValidateObjectMeta(&shoot.ObjectMeta, true, apivalidation.NameIsDNSLabel, field.NewPath("metadata"))...)
 	allErrs = append(allErrs, validateNameConsecutiveHyphens(shoot.Name, field.NewPath("metadata", "name"))...)
 	allErrs = append(allErrs, validateShootOperations(v1beta1helper.GetShootGardenerOperations(shoot.Annotations), v1beta1helper.GetShootMaintenanceOperations(shoot.Annotations), shoot, field.NewPath("metadata", "annotations"))...)
+	if deleteAfter, ok := shoot.Annotations[v1beta1constants.ShootDeleteAfter]; ok {
+		if _, err := time.Parse(time.RFC3339, deleteAfter); err != nil {
+			allErrs = append(allErrs, field.Invalid(field.NewPath("metadata", "annotations").Key(v1beta1constants.ShootDeleteAfter), deleteAfter, "must be an RFC3339 timestamp"))
+		}
+	}
 	allErrs = append(allErrs, ValidateShootSpec(shoot, opts, field.NewPath("spec"), false)...)
 	allErrs = append(allErrs, ValidateShootHAConfig(shoot)...)
 

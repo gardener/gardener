@@ -299,6 +299,17 @@ var _ = Describe("Shoot Validation Tests", func() {
 					"Field": Equal("metadata.name"),
 				}))),
 			),
+			Entry("should allow Shoot with valid delete-after annotation",
+				metav1.ObjectMeta{Name: "shoot", Namespace: "my-namespace", Annotations: map[string]string{"shoot.gardener.cloud/delete-after": "2027-01-15T18:00:00Z"}},
+				BeEmpty(),
+			),
+			Entry("should forbid Shoot with invalid delete-after annotation",
+				metav1.ObjectMeta{Name: "shoot", Namespace: "my-namespace", Annotations: map[string]string{"shoot.gardener.cloud/delete-after": "2027-01-15"}},
+				ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+					"Type":  Equal(field.ErrorTypeInvalid),
+					"Field": Equal("metadata.annotations[shoot.gardener.cloud/delete-after]"),
+				}))),
+			),
 		)
 
 		Context("extension component versions", func() {

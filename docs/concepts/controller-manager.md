@@ -468,7 +468,9 @@ It could also add some operation or task annotations. For more information, see 
 This reconciler might auto-delete shoot clusters in case their referenced `SecretBinding` or `CredentialsBinding` is itself referencing a `Quota` with `.spec.clusterLifetimeDays != nil`.
 If the shoot cluster is older than the configured lifetime, then it gets deleted.
 It maintains the expiration time of the `Shoot` in the value of the `shoot.gardener.cloud/expiration-timestamp` annotation.
-This annotation might be overridden, however only by at most twice the value of the `.spec.clusterLifetimeDays`.
+This annotation might be overridden, however only up to the current time plus the shortest `.spec.clusterLifetimeDays`.
+Independently of quotas, it also deletes shoot clusters once the time in their `shoot.gardener.cloud/delete-after` annotation has passed (the earlier of both timestamps wins).
+For more information, see [Cluster Lifetime and Automatic Deletion](../usage/project/quotas.md#cluster-lifetime-and-automatic-deletion) and [Scheduled Deletion](../usage/shoot-operations/shoot_operations.md#scheduled-deletion).
 
 #### ["Reference" Reconciler](../../pkg/controllermanager/controller/shoot/reference)
 
