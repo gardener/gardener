@@ -24,7 +24,7 @@ require (
 	github.com/VictoriaMetrics/operator/api v0.74.1
 	github.com/andybalholm/brotli v1.3.0
 	github.com/bramvdbogaerde/go-scp v1.6.2
-	github.com/containerd/containerd/v2 v2.4.3
+	github.com/containerd/containerd/v2 v2.4.4
 	github.com/containerd/errdefs v1.0.0
 	github.com/coreos/go-systemd/v22 v22.8.0
 	github.com/distribution/distribution/v3 v3.1.5
@@ -158,6 +158,7 @@ require (
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/cloudflare/circl v1.6.3 // indirect
 	github.com/coder/quartz v0.3.1 // indirect
+	github.com/containerd/callscreen v0.1.0 // indirect
 	github.com/containerd/cgroups/v3 v3.1.3 // indirect
 	github.com/containerd/containerd/api v1.12.0 // indirect
 	github.com/containerd/continuity v0.5.0 // indirect
