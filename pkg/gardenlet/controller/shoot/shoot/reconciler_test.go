@@ -23,6 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
+	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
 	"github.com/gardener/gardener/pkg/client/kubernetes"
 	fakekubernetes "github.com/gardener/gardener/pkg/client/kubernetes/fake"
@@ -100,6 +101,67 @@ var _ = Describe("Reconciler", func() {
 				},
 			},
 		}
+	})
+
+	Describe("#validateForceRestore", func() {
+		BeforeEach(func() {
+			seedClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.SeedScheme).Build()
+			seedClientSet = fakekubernetes.NewClientSetBuilder().WithClient(seedClient).WithAPIReader(seedClient).Build()
+			reconciler = &Reconciler{SeedClientSet: seedClientSet}
+			shoot.Annotations = map[string]string{v1beta1constants.GardenerOperation: v1beta1constants.GardenerOperationForceRestore}
+		})
+
+		It("should allow restoring a lost control plane", func() {
+			Expect(reconciler.validateForceRestore(ctx, shoot)).To(Succeed())
+		})
+
+		It("should not check ordinary reconciliations", func() {
+			shoot.Annotations = nil
+			reconciler.SeedClientSet = nil
+			Expect(reconciler.validateForceRestore(ctx, shoot)).To(Succeed())
+		})
+
+		It("should reject an existing control plane without changing operation status on repeated attempts", func() {
+			Expect(seedClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: shoot.Status.TechnicalID}})).To(Succeed())
+			shoot.Status.LastOperation = &gardencorev1beta1.LastOperation{Type: gardencorev1beta1.LastOperationTypeReconcile, State: gardencorev1beta1.LastOperationStateSucceeded}
+			before := shoot.DeepCopy()
+			for range 2 {
+				_, err := reconciler.reconcileShoot(ctx, logr.Discard(), shoot)
+				Expect(err).To(MatchError(`force-restore requires the control plane namespace "shoot--namespace--shoot" to be absent from the Seed`))
+				Expect(shoot).To(Equal(before))
+			}
+		})
+
+		DescribeTable("should allow incomplete restores to resume but guard new restores", func(state gardencorev1beta1.LastOperationState, allowed bool) {
+			Expect(seedClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: shoot.Status.TechnicalID}})).To(Succeed())
+			shoot.Status.LastOperation = &gardencorev1beta1.LastOperation{Type: gardencorev1beta1.LastOperationTypeRestore, State: state}
+			err := reconciler.validateForceRestore(ctx, shoot)
+			if allowed {
+				Expect(err).To(Succeed())
+			} else {
+				Expect(err).To(MatchError(ContainSubstring("to be absent from the Seed")))
+			}
+		},
+			Entry("processing", gardencorev1beta1.LastOperationStateProcessing, true),
+			Entry("error", gardencorev1beta1.LastOperationStateError, true),
+			Entry("failed", gardencorev1beta1.LastOperationStateFailed, true),
+			Entry("completed restore", gardencorev1beta1.LastOperationStateSucceeded, false),
+		)
+
+		It("should fail closed when the Seed API cannot be read", func() {
+			reader := fakeclient.NewClientBuilder().WithScheme(kubernetes.SeedScheme).WithInterceptorFuncs(interceptor.Funcs{
+				Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
+					return fmt.Errorf("seed API unavailable")
+				},
+			}).Build()
+			reconciler.SeedClientSet = fakekubernetes.NewClientSetBuilder().WithClient(seedClient).WithAPIReader(reader).Build()
+			Expect(reconciler.validateForceRestore(ctx, shoot)).To(MatchError("failed checking control plane namespace before force-restore: seed API unavailable"))
+		})
+
+		It("should reject Shoots without a previously created control plane", func() {
+			shoot.Status.TechnicalID = ""
+			Expect(reconciler.validateForceRestore(ctx, shoot)).To(MatchError("force-restore requires a previously created Shoot control plane"))
+		})
 	})
 
 	Describe("#removeNonExistentPoolsFromPendingWorkersRollouts", func() {
