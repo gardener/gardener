@@ -2443,6 +2443,7 @@ var _ = Describe("Shoot Maintenance", func() {
 			workerK8s       map[string]updateResult
 			workerImage     map[string]updateResult
 			credentials     map[string]updateResult
+			extensions      map[extensionComponentKey]updateResult
 			operations      []string
 			expectedDesc    string
 			expectedFailure string
@@ -2450,7 +2451,7 @@ var _ = Describe("Shoot Maintenance", func() {
 
 		DescribeTable("should build the correct description and failureReason",
 			func(e entry) {
-				description, failureReason := buildMaintenanceMessages(e.cpUpdate, e.workerK8s, e.workerImage, e.credentials, e.operations)
+				description, failureReason := buildMaintenanceMessages(e.cpUpdate, e.workerK8s, e.workerImage, e.credentials, e.extensions, e.operations)
 				Expect(description).To(Equal(e.expectedDesc))
 				Expect(failureReason).To(Equal(e.expectedFailure))
 			},
@@ -2517,6 +2518,19 @@ var _ = Describe("Shoot Maintenance", func() {
 					expectedFailure: `Credentials "ssh-keypair": Automatic rotation failure due to: rotation prerequisites not met`,
 				},
 			),
+			Entry("successful extension component update",
+				entry{
+					extensions:   map[extensionComponentKey]updateResult{{extensionType: "shoot-traefik", componentName: "traefik"}: {isSuccessful: true, description: `Updated version from "3.1.0" to "3.1.1"`, reason: "Automatic update of the extension component version is configured (update strategy: patch)"}},
+					expectedDesc: `All maintenance operations successful. Extension "shoot-traefik" component "traefik": Updated version from "3.1.0" to "3.1.1". Reason: Automatic update of the extension component version is configured (update strategy: patch)`,
+				},
+			),
+			Entry("failed extension component update",
+				entry{
+					extensions:      map[extensionComponentKey]updateResult{{extensionType: "shoot-traefik", componentName: "traefik"}: {isSuccessful: false, description: "no suitable version found", reason: "Extension component version expired - force update required"}},
+					expectedDesc:    `(0/1) maintenance operations successful. Extension "shoot-traefik" component "traefik": version maintenance failed. Reason for update: Extension component version expired - force update required`,
+					expectedFailure: `Extension "shoot-traefik" component "traefik": version maintenance failure due to: no suitable version found`,
+				},
+			),
 			Entry("multiple operations",
 				entry{
 					operations: []string{
@@ -2542,7 +2556,7 @@ var _ = Describe("Shoot Maintenance", func() {
 				map[string]updateResult{
 					"gpu-worker": {isSuccessful: false, description: "no higher patch version available", reason: "Kubernetes version expired - force update required"},
 				},
-				nil, nil,
+				nil, nil, nil,
 				[]string{
 					".spec.kubernetes.kubeAPIServer.enableAnonymousAuthentication was removed. Reason: not supported for 1.35+",
 					`Added "rotate-ssh-keypair;reconcile" operation annotation`,

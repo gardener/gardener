@@ -33,6 +33,7 @@ import (
 	securityv1alpha1 "github.com/gardener/gardener/pkg/apis/security/v1alpha1"
 	"github.com/gardener/gardener/pkg/controllermanager/controller/shoot/maintenance/helper"
 	"github.com/gardener/gardener/pkg/controllerutils"
+	celutils "github.com/gardener/gardener/pkg/utils/cel"
 	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
 	admissionpluginsvalidation "github.com/gardener/gardener/pkg/utils/validation/admissionplugins"
 	featuresvalidation "github.com/gardener/gardener/pkg/utils/validation/features"
@@ -45,6 +46,8 @@ type Reconciler struct {
 	Config   controllermanagerconfigv1alpha1.ShootMaintenanceControllerConfiguration
 	Clock    clock.Clock
 	Recorder events.EventRecorder
+	// CELCompiler compiles the compatibility rules of ExtensionProfile versions.
+	CELCompiler *celutils.Compiler
 }
 
 // Reconcile reconciles Shoots and maintains them by updating versions or triggering operations.
@@ -269,6 +272,10 @@ func (r *Reconciler) reconcile(ctx context.Context, log logr.Logger, shoot *gard
 		}
 	}
 
+	// Extension component versions are maintained last since their compatibility rules may read the already maintained
+	// machine image and Kubernetes versions.
+	extensionComponentToUpdate := r.maintainExtensionComponentVersions(ctx, log, maintainedShoot)
+
 	if reasons := maintainFeatureGatesForShoot(maintainedShoot); len(reasons) > 0 {
 		operations = append(operations, reasons...)
 	}
@@ -282,7 +289,7 @@ func (r *Reconciler) reconcile(ctx context.Context, log logr.Logger, shoot *gard
 		operations = append(operations, fmt.Sprintf("Added %q operation annotation", operation))
 	}
 
-	requirePatch := len(operations) > 0 || kubernetesControlPlaneUpdate != nil || len(workerToKubernetesUpdate) > 0 || len(workerToMachineImageUpdate) > 0 || len(credentialsToRotationUpdate) > 0
+	requirePatch := len(operations) > 0 || kubernetesControlPlaneUpdate != nil || len(workerToKubernetesUpdate) > 0 || len(workerToMachineImageUpdate) > 0 || len(credentialsToRotationUpdate) > 0 || len(extensionComponentToUpdate) > 0
 	if requirePatch {
 		patch := client.MergeFrom(shoot.DeepCopy())
 
@@ -292,6 +299,7 @@ func (r *Reconciler) reconcile(ctx context.Context, log logr.Logger, shoot *gard
 			workerToKubernetesUpdate,
 			workerToMachineImageUpdate,
 			credentialsToRotationUpdate,
+			extensionComponentToUpdate,
 			operations,
 		)
 
@@ -410,6 +418,7 @@ func (r *Reconciler) reconcile(ctx context.Context, log logr.Logger, shoot *gard
 
 	r.recordMaintenanceEventsForPool(workerToKubernetesUpdate, shoot, gardencorev1beta1.ShootEventK8sVersionMaintenance, "Kubernetes")
 	r.recordMaintenanceEventsForPool(workerToMachineImageUpdate, shoot, gardencorev1beta1.ShootEventImageVersionMaintenance, "Machine image")
+	r.recordMaintenanceEventsForExtensionComponents(extensionComponentToUpdate, shoot)
 
 	log.Info("Shoot maintenance completed")
 	return nil
@@ -417,7 +426,7 @@ func (r *Reconciler) reconcile(ctx context.Context, log logr.Logger, shoot *gard
 
 // buildMaintenanceMessages builds a combined message containing the performed maintenance operations over all worker pools. If the maintenance operation failed, the description
 // contains an indication for the failure and the reason the update was triggered. Details for failed maintenance operations are returned in the second return string.
-func buildMaintenanceMessages(kubernetesControlPlaneUpdate *updateResult, workerToKubernetesUpdate, workerToMachineImageUpdate, credentialsToRotationUpdate map[string]updateResult, operations []string) (string, string) {
+func buildMaintenanceMessages(kubernetesControlPlaneUpdate *updateResult, workerToKubernetesUpdate, workerToMachineImageUpdate, credentialsToRotationUpdate map[string]updateResult, extensionComponentToUpdate map[extensionComponentKey]updateResult, operations []string) (string, string) {
 	countSuccessfulOperations := 0
 	countFailedOperations := 0
 	description := ""
@@ -470,6 +479,18 @@ func buildMaintenanceMessages(kubernetesControlPlaneUpdate *updateResult, worker
 		failureReason = fmt.Sprintf("%s, Credentials %q: Automatic rotation failure due to: %s", failureReason, credentials, result.description)
 	}
 
+	for key, result := range extensionComponentToUpdate {
+		if result.isSuccessful {
+			countSuccessfulOperations++
+			description = fmt.Sprintf("%s, %s", description, fmt.Sprintf("Extension %q component %q: %s. Reason: %s", key.extensionType, key.componentName, result.description, result.reason))
+			continue
+		}
+
+		countFailedOperations++
+		description = fmt.Sprintf("%s, %s", description, fmt.Sprintf("Extension %q component %q: version maintenance failed. Reason for update: %s", key.extensionType, key.componentName, result.reason))
+		failureReason = fmt.Sprintf("%s, Extension %q component %q: version maintenance failure due to: %s", failureReason, key.extensionType, key.componentName, result.description)
+	}
+
 	if len(operations) > 0 {
 		description = fmt.Sprintf("%s, %s", description, strings.Join(operations, ", "))
 	}
@@ -495,6 +516,21 @@ func (r *Reconciler) recordMaintenanceEventsForPool(workerToUpdateResult map[str
 
 		r.Recorder.Eventf(shoot, nil, corev1.EventTypeWarning, eventType, gardencorev1beta1.EventActionReconcile, "Worker pool %q: %s version maintenance failed. Reason for update: %s. Error: %v",
 			worker, maintenanceType, reason.reason, reason.description)
+	}
+}
+
+// recordMaintenanceEventsForExtensionComponents records dedicated events for each failed/succeeded extension component
+// version maintenance operation.
+func (r *Reconciler) recordMaintenanceEventsForExtensionComponents(extensionComponentToUpdate map[extensionComponentKey]updateResult, shoot *gardencorev1beta1.Shoot) {
+	for key, result := range extensionComponentToUpdate {
+		if result.isSuccessful {
+			r.Recorder.Eventf(shoot, nil, corev1.EventTypeNormal, gardencorev1beta1.ShootEventExtensionComponentVersionMaintenance, gardencorev1beta1.EventActionReconcile, "Extension %q component %q: %s. Reason: %s.",
+				key.extensionType, key.componentName, result.description, result.reason)
+			continue
+		}
+
+		r.Recorder.Eventf(shoot, nil, corev1.EventTypeWarning, gardencorev1beta1.ShootEventExtensionComponentVersionMaintenance, gardencorev1beta1.EventActionReconcile, "Extension %q component %q: version maintenance failed. Reason for update: %s. Error: %v",
+			key.extensionType, key.componentName, result.reason, result.description)
 	}
 }
 

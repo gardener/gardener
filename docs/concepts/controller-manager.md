@@ -216,6 +216,14 @@ In order to activate it, provide the following configuration:
 
 Consequently, to ensure that `ExposureClass`es in-use are always present in the system until the last referring `Shoot` gets deleted, the controller adds a finalizer which is only released when there is no `Shoot` referencing the `ExposureClass` anymore.
 
+### [`ExtensionProfile` Controller](../../pkg/controllermanager/controller/extensionprofile)
+
+[`ExtensionProfile`s](../usage/shoot-operations/extension-profiles.md) offer versions of extension-managed components with a lifecycle (`preview`, `supported`, `deprecated`, `expired`).
+The controller computes the current classification of each version from its lifecycle and writes it to `.status.components[].versions[]`. It is the only writer of the status.
+It requeues the `ExtensionProfile` when the next lifecycle stage starts.
+
+The `ExtensionProfileValidator` admission plugin of the `gardener-apiserver` ensures that `ExtensionProfile`s in use stay in the system: it rejects the deletion of an `ExtensionProfile` and the removal of a version from it as long as a `Shoot` still pins that version.
+
 ### [`Gardenlet` Controller](../../pkg/controllermanager/controller/gardenlet)
 
 The `Gardenlet` controller sets an owner reference on each `Gardenlet` resource (`seedmanagement.gardener.cloud`) pointing at the object it belongs to, so that the `Gardenlet` is garbage-collected together with its owner.
@@ -465,7 +473,7 @@ It ignores [failed `Shoot`s](../usage/shoot/shoot_status.md#last-operation) and 
 #### ["Maintenance" Reconciler](../../pkg/controllermanager/controller/shoot/maintenance)
 
 This reconciler is responsible for maintaining shoot clusters based on the time window defined in their `.spec.maintenance.timeWindow`.
-It might auto-update the Kubernetes version or the operating system versions specified in the worker pools (`.spec.provider.workers`).
+It might auto-update the Kubernetes version, the operating system versions specified in the worker pools (`.spec.provider.workers`), or the pinned extension component versions (`.spec.extensions[].components[].version`).
 It could also add some operation or task annotations. For more information, see [Shoot Maintenance](../usage/shoot/shoot_maintenance.md).
 
 #### ["Quota" Reconciler](../../pkg/controllermanager/controller/shoot/quota)
