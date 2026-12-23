@@ -135,6 +135,8 @@ type Values struct {
 	PriorityClassName string
 	// Replicas is the number of pod replicas for the plutono.
 	Replicas int32
+	// PVCAutoscalerEnabled states whether the PersistentVolumeClaim autoscaler is enabled.
+	PVCAutoscalerEnabled bool
 	// VPAEnabled states whether VerticalPodAutoscaler is enabled.
 	VPAEnabled bool
 	// VPNHighAvailabilityEnabled specifies whether the cluster is configured with HA VPN.
@@ -452,6 +454,9 @@ func (p *plutono) getDashboardConfigMap() (*corev1.ConfigMap, error) {
 		if p.values.VPAEnabled {
 			requiredDashboards[commonVpaDashboardsPath] = commonDashboards
 		}
+		if !p.values.PVCAutoscalerEnabled {
+			ignorePaths.Insert("pvc-autoscaler")
+		}
 		if features.DefaultFeatureGate.Enabled(features.VictoriaLogsBackend) &&
 			features.DefaultFeatureGate.Enabled(features.RemoveVali) {
 			ignorePaths.Insert("vali")
@@ -473,6 +478,9 @@ func (p *plutono) getDashboardConfigMap() (*corev1.ConfigMap, error) {
 		}
 		if !p.values.VPAEnabled {
 			ignorePaths.Insert("vpa")
+		}
+		if !p.values.PVCAutoscalerEnabled {
+			ignorePaths.Insert("pvc-autoscaler")
 		}
 		if features.DefaultFeatureGate.Enabled(features.VictoriaLogsBackend) &&
 			features.DefaultFeatureGate.Enabled(features.RemoveVali) {
