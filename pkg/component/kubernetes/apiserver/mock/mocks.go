@@ -161,6 +161,18 @@ func (mr *MockInterfaceMockRecorder) SetETCDEncryptionConfig(arg0 any) *gomock.C
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetETCDEncryptionConfig", reflect.TypeOf((*MockInterface)(nil).SetETCDEncryptionConfig), arg0)
 }
 
+// SetExtensionWebhookNamespaces mocks base method.
+func (m *MockInterface) SetExtensionWebhookNamespaces(arg0 []string) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "SetExtensionWebhookNamespaces", arg0)
+}
+
+// SetExtensionWebhookNamespaces indicates an expected call of SetExtensionWebhookNamespaces.
+func (mr *MockInterfaceMockRecorder) SetExtensionWebhookNamespaces(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetExtensionWebhookNamespaces", reflect.TypeOf((*MockInterface)(nil).SetExtensionWebhookNamespaces), arg0)
+}
+
 // SetExternalHostname mocks base method.
 func (m *MockInterface) SetExternalHostname(arg0 string) {
 	m.ctrl.T.Helper()
