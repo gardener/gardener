@@ -4099,7 +4099,7 @@ anonymous:
 					})
 					deployAndRead()
 
-					validateProbe := func(probe *corev1.Probe, path string, initialDelaySeconds int32) {
+					validateProbe := func(probe *corev1.Probe, path string, initialDelaySeconds, failureThreshold int32) {
 						Expect(probe.ProbeHandler.HTTPGet.Path).To(Equal(path))
 						Expect(probe.ProbeHandler.HTTPGet.Scheme).To(Equal(corev1.URISchemeHTTPS))
 						Expect(probe.ProbeHandler.HTTPGet.Port).To(Equal(intstr.FromInt32(443)))
@@ -4108,14 +4108,15 @@ anonymous:
 						Expect(probe.ProbeHandler.HTTPGet.HTTPHeaders[0].Value).To(ContainSubstring("Bearer "))
 						Expect(len(probe.ProbeHandler.HTTPGet.HTTPHeaders[0].Value)).To(BeNumerically(">", 128))
 						Expect(probe.SuccessThreshold).To(Equal(int32(1)))
-						Expect(probe.FailureThreshold).To(Equal(int32(3)))
+						Expect(probe.FailureThreshold).To(Equal(failureThreshold))
 						Expect(probe.InitialDelaySeconds).To(Equal(initialDelaySeconds))
 						Expect(probe.PeriodSeconds).To(Equal(int32(10)))
 						Expect(probe.TimeoutSeconds).To(Equal(int32(15)))
 					}
 
-					validateProbe(deployment.Spec.Template.Spec.Containers[0].LivenessProbe, "/livez", 15)
-					validateProbe(deployment.Spec.Template.Spec.Containers[0].ReadinessProbe, "/readyz", 10)
+					validateProbe(deployment.Spec.Template.Spec.Containers[0].StartupProbe, "/livez", 0, 12)
+					validateProbe(deployment.Spec.Template.Spec.Containers[0].LivenessProbe, "/livez", 15, 3)
+					validateProbe(deployment.Spec.Template.Spec.Containers[0].ReadinessProbe, "/readyz", 10, 3)
 				})
 
 				It("should have no lifecycle settings", func() {
