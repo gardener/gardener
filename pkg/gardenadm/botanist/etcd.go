@@ -53,6 +53,20 @@ func (b *GardenadmBotanist) ReconcileBackupBucket(ctx context.Context) error {
 }
 
 func (b *GardenadmBotanist) reconcileCoreBackupBucketResource(ctx context.Context) (*gardencorev1beta1.BackupBucket, error) {
+	if b.IsRestore {
+		// `gardenadm restore` uses the imported BackupBucket as is (seeded in the fake garden client) instead of
+		// computing it via `.Deploy()`, which would overwrite the exported spec.
+		if b.Resources.BackupBucket == nil {
+			return nil, fmt.Errorf("no BackupBucket was imported, but is required for restore")
+		}
+
+		backupBucket := &gardencorev1beta1.BackupBucket{}
+		if err := b.GardenClient.Get(ctx, client.ObjectKey{Name: b.Resources.BackupBucket.Name}, backupBucket); err != nil {
+			return nil, err
+		}
+		return backupBucket, nil
+	}
+
 	if err := b.Shoot.Components.BackupBucket.Deploy(ctx); err != nil {
 		return nil, fmt.Errorf("failed reconciling core.gardener.cloud/v1beta1.BackupBucket resource: %w", err)
 	}
@@ -85,6 +99,19 @@ func (b *GardenadmBotanist) ReconcileBackupEntry(ctx context.Context) error {
 }
 
 func (b *GardenadmBotanist) reconcileCoreBackupEntryResource(ctx context.Context) (*gardencorev1beta1.BackupEntry, error) {
+	if b.IsRestore {
+		// See reconcileCoreBackupBucketResource.
+		if b.Resources.BackupEntry == nil {
+			return nil, fmt.Errorf("no BackupEntry was imported, but is required for restore")
+		}
+
+		backupEntry := &gardencorev1beta1.BackupEntry{}
+		if err := b.GardenClient.Get(ctx, client.ObjectKeyFromObject(b.Resources.BackupEntry), backupEntry); err != nil {
+			return nil, err
+		}
+		return backupEntry, nil
+	}
+
 	if err := b.Shoot.Components.BackupEntry.Deploy(ctx); err != nil {
 		return nil, fmt.Errorf("failed reconciling core.gardener.cloud/v1beta1.BackupEntry resource: %w", err)
 	}
