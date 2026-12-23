@@ -55,6 +55,13 @@ const (
 	vlServerTLSMountPath  = "/etc/victorialogs/tls"
 )
 
+// Interface contains functions for a VictoriaLogs deployer.
+type Interface interface {
+	component.DeployWaiter
+	// SetIngressWildcardCertSecret sets the ingress wildcard certificate secret name.
+	SetIngressWildcardCertSecret(*corev1.Secret)
+}
+
 // Values is the values for VictoriaLogs configurations.
 type Values struct {
 	// ImageRepository is the VictoriaLogs image repository.
@@ -121,12 +128,18 @@ func New(
 	namespace string,
 	secretsManager secretsmanager.Interface,
 	values Values,
-) component.DeployWaiter {
+) Interface {
 	return &victoriaLogs{
 		client:         client,
 		namespace:      namespace,
 		secretsManager: secretsManager,
 		values:         values,
+	}
+}
+
+func (v *victoriaLogs) SetIngressWildcardCertSecret(secret *corev1.Secret) {
+	if v.values.ExternalExposure != nil && secret != nil {
+		v.values.ExternalExposure.WildcardCertSecretName = &secret.Name
 	}
 }
 

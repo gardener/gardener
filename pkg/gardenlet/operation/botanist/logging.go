@@ -38,8 +38,8 @@ func (b *Botanist) DeployLogging(ctx context.Context) error {
 		return fmt.Errorf("checking if Gardener Resource Manager is ready: %w", err)
 	}
 
-	if err := b.Shoot.Components.ControlPlane.VictoriaLogs.Deploy(ctx); err != nil {
-		return fmt.Errorf("deploying VictoriaLogs: %w", err)
+	if err := b.deployVictoriaLogs(ctx); err != nil {
+		return err
 	}
 	if err := b.deployVali(ctx, grmIsPresent); err != nil {
 		return err
@@ -68,6 +68,39 @@ func (b *Botanist) deployEventLogger(ctx context.Context, grmIsPresent bool) err
 			return fmt.Errorf("destroying Event Logger: %w", err)
 		}
 	}
+	return nil
+}
+
+func (b *Botanist) deployVictoriaLogs(ctx context.Context) error {
+	if !b.isShootVictoriaLogsEnabled() {
+		if err := b.destroyVictoriaLogs(ctx); err != nil {
+			return fmt.Errorf("destroying VictoriaLogs: %w", err)
+		}
+		return nil
+	}
+
+	b.Shoot.Components.ControlPlane.VictoriaLogs.SetIngressWildcardCertSecret(b.ControlPlaneWildcardCert)
+
+	if err := b.Shoot.Components.ControlPlane.VictoriaLogs.Deploy(ctx); err != nil {
+		return fmt.Errorf("deploying VictoriaLogs: %w", err)
+	}
+	return nil
+}
+
+func (b *Botanist) isShootVictoriaLogsEnabled() bool {
+	return gardenlethelper.IsVictoriaLogsEnabled(b.Config) &&
+		b.Shoot.IsShootControlPlaneLoggingEnabled(b.Config)
+}
+
+func (b *Botanist) destroyVictoriaLogs(ctx context.Context) error {
+	if err := b.Shoot.Components.ControlPlane.VictoriaLogs.Destroy(ctx); err != nil {
+		return err
+	}
+
+	if !b.isShootVictoriaLogsEnabled() {
+		return b.Shoot.Components.ControlPlane.VictoriaLogs.WaitCleanup(ctx)
+	}
+
 	return nil
 }
 
@@ -124,7 +157,7 @@ func (b *Botanist) DestroySeedLogging(ctx context.Context) error {
 	if err := b.Shoot.Components.ControlPlane.OtelCollector.Destroy(ctx); err != nil {
 		return err
 	}
-	if err := b.Shoot.Components.ControlPlane.VictoriaLogs.Destroy(ctx); err != nil {
+	if err := b.destroyVictoriaLogs(ctx); err != nil {
 		return err
 	}
 
@@ -240,7 +273,7 @@ func (b *Botanist) DefaultOtelCollector() (collector.Interface, error) {
 }
 
 // DefaultVictoriaLogs returns a deployer for VictoriaLogs.
-func (b *Botanist) DefaultVictoriaLogs() (component.DeployWaiter, error) {
+func (b *Botanist) DefaultVictoriaLogs() (victorialogs.Interface, error) {
 	var storage *resource.Quantity
 
 	pvcAutoscalerEnabled := v1beta1helper.SeedSettingPersistentVolumeClaimAutoscalerEnabled(b.Seed.GetInfo().Spec.Settings)
@@ -249,16 +282,12 @@ func (b *Botanist) DefaultVictoriaLogs() (component.DeployWaiter, error) {
 	}
 
 	var (
-		istioLabels            map[string]string
-		istioNamespace         string
-		wildcardCertSecretName *string
+		istioLabels    map[string]string
+		istioNamespace string
 	)
 	if !b.Shoot.IsSelfHosted() {
 		istioLabels = b.WildcardIstioLabels()
 		istioNamespace = b.WildcardIstioNamespace()
-	}
-	if b.ControlPlaneWildcardCert != nil {
-		wildcardCertSecretName = &b.ControlPlaneWildcardCert.Name
 	}
 
 	deployer, err := shared.NewVictoriaLogs(
@@ -281,21 +310,10 @@ func (b *Botanist) DefaultVictoriaLogs() (component.DeployWaiter, error) {
 			Host:                         b.ComputeVictoriaLogsHost(),
 			IstioIngressGatewayLabels:    istioLabels,
 			IstioIngressGatewayNamespace: istioNamespace,
-			WildcardCertSecretName:       wildcardCertSecretName,
 		},
 	)
 	if err != nil {
 		return nil, err
-	}
-
-	// Destroy VictoriaLogs if:
-	// 1. VictoriaLogsBackend feature gate is disabled, OR
-	// 2. VictoriaLogs is disabled in gardenlet config, OR
-	// 3. Shoot control plane logging is disabled
-	if !features.DefaultFeatureGate.Enabled(features.VictoriaLogsBackend) ||
-		!gardenlethelper.IsVictoriaLogsEnabled(b.Config) ||
-		!b.Shoot.IsShootControlPlaneLoggingEnabled(b.Config) {
-		return component.OpDestroyAndWait(deployer), nil
 	}
 
 	return deployer, nil

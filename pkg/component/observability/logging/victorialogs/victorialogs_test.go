@@ -45,6 +45,7 @@ import (
 	monitoringutils "github.com/gardener/gardener/pkg/component/observability/monitoring/utils"
 	componenttest "github.com/gardener/gardener/pkg/component/test"
 	"github.com/gardener/gardener/pkg/resourcemanager/controller/garbagecollector/references"
+	"github.com/gardener/gardener/pkg/utils/managedresources"
 	"github.com/gardener/gardener/pkg/utils/retry"
 	retryfake "github.com/gardener/gardener/pkg/utils/retry/fake"
 	secretsmanager "github.com/gardener/gardener/pkg/utils/secrets/manager"
@@ -68,7 +69,7 @@ var _ = Describe("VictoriaLogs", func() {
 		}
 
 		c         client.Client
-		component componentpkg.DeployWaiter
+		component Interface
 		consistOf func(...client.Object) types.GomegaMatcher
 
 		customResourcesManagedResourceName   = "victoria-logs"
@@ -765,6 +766,80 @@ var _ = Describe("VictoriaLogs", func() {
 				virtualService,
 				destinationRule,
 			))
+		})
+	})
+
+	Describe("#SetIngressWildcardCertSecret", func() {
+		const (
+			istioNamespace = "istio-ingress"
+			host           = "vl-shoot.ingress.seed.example.com"
+		)
+
+		var gatewayCredentialName func() string
+
+		BeforeEach(func() {
+			Expect(c.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "ca", Namespace: namespace}})).To(Succeed())
+			Expect(c.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "wildcard-tls", Namespace: namespace}})).To(Succeed())
+
+			gatewayCredentialName = func() string {
+				GinkgoHelper()
+
+				Expect(c.Get(ctx, client.ObjectKeyFromObject(customResourcesManagedResource), customResourcesManagedResource)).To(Succeed())
+				secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: customResourcesManagedResource.Spec.SecretRefs[0].Name, Namespace: namespace}}
+				Expect(c.Get(ctx, client.ObjectKeyFromObject(secret), secret)).To(Succeed())
+
+				objs, err := managedresources.ExtractObjectsFromSecret(kubernetes.SeedCodec.UniversalDeserializer(), secret)
+				Expect(err).NotTo(HaveOccurred())
+
+				for _, obj := range objs {
+					if gateway, ok := obj.(*istionetworkingv1beta1.Gateway); ok {
+						return gateway.Spec.Servers[0].Tls.CredentialName
+					}
+				}
+				Fail("no Gateway found in the managed resource")
+				return ""
+			}
+		})
+
+		Context("with external exposure", func() {
+			BeforeEach(func() {
+				values = Values{
+					ImageRepository:    imageRepository,
+					ImageTag:           imageTag,
+					SecretNameServerCA: "ca",
+					ExternalExposure: &ExposureValues{
+						Host:                         host,
+						IstioIngressGatewayLabels:    map[string]string{"istio": "ingressgateway"},
+						IstioIngressGatewayNamespace: istioNamespace,
+					},
+				}
+			})
+
+			It("should use the wildcard certificate set after creation", func() {
+				component = New(c, namespace, fakeSecretManager, values)
+				component.SetIngressWildcardCertSecret(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "wildcard-tls"}})
+
+				Expect(component.Deploy(ctx)).To(Succeed())
+				Expect(gatewayCredentialName()).To(Equal(namespace + "-victoria-logs-wildcard-tls"))
+			})
+
+			It("should keep a configured wildcard certificate if the secret is nil", func() {
+				values.ExternalExposure.WildcardCertSecretName = new("wildcard-tls")
+				component = New(c, namespace, fakeSecretManager, values)
+				component.SetIngressWildcardCertSecret(nil)
+
+				Expect(component.Deploy(ctx)).To(Succeed())
+				Expect(gatewayCredentialName()).To(Equal(namespace + "-victoria-logs-wildcard-tls"))
+			})
+		})
+
+		Context("without external exposure", func() {
+			It("should not fail", func() {
+				component = New(c, namespace, fakeSecretManager, values)
+				component.SetIngressWildcardCertSecret(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "wildcard-tls"}})
+
+				Expect(component.Deploy(ctx)).To(Succeed())
+			})
 		})
 	})
 
