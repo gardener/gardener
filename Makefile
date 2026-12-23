@@ -256,7 +256,7 @@ DEV_SETUP_WITH_LPP_RESIZE_SUPPORT        ?= false
 DEV_SETUP_WITH_WORKLOAD_IDENTITY_SUPPORT ?= false
 IPFAMILY                                 ?= ipv4
 
-kind-% gind-% gink-% operator-% gardener-% garden-% seed-% seed2-% ci-e2e-kind: export IPFAMILY := $(IPFAMILY)
+kind-% gind-% gink-% operator-% gardener-% garden-% seed-% seed2-% test-e2e-%: export IPFAMILY := $(IPFAMILY)
 kind-%: export WITH_LPP_RESIZE_SUPPORT := $(DEV_SETUP_WITH_LPP_RESIZE_SUPPORT)
 
 export KUBECONFIG_RUNTIME_CLUSTER         := $(DEV_SETUP)/kubeconfigs/runtime/kubeconfig
