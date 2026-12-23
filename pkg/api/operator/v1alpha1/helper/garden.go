@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	autoscalingv1 "k8s.io/api/autoscaling/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/utils/ptr"
 
@@ -366,4 +367,21 @@ func EtcdMainBackupBucketNameAndPrefix(garden *operatorv1alpha1.Garden) (string,
 		return name, prefix
 	}
 	return "garden-" + string(garden.UID), prefix
+}
+
+// CredentialsSecretName returns the name of the Secret in the garden namespace containing the credentials referenced by
+// the given references. For ServiceAccountExternalIdentities, this is the Secret containing the token. The deprecated
+// secretRef is considered as long as credentialsRef is unset, i.e., for objects which have not been defaulted yet.
+func CredentialsSecretName(secretRef *corev1.LocalObjectReference, credentialsRef *autoscalingv1.CrossVersionObjectReference) string {
+	if credentialsRef == nil {
+		if secretRef == nil {
+			return ""
+		}
+		return secretRef.Name
+	}
+
+	if credentialsRef.APIVersion == operatorv1alpha1.SchemeGroupVersion.String() && credentialsRef.Kind == "ServiceAccountExternalIdentity" {
+		return operatorv1alpha1.ServiceAccountExternalIdentityNamePrefix + credentialsRef.Name
+	}
+	return credentialsRef.Name
 }

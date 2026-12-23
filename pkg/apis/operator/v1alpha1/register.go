@@ -39,6 +39,8 @@ func addKnownTypes(scheme *runtime.Scheme) error {
 		&GardenList{},
 		&Extension{},
 		&ExtensionList{},
+		&ServiceAccountExternalIdentity{},
+		&ServiceAccountExternalIdentityList{},
 	)
 	metav1.AddToGroupVersion(scheme, SchemeGroupVersion)
 
