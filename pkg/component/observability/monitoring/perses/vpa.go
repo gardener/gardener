@@ -14,10 +14,6 @@ import (
 )
 
 func (p *perses) vpa() *vpaautoscalingv1.VerticalPodAutoscaler {
-	if !p.values.VPAEnabled {
-		return nil
-	}
-
 	return &vpaautoscalingv1.VerticalPodAutoscaler{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      p.persesName(),

@@ -8,6 +8,7 @@ import (
 	"context"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
@@ -28,6 +29,8 @@ var TimeoutWaitForManagedResource = 2 * time.Minute
 // Interface contains functions for a Perses deployer.
 type Interface interface {
 	component.DeployWaiter
+	// SetIngressWildcardCertSecret sets the ingress wildcard certificate secret name.
+	SetIngressWildcardCertSecret(*corev1.Secret)
 }
 
 // Values contains configuration values for the Perses resources.
@@ -38,8 +41,8 @@ type Values struct {
 	ClusterType component.ClusterType
 	// Replicas is the number of replicas.
 	Replicas int32
-	// VPAEnabled states whether VerticalPodAutoscaler is enabled.
-	VPAEnabled bool
+	// PriorityClassName is the name of the priority class for the Perses pods. If empty, no priority class is set.
+	PriorityClassName string
 	// IsGardenCluster specifies whether the cluster is a garden cluster.
 	IsGardenCluster bool
 	// ExternalExposure contains configuration for exposing this Perses instance via a VirtualService resource.
@@ -48,6 +51,8 @@ type Values struct {
 	VictoriaLogsEnabled bool
 	// IncludeIstioDashboards specifies whether the istio dashboards should be deployed.
 	IncludeIstioDashboards bool
+	// IncludeVPADashboards specifies whether the VPA dashboards should be deployed.
+	IncludeVPADashboards bool
 	// OnlyDeployDatasourcesAndDashboards only leads to deployment of the PersesDatasource and PersesDashboard CRs.
 	// This is relevant when the Perses instance is already deployed by another component (e.g., gardener-operator),
 	// and the gardenlet wants to contribute seed-specific configuration.
@@ -113,11 +118,7 @@ func (p *perses) Deploy(ctx context.Context) error {
 		}
 		objs = append(objs, istioResources...)
 
-		if vpa := p.vpa(); vpa != nil {
-			objs = append(objs, vpa)
-		}
-
-		objs = append(objs, p.serviceMonitor())
+		objs = append(objs, p.vpa(), p.serviceMonitor())
 	}
 	objs = append(objs, p.datasources()...)
 
@@ -151,6 +152,12 @@ func (p *perses) WaitCleanup(ctx context.Context) error {
 	defer cancel()
 
 	return managedresources.WaitUntilDeleted(timeoutCtx, p.client, p.namespace, p.managedResourceName())
+}
+
+func (p *perses) SetIngressWildcardCertSecret(secret *corev1.Secret) {
+	if p.values.ExternalExposure != nil && secret != nil {
+		p.values.ExternalExposure.WildcardCertSecretName = &secret.Name
+	}
 }
 
 func (p *perses) managedResourceName() string {
