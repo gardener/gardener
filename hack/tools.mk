@@ -76,7 +76,7 @@ PROTOC_VERSION ?= v36.2
 # renovate: datasource=github-releases depName=GoogleContainerTools/skaffold
 SKAFFOLD_VERSION ?= v2.26.0
 # renovate: datasource=github-releases depName=mikefarah/yq
-YQ_VERSION ?= v4.54.3
+YQ_VERSION ?= v4.55.1
 # renovate: datasource=github-releases depName=crate-ci/typos
 TYPOS_VERSION ?= v1.53.0
 
