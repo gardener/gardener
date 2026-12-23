@@ -121,7 +121,7 @@ var _ = Describe("Helper", func() {
 				node("cp-2", internalIP("10.0.0.2")),
 			}
 
-			values, recordType, err := DNSValuesFromNodes(nodes, ipv4, corev1.NodeExternalIP, corev1.NodeInternalIP)
+			values, recordType, err := DNSValuesFromNodes(nodes, ipv4, ControlPlaneExposureAddressTypePreference...)
 
 			Expect(err).NotTo(HaveOccurred())
 			Expect(recordType).To(Equal(extensionsv1alpha1.DNSRecordTypeA))

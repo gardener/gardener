@@ -146,20 +146,20 @@ var _ = Describe("DNSRecord", func() {
 			Expect(b.DeployExternalDNSRecord(ctx)).To(MatchError(ContainSubstring("configured IP family")))
 		})
 
-		It("should set the preferred (internal first) addresses and deploy the DNSRecord", func(ctx SpecContext) {
-			// The internal address is preferred so the record stays resolvable within the cluster network even when
-			// the nodes have no externally routable addresses.
+		It("should set the preferred (external first) addresses and deploy the DNSRecord", func(ctx SpecContext) {
+			// The external address is preferred so the API server is reachable from outside the cluster network,
+			// while falling back to internal addresses when nodes have no externally routable addresses.
 			node1 := healthyControlPlaneNode(controlPlaneWorkerPoolName+"-1",
 				corev1.NodeAddress{Type: corev1.NodeExternalIP, Address: "1.2.3.4"},
 				corev1.NodeAddress{Type: corev1.NodeInternalIP, Address: "10.0.0.1"},
 			)
-			node2 := healthyControlPlaneNode(controlPlaneWorkerPoolName+"-2", corev1.NodeAddress{Type: corev1.NodeExternalIP, Address: "1.2.3.5"})
+			node2 := healthyControlPlaneNode(controlPlaneWorkerPoolName+"-2", corev1.NodeAddress{Type: corev1.NodeInternalIP, Address: "10.0.0.2"})
 
 			Expect(fakeClient.Create(ctx, node1)).To(Succeed())
 			Expect(fakeClient.Create(ctx, node2)).To(Succeed())
 
 			externalDNSRecord.EXPECT().SetRecordType(extensionsv1alpha1.DNSRecordTypeA)
-			externalDNSRecord.EXPECT().SetValues([]string{"10.0.0.1", "1.2.3.5"})
+			externalDNSRecord.EXPECT().SetValues([]string{"1.2.3.4", "10.0.0.2"})
 			externalDNSRecord.EXPECT().Deploy(gomock.Any()).Return(nil)
 			externalDNSRecord.EXPECT().Wait(gomock.Any()).Return(nil)
 
