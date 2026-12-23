@@ -37,6 +37,11 @@ func (r *Reconciler) delete(
 		return reconcile.Result{}, fmt.Errorf("failed to check if the garden API servers are available: %w", err)
 	}
 
+	conditions.kStatus = v1beta1helper.MergeConditionsKStatus(r.Clock, conditions.kStatus, true, false)
+	if err := r.updateExtensionStatus(ctx, log, extension, conditions); err != nil {
+		return reconcile.Result{}, fmt.Errorf("failed to update extension status: %w", err)
+	}
+
 	var (
 		virtualClusterClientSet kubernetes.Interface
 
@@ -96,10 +101,12 @@ func (r *Reconciler) delete(
 
 	if operator.IsExtensionInRuntimeRequired(extension) {
 		conditions.installed = v1beta1helper.UpdatedConditionWithClock(r.Clock, conditions.installed, gardencorev1beta1.ConditionTrue, ReasonInstalledInRuntime, "Extension is still required in runtime cluster")
+		conditions.kStatus = v1beta1helper.MergeConditionsKStatus(r.Clock, conditions.kStatus, false, false)
 		return reconcile.Result{}, r.updateExtensionStatus(ctx, log, extension, conditions)
 	}
 
 	conditions.installed = v1beta1helper.UpdatedConditionWithClock(r.Clock, conditions.installed, gardencorev1beta1.ConditionFalse, ReasonDeleteSuccessful, "Extension has been deleted successfully")
+	conditions.kStatus = v1beta1helper.MergeConditionsKStatus(r.Clock, conditions.kStatus, false, false)
 	if err := r.updateExtensionStatus(ctx, log, extension, conditions); err != nil {
 		return reconcile.Result{}, err
 	}

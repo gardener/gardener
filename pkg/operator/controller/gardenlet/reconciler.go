@@ -125,6 +125,11 @@ func (r *Reconciler) reconcile(
 	status := gardenlet.Status.DeepCopy()
 	status.ObservedGeneration = gardenlet.Generation
 
+	status.Conditions = v1beta1helper.MergeConditionsKStatus(r.Clock, status.Conditions, true, false)
+	if err := r.updateStatus(ctx, gardenlet, status); err != nil {
+		log.Error(err, "Could not update status")
+	}
+
 	log.V(1).Info("Reconciling")
 	if !hasForceRedeployOperationAnnotation(gardenlet) && !r.seedDoesNotExist(ctx, gardenlet) {
 		if err := r.cleanupKubeconfigSecret(ctx, log, gardenlet); err != nil {
@@ -132,6 +137,7 @@ func (r *Reconciler) reconcile(
 		} else {
 			log.Info("Gardenlet deployment handling completed successfully")
 			status.Conditions = updateCondition(r.Clock, status.Conditions, gardencorev1beta1.ConditionTrue, gardencorev1beta1.EventReconciled, fmt.Sprintf("Gardenlet deployed and Seed %q registered", gardenlet.Name))
+			status.Conditions = v1beta1helper.MergeConditionsKStatus(r.Clock, status.Conditions, false, false)
 		}
 
 		return result, r.updateStatus(ctx, gardenlet, status)
@@ -144,13 +150,11 @@ func (r *Reconciler) reconcile(
 
 	status.Conditions, err = actuator.Reconcile(ctx, log, gardenlet, status.Conditions, &gardenlet.Spec.Deployment.GardenletDeployment, &gardenlet.Spec.Config, seedmanagementv1alpha1.BootstrapToken, false)
 	if err != nil {
-		if updateErr := r.updateStatus(ctx, gardenlet, status); updateErr != nil {
-			log.Error(updateErr, "Could not update status", "status", status)
-		}
 		return result, fmt.Errorf("could not reconcile Gardenlet %s creation: %w", client.ObjectKeyFromObject(gardenlet), err)
 	}
 
-	status.Conditions = updateCondition(r.Clock, status.Conditions, gardencorev1beta1.ConditionProgressing, gardencorev1beta1.EventReconcileError, "Waiting for seed registration")
+	message := "Waiting for seed registration"
+	status.Conditions = updateCondition(r.Clock, status.Conditions, gardencorev1beta1.ConditionProgressing, gardencorev1beta1.EventReconcileError, message)
 	if err := r.updateStatus(ctx, gardenlet, status); err != nil {
 		return result, fmt.Errorf("failed updating Gardenlet status after successful deployment: %w", err)
 	}
