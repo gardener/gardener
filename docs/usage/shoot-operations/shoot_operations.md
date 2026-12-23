@@ -97,6 +97,22 @@ List of operations that can run in parallel:
 - `rotate-serviceaccount-key-start-without-workers-rollout`
 - `rotate-serviceaccount-key-complete`
 
+## Scheduled Deletion
+
+A Shoot can be scheduled for automatic deletion by annotating it with `shoot.gardener.cloud/delete-after` carrying an [RFC 3339](https://www.rfc-editor.org/info/rfc3339/) timestamp:
+
+```bash
+kubectl -n garden-<project-name> annotate shoot <shoot-name> shoot.gardener.cloud/delete-after=2027-01-15T18:00:00Z
+```
+
+Once that time has passed, the [Shoot quota reconciler](../../concepts/controller-manager.md#quota-reconciler) confirms the deletion and deletes the Shoot.
+This is useful for clusters needed only for a limited time, e.g., trainings or conferences.
+Changes to the annotation on an existing Shoot are picked up with the next periodic reconciliation.
+
+> :warning: Setting this annotation implicitly confirms the deletion of the Shoot.
+
+If a [`Quota` with a cluster lifetime](../project/quotas.md#cluster-lifetime-and-automatic-deletion) also applies, the earlier of both timestamps wins, so the annotation can only shorten, but never extend, a quota-based lifetime.
+
 ## Force Deletion
 
 When a Shoot fails to be deleted normally, users can force-delete the Shoot if it meets the following conditions:
