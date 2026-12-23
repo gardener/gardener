@@ -27,6 +27,12 @@ const (
 
 	gitHubWebhookRoleName        = "gardener.cloud:system:dashboard-github-webhook"
 	gitHubWebhookRoleBindingName = "gardener.cloud:system:dashboard-github-webhook"
+
+	announcementRoleName        = "gardener.cloud:system:dashboard-announcements"
+	announcementRoleBindingName = "gardener.cloud:system:dashboard-announcements"
+
+	// AnnouncementConfigMapName is the name of the dashboard announcement ConfigMap in the 'garden' namespace.
+	AnnouncementConfigMapName = "dashboard-announcements"
 )
 
 func (g *gardenerDashboard) clusterRole() *rbacv1.ClusterRole {
@@ -159,6 +165,42 @@ func (g *gardenerDashboard) roleBinding(serviceAccountName string) *rbacv1.RoleB
 			APIGroup: rbacv1.GroupName,
 			Kind:     "Role",
 			Name:     gitHubWebhookRoleName,
+		},
+		Subjects: []rbacv1.Subject{{
+			Kind:      "ServiceAccount",
+			Name:      serviceAccountName,
+			Namespace: metav1.NamespaceSystem,
+		}},
+	}
+}
+
+func (g *gardenerDashboard) getAnnouncementRole() *rbacv1.Role {
+	return &rbacv1.Role{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      announcementRoleName,
+			Namespace: v1beta1constants.GardenNamespace,
+			Labels:    GetLabels(),
+		},
+		Rules: []rbacv1.PolicyRule{{
+			APIGroups:     []string{corev1.GroupName},
+			Resources:     []string{"configmaps"},
+			ResourceNames: []string{AnnouncementConfigMapName},
+			Verbs:         []string{"list", "watch"},
+		}},
+	}
+}
+
+func (g *gardenerDashboard) getAnnouncementRoleBinding(serviceAccountName string) *rbacv1.RoleBinding {
+	return &rbacv1.RoleBinding{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      announcementRoleBindingName,
+			Namespace: v1beta1constants.GardenNamespace,
+			Labels:    GetLabels(),
+		},
+		RoleRef: rbacv1.RoleRef{
+			APIGroup: rbacv1.GroupName,
+			Kind:     "Role",
+			Name:     announcementRoleName,
 		},
 		Subjects: []rbacv1.Subject{{
 			Kind:      "ServiceAccount",
