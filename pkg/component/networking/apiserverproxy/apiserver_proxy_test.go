@@ -192,7 +192,7 @@ var _ = Describe("APIServerProxy", func() {
 			SidecarImage:        sidecarImage,
 			ProxySeedServerHost: proxySeedServerHost,
 			DNSLookupFamily:     "V4_ONLY",
-			IstioTLSTermination: false,
+			L7LoadBalancing:     false,
 		}
 	})
 
@@ -286,14 +286,14 @@ var _ = Describe("APIServerProxy", func() {
 			})
 		})
 
-		Context("IstioTLSTermination", func() {
+		Context("L7LoadBalancing", func() {
 			BeforeEach(func() {
-				values.IstioTLSTermination = true
+				values.L7LoadBalancing = true
 				destinationHeaderValue = fmt.Sprintf("%s--kube-apiserver-socket", namespace)
 			})
 
 			It("should deploy the managed resource successfully", func() {
-				testFunc("6c83ef76") // hash of envoy config with IstioTLSTermination + port 8443
+				testFunc("6c83ef76") // hash of envoy config with L7 load-balancing + port 8443
 			})
 		})
 	})

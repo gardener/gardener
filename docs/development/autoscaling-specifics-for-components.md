@@ -113,9 +113,7 @@ Scaling with VPA and HPA on the same metric can lead to a pod-trashing cycle. Th
 This makes it possible for VPA to first scale vertically on CPU/memory usage.
 Once all pods' average CPU usage exceeds the HPA's target average value, HPA scales horizontally (by adding a new replica).
 
-The HPA's target average CPU value depends on whether the `IstioTLSTermination` feature gate is enabled because with the feature gate enabled more CPU-intensive TLS encryption/decryption takes place:
-- When `IstioTLSTermination` is disabled: HPA's target average value is `2` CPU, initial CPU request is `300m`.
-- When `IstioTLSTermination` is enabled: HPA's target average value is `4` CPU, initial CPU request is `1` CPU.
+The HPA's target average CPU value accounts for the CPU-intensive TLS encryption/decryption the Istio ingress gateway performs when it terminates TLS for [L7 load balancing](../operations/kube_apiserver_loadbalancing.md): the HPA's target average value is `4` CPU and the initial CPU request is `1` CPU.
 
 The VPA is configured with `updateMode: InPlaceOrRecreate` and controls both CPU and memory requests for the `istio-proxy` container.
 

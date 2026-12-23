@@ -22,8 +22,6 @@ The following tables are a summary of the feature gates that you can set on diff
 |--------------------------------|---------|---------|---------|---------|
 | DefaultSeccompProfile          | `false` | `Alpha` | `1.54`  |         |
 | InPlaceNodeUpdates             | `false` | `Alpha` | `1.113` |         |
-| IstioTLSTermination            | `false` | `Alpha` | `1.114` | `1.143` |
-| IstioTLSTermination            | `true`  | `Beta`  | `1.144` |         |
 | CloudProfileCapabilities       | `false` | `Alpha` | `1.117` | `1.145` |
 | CloudProfileCapabilities       | `true`  | `Beta`  | `1.146` |         |
 | OpenTelemetryCollector         | `false` | `Alpha` | `1.124` | `1.135` |
@@ -249,6 +247,9 @@ The following tables are a summary of the feature gates that you can set on diff
 | DisableNginxIngressInShoot                   | `true`  | `Beta`       | `1.154` | `1.154` |
 | DisableNginxIngressInShoot                   | `true`  | `GA`         | `1.155` | `1.156` |
 | DisableNginxIngressInShoot                   |         | `Removed`    | `1.157` |         |
+| IstioTLSTermination                          | `false` | `Alpha`      | `1.114` | `1.143` |
+| IstioTLSTermination                          | `true`  | `Beta`       | `1.144` | `1.156` |
+| IstioTLSTermination                          | `true`  | `GA`         | `1.157` |         |
 
 ## Using a Feature
 

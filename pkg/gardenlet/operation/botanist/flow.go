@@ -573,7 +573,7 @@ func (b *Botanist) ReconcileKubeAPIServerTaskGroup(skipReadiness bool, deployTim
 		_ = g.Add(flow.Task{
 			Name:         "Cleaning up stale Kubernetes API server services in the Seed cluster",
 			Fn:           flow.TaskFn(b.CleanupKubeAPIServerLoadBalancingServices).RetryUntilTimeout(defaultInterval, defaultTimeout),
-			SkipIf:       b.ShootUsesIstioTLSTermination(),
+			SkipIf:       b.ShootUsesL7LoadBalancing(),
 			Dependencies: flow.NewTaskIDs(deployKubeAPIServerServiceSNISettings),
 		})
 	)

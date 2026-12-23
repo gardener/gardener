@@ -575,6 +575,9 @@ type ControlPlane struct {
 	// This field is immutable once set.
 	// +optional
 	Zones []string `json:"zones,omitempty" protobuf:"bytes,2,rep,name=zones"`
+	// Exposure contains the settings related to the exposure of the Shoot control plane.
+	// +optional
+	Exposure *ControlPlaneExposure `json:"exposure,omitempty" protobuf:"bytes,3,opt,name=exposure"`
 }
 
 // DNS holds information about the provider, the hosted zone id and the domain.
@@ -2331,3 +2334,20 @@ const (
 	// ShootPurposeInfrastructure is a constant for the infrastructure purpose.
 	ShootPurposeInfrastructure ShootPurpose = "infrastructure"
 )
+
+// LoadBalancingMode describes the load-balancing mode the shoot kube-apiserver is using.
+type LoadBalancingMode string
+
+const (
+	// LoadBalancingL4 is a constant which indicates that the shoot kube-apiserver is using L4 load-balancing.
+	LoadBalancingL4 LoadBalancingMode = "l4"
+	// LoadBalancingL7 is a constant which indicates that the shoot kube-apiserver is using L7 load-balancing.
+	LoadBalancingL7 LoadBalancingMode = "l7"
+)
+
+// ControlPlaneExposure contains the settings related to the exposure of the Shoot control plane.
+type ControlPlaneExposure struct {
+	// LoadBalancingMode defines the load-balancing mode for this Shoot kube-apiserver.
+	// +optional
+	LoadBalancingMode *LoadBalancingMode `json:"loadBalancingMode,omitempty" protobuf:"bytes,1,opt,name=loadBalancingMode"`
+}

@@ -37,7 +37,6 @@ apiServerRequestHeaderGroup: X-Remote-Group
 apiServerRequestHeaderUid: X-Remote-Uid
 apiServerRequestHeaderPrefixExtra: X-Remote-Extra-
 apiServerAuthenticationDynamicMetadataKey: authenticated-kube-apiserver-host
-terminateAPIServerTLS: false
 terminateLoadBalancerProxyProtocol: false
 httpProxy:
   enabled: false

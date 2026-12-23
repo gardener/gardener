@@ -742,6 +742,10 @@ message ControlPlane {
   // This field is immutable once set.
   // +optional
   repeated string zones = 2;
+
+  // Exposure contains the settings related to the exposure of the Shoot control plane.
+  // +optional
+  optional ControlPlaneExposure exposure = 3;
 }
 
 // ControlPlaneAutoscaling contains auto-scaling configuration options for control-plane components.
@@ -751,6 +755,13 @@ message ControlPlaneAutoscaling {
   // Default values are not applied to this field.
   // +required
   map<string, .k8s.io.apimachinery.pkg.api.resource.Quantity> minAllowed = 1;
+}
+
+// ControlPlaneExposure contains the settings related to the exposure of the Shoot control plane.
+message ControlPlaneExposure {
+  // LoadBalancingMode defines the load-balancing mode for this Shoot kube-apiserver.
+  // +optional
+  optional string loadBalancingMode = 1;
 }
 
 // ControlPlaneLoadBalancerServices controls settings for the load balancer service of the istio ingress gateway.
