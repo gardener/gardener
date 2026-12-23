@@ -29,6 +29,7 @@ jobs:
     with:
       mode: ${{ inputs.mode || 'snapshot' }}
     permissions:
+      contents: read
       id-token: write
 
   tests:
