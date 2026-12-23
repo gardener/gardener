@@ -4140,6 +4140,60 @@ var _ = Describe("Shoot Validation Tests", func() {
 			})
 		})
 
+		Context("hibernation schedules that never fire", func() {
+			const neverFires = "35 15 30 2 *"
+
+			It("should forbid them on shoot creation", func() {
+				shoot.Spec.Hibernation = &core.Hibernation{Schedules: []core.HibernationSchedule{{Start: new(neverFires)}}}
+
+				Expect(ValidateShoot(shoot)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
+					"Type":   Equal(field.ErrorTypeInvalid),
+					"Field":  Equal("spec.hibernation.schedules[0].start"),
+					"Detail": Equal("cron spec does not fire within the next five years"),
+				}))))
+			})
+
+			DescribeTable("on shoot update",
+				func(oldHibernation, newHibernation *core.Hibernation, matcher gomegatypes.GomegaMatcher) {
+					shoot.Spec.Hibernation = oldHibernation
+					newShoot := prepareShootForUpdate(shoot)
+					newShoot.Spec.Hibernation = newHibernation
+
+					Expect(ValidateShootUpdate(newShoot, shoot)).To(matcher)
+				},
+				Entry("should allow them if the schedules are unchanged",
+					&core.Hibernation{Schedules: []core.HibernationSchedule{{Start: new(neverFires)}}},
+					&core.Hibernation{Schedules: []core.HibernationSchedule{{Start: new(neverFires)}}},
+					BeEmpty(),
+				),
+				Entry("should allow them if only enabled is changed",
+					&core.Hibernation{Schedules: []core.HibernationSchedule{{Start: new(neverFires)}}},
+					&core.Hibernation{Enabled: new(true), Schedules: []core.HibernationSchedule{{Start: new(neverFires)}}},
+					BeEmpty(),
+				),
+				Entry("should allow removing hibernation",
+					&core.Hibernation{Schedules: []core.HibernationSchedule{{Start: new(neverFires)}}},
+					nil,
+					BeEmpty(),
+				),
+				Entry("should forbid them if another schedule is added",
+					&core.Hibernation{Schedules: []core.HibernationSchedule{{Start: new(neverFires)}}},
+					&core.Hibernation{Schedules: []core.HibernationSchedule{{Start: new(neverFires)}, {End: new("0 8 * * *")}}},
+					ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeInvalid), "Field": Equal("spec.hibernation.schedules[0].start")}))),
+				),
+				Entry("should forbid them if they are added to a schedule",
+					&core.Hibernation{Schedules: []core.HibernationSchedule{{End: new("0 8 * * *")}}},
+					&core.Hibernation{Schedules: []core.HibernationSchedule{{Start: new(neverFires), End: new("0 8 * * *")}}},
+					ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeInvalid), "Field": Equal("spec.hibernation.schedules[0].start")}))),
+				),
+				Entry("should forbid them if hibernation is added",
+					nil,
+					&core.Hibernation{Schedules: []core.HibernationSchedule{{Start: new(neverFires)}}},
+					ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeInvalid), "Field": Equal("spec.hibernation.schedules[0].start")}))),
+				),
+			)
+		})
+
 		Context("KubeControllerManager validation", func() {
 			Context("for workerless shoots", func() {
 				BeforeEach(func() {
@@ -11383,7 +11437,7 @@ var _ = Describe("Shoot Validation Tests", func() {
 	Describe("#ValidateHibernation", func() {
 		DescribeTable("validate hibernation",
 			func(hibernation *core.Hibernation, annotations map[string]string, isSelfHosted bool, matcher gomegatypes.GomegaMatcher) {
-				Expect(ValidateHibernation(annotations, hibernation, isSelfHosted, nil)).To(matcher)
+				Expect(ValidateHibernation(annotations, hibernation, isSelfHosted, HibernationValidationOptions{}, nil)).To(matcher)
 			},
 			Entry("nil hibernation", nil, nil, false, BeEmpty()),
 			Entry("hosted hibernation", &core.Hibernation{Enabled: new(true)}, nil, false, BeEmpty()),
@@ -11405,6 +11459,29 @@ var _ = Describe("Shoot Validation Tests", func() {
 					"Detail": Equal("shoot cannot be hibernated when maintenance.gardener.cloud/operation annotation contains rotate-serviceaccount-key-start operation"),
 				})),
 			)),
+		)
+
+		DescribeTable("validate that hibernation schedules fire",
+			func(schedules []core.HibernationSchedule, opts HibernationValidationOptions, matcher gomegatypes.GomegaMatcher) {
+				Expect(ValidateHibernation(nil, &core.Hibernation{Schedules: schedules}, false, opts, field.NewPath("hibernation"))).To(matcher)
+			},
+			Entry("start and end fire", []core.HibernationSchedule{{Start: new("0 20 * * *"), End: new("0 8 * * *")}}, HibernationValidationOptions{}, BeEmpty()),
+			Entry("start fires on leap days only", []core.HibernationSchedule{{Start: new("0 20 29 2 *")}}, HibernationValidationOptions{}, BeEmpty()),
+			Entry("start never fires", []core.HibernationSchedule{{Start: new("35 15 30 2 *"), End: new("0 8 * * *")}}, HibernationValidationOptions{}, ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":     Equal(field.ErrorTypeInvalid),
+				"Field":    Equal("hibernation.schedules[0].start"),
+				"BadValue": Equal("35 15 30 2 *"),
+				"Detail":   Equal("cron spec does not fire within the next five years"),
+			})))),
+			Entry("end never fires", []core.HibernationSchedule{{Start: new("0 20 * * *"), End: new("0 8 31 4 *")}}, HibernationValidationOptions{}, ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":  Equal(field.ErrorTypeInvalid),
+				"Field": Equal("hibernation.schedules[0].end"),
+			})))),
+			Entry("never firing schedules are allowed", []core.HibernationSchedule{{Start: new("35 15 30 2 *")}}, HibernationValidationOptions{AllowNeverFiringSchedules: true}, BeEmpty()),
+			Entry("invalid cron spec is reported once", []core.HibernationSchedule{{Start: new("foo")}}, HibernationValidationOptions{}, ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":  Equal(field.ErrorTypeInvalid),
+				"Field": Equal("hibernation.schedules[0].start"),
+			})))),
 		)
 	})
 
