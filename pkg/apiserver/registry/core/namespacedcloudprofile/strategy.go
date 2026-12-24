@@ -36,7 +36,7 @@ func (namespacedCloudProfileStrategy) NamespaceScoped() bool {
 func (namespacedCloudProfileStrategy) PrepareForCreate(_ context.Context, obj runtime.Object) {
 	namespacedCloudProfile := obj.(*core.NamespacedCloudProfile)
 
-	dropInactiveVersions(namespacedCloudProfile, nil)
+	dropExpiredVersions(namespacedCloudProfile, nil)
 	namespacedCloudProfile.Generation = 1
 	namespacedCloudProfile.Status = core.NamespacedCloudProfileStatus{}
 }
@@ -59,7 +59,7 @@ func (namespacedCloudProfileStrategy) PrepareForUpdate(_ context.Context, newObj
 
 	newNamespacedCloudProfile.Status = oldNamespacedCloudProfile.Status // can only be changed by status subresource
 
-	dropInactiveVersions(newNamespacedCloudProfile, oldNamespacedCloudProfile)
+	dropExpiredVersions(newNamespacedCloudProfile, oldNamespacedCloudProfile)
 	if mustIncreaseGeneration(oldNamespacedCloudProfile, newNamespacedCloudProfile) {
 		newNamespacedCloudProfile.Generation = oldNamespacedCloudProfile.Generation + 1
 	}
@@ -98,14 +98,14 @@ func (namespacedCloudProfileStrategy) WarningsOnUpdate(_ context.Context, _, _ r
 	return nil
 }
 
-// dropInactiveVersions drops expired versions that are not already present in the NamespacedCloudProfile.
-func dropInactiveVersions(newProfile, oldProfile *core.NamespacedCloudProfile) {
-	dropInactiveKubernetesVersions(newProfile, oldProfile)
-	dropInactiveMachineImageVersions(newProfile, oldProfile)
+// dropExpiredVersions drops expired versions that are not already present in the NamespacedCloudProfile.
+func dropExpiredVersions(newProfile, oldProfile *core.NamespacedCloudProfile) {
+	dropExpiredKubernetesVersions(newProfile, oldProfile)
+	dropExpiredMachineImageVersions(newProfile, oldProfile)
 }
 
-// dropInactiveKubernetesVersions drops expired Kubernetes versions that are not already present in the NamespacedCloudProfile.
-func dropInactiveKubernetesVersions(newProfile, oldProfile *core.NamespacedCloudProfile) {
+// dropExpiredKubernetesVersions drops expired Kubernetes versions that are not already present in the NamespacedCloudProfile.
+func dropExpiredKubernetesVersions(newProfile, oldProfile *core.NamespacedCloudProfile) {
 	var existingKubernetesVersions map[string]core.ExpirableVersion
 	if oldProfile != nil && oldProfile.Spec.Kubernetes != nil {
 		existingKubernetesVersions = utils.CreateMapFromSlice(oldProfile.Spec.Kubernetes.Versions, func(v core.ExpirableVersion) string { return v.Version })
@@ -115,7 +115,7 @@ func dropInactiveKubernetesVersions(newProfile, oldProfile *core.NamespacedCloud
 
 		for _, version := range newProfile.Spec.Kubernetes.Versions {
 			if _, exists := existingKubernetesVersions[version.Version]; !exists &&
-				!helper.VersionIsActive(version) {
+				helper.VersionIsExpired(version) {
 				continue
 			}
 			validKubernetesVersions = append(validKubernetesVersions, version)
@@ -125,8 +125,8 @@ func dropInactiveKubernetesVersions(newProfile, oldProfile *core.NamespacedCloud
 	}
 }
 
-// dropInactiveMachineImageVersions drops expired MachineImage versions that are not already present in the NamespacedCloudProfile.
-func dropInactiveMachineImageVersions(newProfile, oldProfile *core.NamespacedCloudProfile) {
+// dropExpiredMachineImageVersions drops expired MachineImage versions that are not already present in the NamespacedCloudProfile.
+func dropExpiredMachineImageVersions(newProfile, oldProfile *core.NamespacedCloudProfile) {
 	var existingMachineImages []core.MachineImage
 	if oldProfile != nil {
 		existingMachineImages = oldProfile.Spec.MachineImages
@@ -138,7 +138,7 @@ func dropInactiveMachineImageVersions(newProfile, oldProfile *core.NamespacedClo
 
 		for _, version := range machineImage.Versions {
 			if _, exists := existingMachineImageVersions.GetImageVersion(machineImage.Name, version.Version); !exists &&
-				!helper.VersionIsActive(version.ExpirableVersion) {
+				helper.VersionIsExpired(version.ExpirableVersion) {
 				continue
 			}
 			validMachineImageVersions = append(validMachineImageVersions, version)

@@ -72,6 +72,7 @@ var _ = Describe("mutator", func() {
 
 			userInfo              = &user.DefaultInfo{Name: "foo"}
 			validMachineImageName = "some-machine-image"
+			unavailableLifecycle  []gardencorev1beta1.LifecycleStage
 
 			cloudProfile gardencorev1beta1.CloudProfile
 			seed         gardencorev1beta1.Seed
@@ -84,6 +85,10 @@ var _ = Describe("mutator", func() {
 
 		BeforeEach(func() {
 			ctx = context.Background()
+			unavailableLifecycle = []gardencorev1beta1.LifecycleStage{{
+				Classification: gardencorev1beta1.ClassificationSupported,
+				StartTime:      &metav1.Time{Time: metav1.Now().Add(time.Second * 1000)},
+			}}
 
 			cloudProfile = gardencorev1beta1.CloudProfile{
 				ObjectMeta: metav1.ObjectMeta{
@@ -509,14 +514,29 @@ var _ = Describe("mutator", func() {
 		Context("kubernetes version", func() {
 			BeforeEach(func() {
 				cloudProfile.Spec.Kubernetes.Versions = []gardencorev1beta1.ExpirableVersion{
-					{Version: "1.28.0", Classification: new(gardencorev1beta1.ClassificationPreview)},
+					{
+						Version:   "1.29.0",
+						Lifecycle: unavailableLifecycle,
+					},
+					{
+						Version:        "1.28.0",
+						Classification: new(gardencorev1beta1.ClassificationPreview),
+					},
 					{Version: "1.27.3"},
 					{Version: "1.27.2"},
-					{Version: "1.26.8", Classification: new(gardencorev1beta1.ClassificationDeprecated), ExpirationDate: &metav1.Time{Time: metav1.Now().Add(time.Second * -1000)}},
+					{
+						Version:        "1.26.8",
+						Classification: new(gardencorev1beta1.ClassificationDeprecated),
+						ExpirationDate: &metav1.Time{Time: metav1.Now().Add(time.Second * -1000)},
+					},
 					{Version: "1.26.7"},
 					{Version: "1.26.6"},
 					{Version: "1.25.11"},
-					{Version: "1.24.12", Classification: new(gardencorev1beta1.ClassificationDeprecated), ExpirationDate: &metav1.Time{Time: metav1.Now().Add(time.Second * -1000)}},
+					{
+						Version:        "1.24.12",
+						Classification: new(gardencorev1beta1.ClassificationDeprecated),
+						ExpirationDate: &metav1.Time{Time: metav1.Now().Add(time.Second * -1000)},
+					},
 				}
 
 				Expect(coreInformerFactory.Core().V1beta1().CloudProfiles().Informer().GetStore().Add(&cloudProfile)).To(Succeed())
@@ -577,6 +597,15 @@ var _ = Describe("mutator", func() {
 				err := admissionHandler.Admit(ctx, attrs, nil)
 
 				Expect(err).To(MatchError(ContainSubstring("couldn't find a suitable version for 1.24")))
+			})
+
+			It("should reject defaulting a major.minor kubernetes version if only an unavailable version exists for that minor", func() {
+				shoot.Spec.Kubernetes.Version = "1.29"
+
+				attrs := admission.NewAttributesRecord(&shoot, nil, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, userInfo)
+				err := admissionHandler.Admit(ctx, attrs, nil)
+
+				Expect(err).To(MatchError(ContainSubstring("couldn't find a suitable version for 1.29")))
 			})
 
 			It("should be able to explicitly pick preview versions", func() {
@@ -745,6 +774,7 @@ var _ = Describe("mutator", func() {
 				latestNonExpiredVersionThatSupportsCapabilities = "2.0.1"
 				latestNonExpiredVersion                         = "2.1.0"
 				previewVersion                                  = "3.0.0"
+				unavailableVersion                              = "4.0.0"
 
 				cloudProfileMachineImages []gardencorev1beta1.MachineImage
 			)
@@ -819,6 +849,16 @@ var _ = Describe("mutator", func() {
 								ExpirableVersion: gardencorev1beta1.ExpirableVersion{
 									Version:        expiredVersion,
 									ExpirationDate: &metav1.Time{Time: metav1.Now().Add(time.Second * -1000)},
+								},
+								CapabilityFlavors: []gardencorev1beta1.MachineImageFlavor{
+									{Capabilities: gardencorev1beta1.Capabilities{"architecture": []string{v1beta1constants.ArchitectureAMD64}}},
+									{Capabilities: gardencorev1beta1.Capabilities{"architecture": []string{v1beta1constants.ArchitectureARM64}}},
+								},
+							},
+							{
+								ExpirableVersion: gardencorev1beta1.ExpirableVersion{
+									Version:   unavailableVersion,
+									Lifecycle: unavailableLifecycle,
 								},
 								CapabilityFlavors: []gardencorev1beta1.MachineImageFlavor{
 									{Capabilities: gardencorev1beta1.Capabilities{"architecture": []string{v1beta1constants.ArchitectureAMD64}}},
@@ -946,6 +986,13 @@ var _ = Describe("mutator", func() {
 									},
 									Architectures: []string{"amd64", "arm64"},
 								},
+								{
+									ExpirableVersion: gardencorev1beta1.ExpirableVersion{
+										Version:   unavailableVersion,
+										Lifecycle: unavailableLifecycle,
+									},
+									Architectures: []string{"amd64", "arm64"},
+								},
 							},
 						},
 						{
@@ -1061,6 +1108,33 @@ var _ = Describe("mutator", func() {
 					}))
 					Expect(shoot.Spec.Provider.Workers[1].Machine.Image).To(Equal(&core.ShootMachineImage{
 						Name:    imageName1,
+						Version: latestNonExpiredVersion,
+					}))
+				})
+
+				It("should skip the first machine image if it only has unavailable versions and default to the next active machine image", func() {
+					expectedImageVersion := latestNonExpiredVersionThatSupportsCapabilities
+					if !isCapabilityCloudProfile {
+						expectedImageVersion = latestNonExpiredVersion
+					}
+					lastIdx := len(cloudProfile.Spec.MachineImages[0].Versions) - 1
+					cloudProfile.Spec.MachineImages[0].Versions = []gardencorev1beta1.MachineImageVersion{cloudProfile.Spec.MachineImages[0].Versions[lastIdx]}
+					Expect(cloudProfile.Spec.MachineImages[0].Versions[0].Version).To(Equal(unavailableVersion))
+					Expect(coreInformerFactory.Core().V1beta1().CloudProfiles().Informer().GetStore().Update(&cloudProfile)).To(Succeed())
+
+					shoot.Spec.Provider.Workers[0].Machine.Image = nil
+					shoot.Spec.Provider.Workers[1].Machine.Image = nil
+
+					attrs := admission.NewAttributesRecord(&shoot, nil, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, userInfo)
+					err := admissionHandler.Admit(ctx, attrs, nil)
+
+					Expect(err).NotTo(HaveOccurred())
+					Expect(shoot.Spec.Provider.Workers[0].Machine.Image).To(Equal(&core.ShootMachineImage{
+						Name:    imageName2,
+						Version: expectedImageVersion,
+					}))
+					Expect(shoot.Spec.Provider.Workers[1].Machine.Image).To(Equal(&core.ShootMachineImage{
+						Name:    imageName2,
 						Version: latestNonExpiredVersion,
 					}))
 				})
@@ -1182,6 +1256,18 @@ var _ = Describe("mutator", func() {
 						shoot.Spec.Provider.Workers[0].Machine.Image = &core.ShootMachineImage{
 							Name:    imageName1,
 							Version: "3",
+						}
+
+						attrs := admission.NewAttributesRecord(&shoot, nil, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, userInfo)
+						err := admissionHandler.Admit(ctx, attrs, nil)
+
+						Expect(err).To(MatchError(ContainSubstring("failed to determine latest machine image from cloud profile")))
+					})
+
+					It("should reject defaulting a major machine image version if only an unavailable version exists for that major", func() {
+						shoot.Spec.Provider.Workers[0].Machine.Image = &core.ShootMachineImage{
+							Name:    imageName1,
+							Version: "4",
 						}
 
 						attrs := admission.NewAttributesRecord(&shoot, nil, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, userInfo)

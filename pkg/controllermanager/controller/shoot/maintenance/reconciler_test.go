@@ -39,7 +39,8 @@ var _ = Describe("Shoot Maintenance", func() {
 		log logr.Logger
 		now time.Time
 
-		expirationDateInTheFuture, expirationDateInThePast metav1.Time
+		expirationDateInTheFuture, expirationDateInThePast, startTimeInTheFuture metav1.Time
+		unavailableLifecycle                                                     []gardencorev1beta1.LifecycleStage
 	)
 
 	BeforeEach(func() {
@@ -47,6 +48,11 @@ var _ = Describe("Shoot Maintenance", func() {
 		now = time.Now()
 		expirationDateInTheFuture = metav1.Time{Time: now.Add(time.Minute * 10)}
 		expirationDateInThePast = metav1.Time{Time: now.AddDate(0, 0, -1)}
+		startTimeInTheFuture = metav1.Time{Time: now.AddDate(0, 0, 1)}
+		unavailableLifecycle = []gardencorev1beta1.LifecycleStage{{
+			Classification: gardencorev1beta1.ClassificationSupported,
+			StartTime:      &startTimeInTheFuture,
+		}}
 	})
 
 	Describe("#maintainMachineImages", func() {
@@ -615,6 +621,77 @@ var _ = Describe("Shoot Maintenance", func() {
 				assertWorkerMachineImageVersion(&shoot.Spec.Provider.Workers[0], "CoreOs", expiredPatchVersionNextMinor.Version)
 			})
 
+			It("should skip the next minor when it only has unavailable versions and force update to the minor after that", func() {
+				cloudProfile.Spec.MachineImages[0].Versions[0].ExpirationDate = &expirationDateInThePast
+
+				unavailablePatchVersionNextMinor := gardencorev1beta1.MachineImageVersion{
+					ExpirableVersion: gardencorev1beta1.ExpirableVersion{
+						Version:   lowerPatchNextMinor,
+						Lifecycle: unavailableLifecycle,
+					},
+					Architectures: []string{"amd64"},
+					CRI:           []gardencorev1beta1.CRI{{Name: gardencorev1beta1.CRINameContainerD}},
+				}
+				highestPatchVersionNplusTwoMinor := gardencorev1beta1.MachineImageVersion{
+					ExpirableVersion: gardencorev1beta1.ExpirableVersion{
+						Version: "1.4.1",
+					},
+					Architectures: []string{"amd64"},
+					CRI:           []gardencorev1beta1.CRI{{Name: gardencorev1beta1.CRINameContainerD}},
+				}
+
+				cloudProfile.Spec.MachineImages[0].Versions = []gardencorev1beta1.MachineImageVersion{
+					cloudProfile.Spec.MachineImages[0].Versions[0],
+					unavailablePatchVersionNextMinor,
+					highestPatchVersionNplusTwoMinor,
+				}
+
+				_, err := maintainMachineImages(log, shoot, cloudProfile)
+
+				Expect(err).NotTo(HaveOccurred())
+				assertWorkerMachineImageVersion(&shoot.Spec.Provider.Workers[0], "CoreOs", highestPatchVersionNplusTwoMinor.Version)
+			})
+
+			It("should not skip the next minor if it has qualifying expired versions and skip unavailable versions", func() {
+				cloudProfile.Spec.MachineImages[0].Versions[0].ExpirationDate = &expirationDateInThePast
+
+				unavailablePatchVersionNextMinor := gardencorev1beta1.MachineImageVersion{
+					ExpirableVersion: gardencorev1beta1.ExpirableVersion{
+						Version:   highestPatchNextMinor,
+						Lifecycle: unavailableLifecycle,
+					},
+					Architectures: []string{"amd64"},
+					CRI:           []gardencorev1beta1.CRI{{Name: gardencorev1beta1.CRINameContainerD}},
+				}
+				expiredPatchVersionNextMinor := gardencorev1beta1.MachineImageVersion{
+					ExpirableVersion: gardencorev1beta1.ExpirableVersion{
+						Version:        lowerPatchNextMinor,
+						ExpirationDate: &expirationDateInThePast,
+					},
+					Architectures: []string{"amd64"},
+					CRI:           []gardencorev1beta1.CRI{{Name: gardencorev1beta1.CRINameContainerD}},
+				}
+				highestPatchVersionNplusTwoMinor := gardencorev1beta1.MachineImageVersion{
+					ExpirableVersion: gardencorev1beta1.ExpirableVersion{
+						Version: "1.4.1",
+					},
+					Architectures: []string{"amd64"},
+					CRI:           []gardencorev1beta1.CRI{{Name: gardencorev1beta1.CRINameContainerD}},
+				}
+
+				cloudProfile.Spec.MachineImages[0].Versions = []gardencorev1beta1.MachineImageVersion{
+					cloudProfile.Spec.MachineImages[0].Versions[0],
+					unavailablePatchVersionNextMinor,
+					expiredPatchVersionNextMinor,
+					highestPatchVersionNplusTwoMinor,
+				}
+
+				_, err := maintainMachineImages(log, shoot, cloudProfile)
+
+				Expect(err).NotTo(HaveOccurred())
+				assertWorkerMachineImageVersion(&shoot.Spec.Provider.Workers[0], "CoreOs", expiredPatchVersionNextMinor.Version)
+			})
+
 			It("should not change version. Auto update: no force update and already on latest qualifying machine image version for minor.", func() {
 				highestVersionForMinor := "1.1.1"
 				autoUpdateStrategyPatch := gardencorev1beta1.UpdateStrategyPatch
@@ -943,6 +1020,37 @@ var _ = Describe("Shoot Maintenance", func() {
 
 				Expect(err).NotTo(HaveOccurred())
 				assertWorkerMachineImageVersion(&shoot.Spec.Provider.Workers[0], "CoreOs", highestNonPreviewVersionNplusTwoMajor.Version)
+			})
+
+			It("should skip the next major when it only has unavailable versions and force update to the major after that", func() {
+				cloudProfile.Spec.MachineImages[0].Versions[0].ExpirationDate = &expirationDateInThePast
+
+				unavailableVersionNextMajor := gardencorev1beta1.MachineImageVersion{
+					ExpirableVersion: gardencorev1beta1.ExpirableVersion{
+						Version:   "2.1.1",
+						Lifecycle: unavailableLifecycle,
+					},
+					Architectures: []string{"amd64"},
+					CRI:           []gardencorev1beta1.CRI{{Name: gardencorev1beta1.CRINameContainerD}},
+				}
+				highestVersionNplusTwoMajor := gardencorev1beta1.MachineImageVersion{
+					ExpirableVersion: gardencorev1beta1.ExpirableVersion{
+						Version: "3.4.1",
+					},
+					Architectures: []string{"amd64"},
+					CRI:           []gardencorev1beta1.CRI{{Name: gardencorev1beta1.CRINameContainerD}},
+				}
+
+				cloudProfile.Spec.MachineImages[0].Versions = []gardencorev1beta1.MachineImageVersion{
+					cloudProfile.Spec.MachineImages[0].Versions[0],
+					unavailableVersionNextMajor,
+					highestVersionNplusTwoMajor,
+				}
+
+				_, err := maintainMachineImages(log, shoot, cloudProfile)
+
+				Expect(err).NotTo(HaveOccurred())
+				assertWorkerMachineImageVersion(&shoot.Spec.Provider.Workers[0], "CoreOs", highestVersionNplusTwoMajor.Version)
 			})
 
 			It("Should not downgrade shoot machine image version. All qualifying versions from the CloudProfile for machine image are lower than the Shoot's version (Shoot has the highest version and it is expired).", func() {
@@ -1383,6 +1491,22 @@ var _ = Describe("Shoot Maintenance", func() {
 			Expect(shoot.Spec.Kubernetes.Version).To(Equal("1.0.1"))
 		})
 
+		It("should determine that the shoot kubernetes version must be maintained - ForceUpdate skips unavailable patch version", func() {
+			shoot.Spec.Maintenance.AutoUpdate.KubernetesVersion = false
+			cloudProfile.Spec.Kubernetes.Versions[5].ExpirationDate = &expirationDateInThePast
+			shoot.Spec.Kubernetes = gardencorev1beta1.Kubernetes{Version: "1.0.0"}
+
+			cloudProfile.Spec.Kubernetes.Versions[3].Lifecycle = unavailableLifecycle
+
+			_, err := maintainKubernetesVersion(log, shoot.Spec.Kubernetes.Version, shoot.Spec.Maintenance.AutoUpdate.KubernetesVersion, cloudProfile, func(v string) (string, error) {
+				shoot.Spec.Kubernetes.Version = v
+				return v, nil
+			})
+
+			Expect(err).NotTo(HaveOccurred())
+			Expect(shoot.Spec.Kubernetes.Version).To(Equal("1.0.1"))
+		})
+
 		It("should determine that the shoot kubernetes version must be maintained - ForceUpdate to latest qualifying patch version of next minor version", func() {
 			shoot.Spec.Maintenance.AutoUpdate.KubernetesVersion = false
 			cloudProfile.Spec.Kubernetes.Versions[3].ExpirationDate = &expirationDateInThePast
@@ -1437,6 +1561,23 @@ var _ = Describe("Shoot Maintenance", func() {
 			cloudProfile.Spec.Kubernetes.Versions[0].Classification = &previewClassification
 			cloudProfile.Spec.Kubernetes.Versions[1].Classification = &previewClassification
 			cloudProfile.Spec.Kubernetes.Versions[2].Classification = &previewClassification
+
+			cloudProfile.Spec.Kubernetes.Versions[3].ExpirationDate = &expirationDateInThePast
+			shoot.Spec.Kubernetes = gardencorev1beta1.Kubernetes{Version: "1.0.2"}
+
+			_, err := maintainKubernetesVersion(log, shoot.Spec.Kubernetes.Version, shoot.Spec.Maintenance.AutoUpdate.KubernetesVersion, cloudProfile, func(v string) (string, error) {
+				shoot.Spec.Kubernetes.Version = v
+				return v, nil
+			})
+
+			Expect(err).To(HaveOccurred())
+		})
+
+		It("should determine that the shoot kubernetes version must be maintained - however the ForceUpdate is impossible (only unavailable versions available)", func() {
+			shoot.Spec.Maintenance.AutoUpdate.KubernetesVersion = false
+			cloudProfile.Spec.Kubernetes.Versions[0].Lifecycle = unavailableLifecycle
+			cloudProfile.Spec.Kubernetes.Versions[1].Lifecycle = unavailableLifecycle
+			cloudProfile.Spec.Kubernetes.Versions[2].Lifecycle = unavailableLifecycle
 
 			cloudProfile.Spec.Kubernetes.Versions[3].ExpirationDate = &expirationDateInThePast
 			shoot.Spec.Kubernetes = gardencorev1beta1.Kubernetes{Version: "1.0.2"}
