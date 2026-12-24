@@ -8,7 +8,8 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"strings"
+	"net/netip"
+	"slices"
 
 	"github.com/go-logr/logr"
 	corev1 "k8s.io/api/core/v1"
@@ -19,14 +20,12 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/selection"
 	"k8s.io/apimachinery/pkg/util/intstr"
-	"k8s.io/apimachinery/pkg/util/sets"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
 	corednsconstants "github.com/gardener/gardener/pkg/component/networking/coredns/constants"
@@ -54,8 +53,6 @@ type Reconciler struct {
 
 // RuntimeNetworkConfig is the configuration of the networks for the runtime cluster.
 type RuntimeNetworkConfig struct {
-	// IPFamilies specifies the IP protocol versions used in the runtime cluster.
-	IPFamilies []gardencorev1beta1.IPFamily
 	// Nodes are the CIDRs of the node network.
 	Nodes []string
 	// Pods are the CIDRs of the pod network.
@@ -66,19 +63,45 @@ type RuntimeNetworkConfig struct {
 	BlockCIDRs []string
 }
 
-// getBlockedNetworkPeers returns a list of CIDRs to exclude from a NetworkPolicy IPBlock. `ipFamily` should match the
-// IP family of the IPBlock.CIDR value. The resulting list still needs to be filtered for subsets of IPBlock.CIDR.
-func (r RuntimeNetworkConfig) getBlockedNetworkPeers(ipFamily gardencorev1beta1.IPFamily) []string {
-	// NB: BlockCIDRs can contain both IPv4 and IPv6 CIDRs.
-	var peers = append([]string(nil), r.BlockCIDRs...)
+// getClusterNetworks returns all blocked, shoot and runtime networks.
+func (r *Reconciler) getClusterNetworks(ctx context.Context, namespace string, isShootNamespace bool) ([]netip.Prefix, error) {
+	var shootNetworks []string
+	if isShootNamespace {
+		cluster := &extensionsv1alpha1.Cluster{}
+		if err := r.RuntimeClient.Get(ctx, client.ObjectKey{Name: namespace}, cluster); err != nil {
+			return nil, fmt.Errorf("cannot get cluster for shoot namespace: %w", err)
+		}
 
-	if len(r.IPFamilies) == 1 && r.IPFamilies[0] == ipFamily {
-		peers = append(peers, r.Pods...)
-		peers = append(peers, r.Services...)
-		peers = append(peers, r.Nodes...)
+		shoot, err := extensions.ShootFromCluster(cluster)
+		if err != nil {
+			return nil, fmt.Errorf("cannot get shoot from cluster: %w", err)
+		}
+
+		if shoot != nil && shoot.Spec.Networking != nil {
+			if v := shoot.Spec.Networking.Nodes; v != nil {
+				shootNetworks = append(shootNetworks, *v)
+			}
+			if v := shoot.Spec.Networking.Pods; v != nil {
+				shootNetworks = append(shootNetworks, *v)
+			}
+			if v := shoot.Spec.Networking.Services; v != nil {
+				shootNetworks = append(shootNetworks, *v)
+			}
+
+			if shoot.Status.Networking != nil {
+				shootNetworks = append(shootNetworks, shoot.Status.Networking.Nodes...)
+				shootNetworks = append(shootNetworks, shoot.Status.Networking.Pods...)
+				shootNetworks = append(shootNetworks, shoot.Status.Networking.Services...)
+			}
+		}
 	}
-
-	return peers
+	return ParseCIDRStringsToPrefixes(slices.Concat(
+		shootNetworks,
+		r.RuntimeNetworks.BlockCIDRs,
+		r.RuntimeNetworks.Pods,
+		r.RuntimeNetworks.Services,
+		r.RuntimeNetworks.Nodes,
+	))
 }
 
 // Reconcile reconciles namespace in order to create some central network policies.
@@ -103,6 +126,10 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 		log.V(1).Info("Skip NetworkPolicy reconciliation because namespace is not in 'Active' phase")
 		return reconcile.Result{}, nil
 	}
+
+	// Use the gardener.cloud/role label to determine if the namespace is hosting a shoot control plane
+	// since checking the name does not work for self-hosted shoots.
+	isShootNamespace := namespace.Labels[v1beta1constants.GardenRole] == v1beta1constants.GardenRoleShoot
 
 	for _, policyConfig := range r.networkPolicyConfigs() {
 		networkPolicy := &networkingv1.NetworkPolicy{
@@ -136,7 +163,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 		}
 
 		networkPolicyLogger.V(1).Info("Reconciling NetworkPolicy")
-		if err := policyConfig.reconcileFunc(ctx, log, networkPolicy); err != nil {
+		if err := policyConfig.reconcileFunc(ctx, log, networkPolicy, isShootNamespace); err != nil {
 			return reconcile.Result{}, fmt.Errorf("failed to reconcile NetworkPolicy %s: %w", client.ObjectKeyFromObject(networkPolicy), err)
 		}
 		networkPolicyLogger.Info("Successfully reconciled NetworkPolicy")
@@ -169,15 +196,17 @@ func (r *Reconciler) reconcileNetworkPolicy(ctx context.Context, log logr.Logger
 
 type networkPolicyConfig struct {
 	name               string
-	reconcileFunc      func(context.Context, logr.Logger, *networkingv1.NetworkPolicy) error
+	reconcileFunc      func(context.Context, logr.Logger, *networkingv1.NetworkPolicy, bool) error
 	namespaceSelectors []labels.Selector
 }
 
 func (r *Reconciler) networkPolicyConfigs() []networkPolicyConfig {
 	configs := []networkPolicyConfig{
 		{
-			name:          "deny-all",
-			reconcileFunc: r.reconcileNetworkPolicyDenyAll,
+			name: "deny-all",
+			reconcileFunc: func(ctx context.Context, log logr.Logger, networkPolicy *networkingv1.NetworkPolicy, _ bool) error {
+				return r.reconcileNetworkPolicyDenyAll(ctx, log, networkPolicy)
+			},
 			namespaceSelectors: append([]labels.Selector{
 				labels.SelectorFromSet(labels.Set{corev1.LabelMetadataName: v1beta1constants.GardenNamespace}),
 				labels.SelectorFromSet(labels.Set{v1beta1constants.GardenRole: v1beta1constants.GardenRoleShoot}),
@@ -189,8 +218,8 @@ func (r *Reconciler) networkPolicyConfigs() []networkPolicyConfig {
 		},
 		{
 			name: "allow-to-runtime-apiserver",
-			reconcileFunc: func(ctx context.Context, log logr.Logger, networkPolicy *networkingv1.NetworkPolicy) error {
-				return r.reconcileNetworkPolicyAllowToAPIServer(ctx, log, networkPolicy, v1beta1constants.LabelNetworkPolicyToRuntimeAPIServer)
+			reconcileFunc: func(ctx context.Context, log logr.Logger, networkPolicy *networkingv1.NetworkPolicy, _ bool) error {
+				return r.reconcileNetworkPolicyAllowToAPIServer(ctx, log, networkPolicy)
 			},
 			namespaceSelectors: append([]labels.Selector{
 				labels.SelectorFromSet(labels.Set{corev1.LabelMetadataName: v1beta1constants.GardenNamespace}),
@@ -219,8 +248,10 @@ func (r *Reconciler) networkPolicyConfigs() []networkPolicyConfig {
 			}, r.additionalNamespaceLabelSelectors...),
 		},
 		{
-			name:          "allow-to-blocked-cidrs",
-			reconcileFunc: r.reconcileNetworkPolicyAllowToBlockedCIDRs,
+			name: "allow-to-blocked-cidrs",
+			reconcileFunc: func(ctx context.Context, log logr.Logger, networkPolicy *networkingv1.NetworkPolicy, _ bool) error {
+				return r.reconcileNetworkPolicyAllowToBlockedCIDRs(ctx, log, networkPolicy)
+			},
 			namespaceSelectors: append([]labels.Selector{
 				labels.SelectorFromSet(labels.Set{corev1.LabelMetadataName: v1beta1constants.GardenNamespace}),
 				labels.SelectorFromSet(labels.Set{v1beta1constants.GardenRole: v1beta1constants.GardenRoleShoot}),
@@ -228,8 +259,10 @@ func (r *Reconciler) networkPolicyConfigs() []networkPolicyConfig {
 			}, r.additionalNamespaceLabelSelectors...),
 		},
 		{
-			name:          "allow-to-dns",
-			reconcileFunc: r.reconcileNetworkPolicyAllowToDNS,
+			name: "allow-to-dns",
+			reconcileFunc: func(ctx context.Context, log logr.Logger, networkPolicy *networkingv1.NetworkPolicy, _ bool) error {
+				return r.reconcileNetworkPolicyAllowToDNS(ctx, log, networkPolicy)
+			},
 			namespaceSelectors: append([]labels.Selector{
 				labels.SelectorFromSet(labels.Set{corev1.LabelMetadataName: v1beta1constants.GardenNamespace}),
 				labels.SelectorFromSet(labels.Set{v1beta1constants.GardenRole: v1beta1constants.GardenRoleShoot}),
@@ -265,7 +298,7 @@ func (r *Reconciler) reconcileNetworkPolicyDenyAll(ctx context.Context, log logr
 	})
 }
 
-func (r *Reconciler) reconcileNetworkPolicyAllowToAPIServer(ctx context.Context, log logr.Logger, networkPolicy *networkingv1.NetworkPolicy, labelKey string) error {
+func (r *Reconciler) reconcileNetworkPolicyAllowToAPIServer(ctx context.Context, log logr.Logger, networkPolicy *networkingv1.NetworkPolicy) error {
 	kubernetesEndpoints := &corev1.Endpoints{}
 	if err := r.RuntimeClient.Get(ctx, client.ObjectKey{Name: "kubernetes", Namespace: corev1.NamespaceDefault}, kubernetesEndpoints); err != nil {
 		return err
@@ -287,10 +320,11 @@ func (r *Reconciler) reconcileNetworkPolicyAllowToAPIServer(ctx context.Context,
 		metav1.SetMetaDataAnnotation(&policy.ObjectMeta, v1beta1constants.GardenerDescription, fmt.Sprintf("Allows "+
 			"egress traffic from pods labeled with '%s=%s' to the endpoints in the default namespace of the kube-apiserver "+
 			"of the runtime cluster.",
-			labelKey, v1beta1constants.LabelNetworkPolicyAllowed))
+			v1beta1constants.LabelNetworkPolicyToRuntimeAPIServer,
+			v1beta1constants.LabelNetworkPolicyAllowed))
 
 		policy.Spec = networkingv1.NetworkPolicySpec{
-			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{labelKey: v1beta1constants.LabelNetworkPolicyAllowed}},
+			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{v1beta1constants.LabelNetworkPolicyToRuntimeAPIServer: v1beta1constants.LabelNetworkPolicyAllowed}},
 			Egress:      egressRules,
 			Ingress:     []networkingv1.NetworkPolicyIngressRule{},
 			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
@@ -298,39 +332,36 @@ func (r *Reconciler) reconcileNetworkPolicyAllowToAPIServer(ctx context.Context,
 	})
 }
 
-func (r *Reconciler) reconcileNetworkPolicyAllowToPublicNetworks(ctx context.Context, log logr.Logger, networkPolicy *networkingv1.NetworkPolicy) error {
-	peersV4, err := networkPolicyPeersWithExceptions([]string{"0.0.0.0/0"}, append(
-		netutils.ToCIDRStrings(AllPrivateNetworkBlocksV4()...),
-		r.RuntimeNetworks.BlockCIDRs...,
-	)...)
+// The allow-to-public-networks NetworkPolicy allows traffic to all networks except for private, blocked, shoot and runtime networks.
+func (r *Reconciler) reconcileNetworkPolicyAllowToPublicNetworks(ctx context.Context, log logr.Logger, networkPolicy *networkingv1.NetworkPolicy, isShootNamespace bool) error {
+	clusterNetworks, err := r.getClusterNetworks(ctx, networkPolicy.Namespace, isShootNamespace)
 	if err != nil {
-		return err
+		return fmt.Errorf("cannot get blocked networks: %w", err)
 	}
 
-	peersV6, err := networkPolicyPeersWithExceptions([]string{"::/0"}, append(
-		netutils.ToCIDRStrings(AllPrivateNetworkBlocksV6()...),
-		// In IPv4, all cluster networks are contained in the private IPv4 blocks.
-		// In IPv6 however, cluster networks might be "public" (e.g., if using prefix delegation from provider).
-		// As this NetworkPolicy should only allow communication with public networks *outside* the cluster,
-		// we exclude the cluster networks.
-		r.RuntimeNetworks.getBlockedNetworkPeers(gardencorev1beta1.IPFamilyIPv6)...,
-	)...)
-	if err != nil {
-		return err
+	peers := GetNetworkPolicyPeersWithExceptions(
+		AllNetworks(),
+		slices.Concat(PrivateNetworks(), clusterNetworks),
+	)
+
+	var egressRules []networkingv1.NetworkPolicyEgressRule
+	// Only add a rule when it has destinations; an empty To matches all destinations.
+	if len(peers) > 0 {
+		egressRules = append(egressRules, networkingv1.NetworkPolicyEgressRule{
+			To: peers,
+		})
 	}
 
 	return r.reconcileNetworkPolicy(ctx, log, networkPolicy, func(policy *networkingv1.NetworkPolicy) {
 		metav1.SetMetaDataAnnotation(&policy.ObjectMeta, v1beta1constants.GardenerDescription, fmt.Sprintf("Allows "+
 			"egress from pods labeled with '%s=%s' to all public network IPs, except for private networks (RFC1918), "+
 			"carrier-grade NAT (RFC6598), and explicitly blocked addresses configured by human operators. In practice, "+
-			"this blocks egress traffic to all networks in the cluster and only allows egress traffic to public IPv4 "+
-			"addresses.", v1beta1constants.LabelNetworkPolicyToPublicNetworks, v1beta1constants.LabelNetworkPolicyAllowed))
+			"this blocks egress traffic to all networks in the cluster and only allows egress traffic to public addresses.",
+			v1beta1constants.LabelNetworkPolicyToPublicNetworks, v1beta1constants.LabelNetworkPolicyAllowed))
 
 		policy.Spec = networkingv1.NetworkPolicySpec{
 			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{v1beta1constants.LabelNetworkPolicyToPublicNetworks: v1beta1constants.LabelNetworkPolicyAllowed}},
-			Egress: []networkingv1.NetworkPolicyEgressRule{{
-				To: append(peersV4, peersV6...),
-			}},
+			Egress:      egressRules,
 			Ingress:     []networkingv1.NetworkPolicyIngressRule{},
 			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
 		}
@@ -338,6 +369,24 @@ func (r *Reconciler) reconcileNetworkPolicyAllowToPublicNetworks(ctx context.Con
 }
 
 func (r *Reconciler) reconcileNetworkPolicyAllowToBlockedCIDRs(ctx context.Context, log logr.Logger, networkPolicy *networkingv1.NetworkPolicy) error {
+	blockedNetworks, err := ParseCIDRStringsToPrefixes(r.RuntimeNetworks.BlockCIDRs)
+	if err != nil {
+		return fmt.Errorf("cannot parse blocked networks: %w", err)
+	}
+
+	peers := GetNetworkPolicyPeersWithExceptions(
+		blockedNetworks,
+		nil,
+	)
+
+	var egressRules []networkingv1.NetworkPolicyEgressRule
+	// Only add a rule when it has destinations; an empty To matches all destinations.
+	if len(peers) > 0 {
+		egressRules = append(egressRules, networkingv1.NetworkPolicyEgressRule{
+			To: peers,
+		})
+	}
+
 	return r.reconcileNetworkPolicy(ctx, log, networkPolicy, func(policy *networkingv1.NetworkPolicy) {
 		metav1.SetMetaDataAnnotation(&policy.ObjectMeta, v1beta1constants.GardenerDescription, fmt.Sprintf("Allows "+
 			"egress from pods labeled with '%s=%s' to explicitly blocked addresses configured by human operators.",
@@ -345,74 +394,31 @@ func (r *Reconciler) reconcileNetworkPolicyAllowToBlockedCIDRs(ctx context.Conte
 
 		policy.Spec = networkingv1.NetworkPolicySpec{
 			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{v1beta1constants.LabelNetworkPolicyToBlockedCIDRs: v1beta1constants.LabelNetworkPolicyAllowed}},
-			Egress:      []networkingv1.NetworkPolicyEgressRule{},
+			Egress:      egressRules,
 			Ingress:     []networkingv1.NetworkPolicyIngressRule{},
 			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
-		}
-
-		for _, cidr := range r.RuntimeNetworks.BlockCIDRs {
-			policy.Spec.Egress = append(policy.Spec.Egress, networkingv1.NetworkPolicyEgressRule{
-				To: []networkingv1.NetworkPolicyPeer{{
-					IPBlock: &networkingv1.IPBlock{
-						CIDR: cidr,
-					},
-				}},
-			})
 		}
 	})
 }
 
-func (r *Reconciler) reconcileNetworkPolicyAllowToPrivateNetworks(ctx context.Context, log logr.Logger, networkPolicy *networkingv1.NetworkPolicy) error {
-	blockedNetworkPeersV4 := r.RuntimeNetworks.getBlockedNetworkPeers(gardencorev1beta1.IPFamilyIPv4)
-	blockedNetworkPeersV6 := r.RuntimeNetworks.getBlockedNetworkPeers(gardencorev1beta1.IPFamilyIPv6)
-
-	if strings.HasPrefix(networkPolicy.Namespace, v1beta1constants.TechnicalIDPrefix) {
-		cluster := &extensionsv1alpha1.Cluster{}
-		if err := r.RuntimeClient.Get(ctx, client.ObjectKey{Name: networkPolicy.Namespace}, cluster); err != nil {
-			return err
-		}
-
-		shoot, err := extensions.ShootFromCluster(cluster)
-		if err != nil {
-			return err
-		}
-
-		if shoot.Spec.Networking != nil {
-			var shootNetworks []string
-			if v := shoot.Spec.Networking.Nodes; v != nil {
-				shootNetworks = append(shootNetworks, *v)
-			}
-			if v := shoot.Spec.Networking.Pods; v != nil {
-				shootNetworks = append(shootNetworks, *v)
-			}
-			if v := shoot.Spec.Networking.Services; v != nil {
-				shootNetworks = append(shootNetworks, *v)
-			}
-
-			if shoot.Status.Networking != nil {
-				networks := sets.New(shootNetworks...)
-				networks.Insert(shoot.Status.Networking.Nodes...)
-				networks.Insert(shoot.Status.Networking.Pods...)
-				networks.Insert(shoot.Status.Networking.Services...)
-				shootNetworks = networks.UnsortedList()
-			}
-
-			if gardencorev1beta1.IsIPv4SingleStack(shoot.Spec.Networking.IPFamilies) {
-				blockedNetworkPeersV4 = append(blockedNetworkPeersV4, shootNetworks...)
-			} else {
-				blockedNetworkPeersV6 = append(blockedNetworkPeersV6, shootNetworks...)
-			}
-		}
+// The allow-to-private-networks NetworkPolicy allows traffic to all private networks except for blocked, shoot and runtime networks.
+func (r *Reconciler) reconcileNetworkPolicyAllowToPrivateNetworks(ctx context.Context, log logr.Logger, networkPolicy *networkingv1.NetworkPolicy, isShootNamespace bool) error {
+	clusterNetworks, err := r.getClusterNetworks(ctx, networkPolicy.Namespace, isShootNamespace)
+	if err != nil {
+		return fmt.Errorf("cannot get blocked networks: %w", err)
 	}
 
-	privateNetworkPeersV4, err := toNetworkPolicyPeersWithExceptions(AllPrivateNetworkBlocksV4(), blockedNetworkPeersV4...)
-	if err != nil {
-		return err
-	}
+	peers := GetNetworkPolicyPeersWithExceptions(
+		PrivateNetworks(),
+		clusterNetworks,
+	)
 
-	privateNetworkPeersV6, err := toNetworkPolicyPeersWithExceptions(AllPrivateNetworkBlocksV6(), blockedNetworkPeersV6...)
-	if err != nil {
-		return err
+	var egressRules []networkingv1.NetworkPolicyEgressRule
+	// Only add a rule when it has destinations; an empty To matches all destinations.
+	if len(peers) > 0 {
+		egressRules = append(egressRules, networkingv1.NetworkPolicyEgressRule{
+			To: peers,
+		})
 	}
 
 	return r.reconcileNetworkPolicy(ctx, log, networkPolicy, func(policy *networkingv1.NetworkPolicy) {
@@ -423,10 +429,7 @@ func (r *Reconciler) reconcileNetworkPolicyAllowToPrivateNetworks(ctx context.Co
 
 		policy.Spec = networkingv1.NetworkPolicySpec{
 			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{v1beta1constants.LabelNetworkPolicyToPrivateNetworks: v1beta1constants.LabelNetworkPolicyAllowed}},
-			Egress: []networkingv1.NetworkPolicyEgressRule{
-				{To: privateNetworkPeersV4},
-				{To: privateNetworkPeersV6},
-			},
+			Egress:      egressRules,
 			Ingress:     []networkingv1.NetworkPolicyIngressRule{},
 			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
 		}

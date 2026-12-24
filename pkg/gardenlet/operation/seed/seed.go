@@ -236,8 +236,7 @@ func (s *Seed) GetZonalLoadBalancerServiceProxyProtocolTermination(zone string) 
 
 // IsDualStack checks if the seed is a dual-stack seed.
 func (s *Seed) IsDualStack() bool {
-	seed := s.GetInfo()
-	return len(seed.Spec.Networks.IPFamilies) == 2
+	return gardencorev1beta1.IsDualStack(s.GetInfo().Spec.Networks.IPFamilies)
 }
 
 // GetNodeCIDR returns the node CIDR of the seed.

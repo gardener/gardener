@@ -67,10 +67,9 @@ func (b *GardenadmBotanist) ApplyNetworkPolicies(ctx context.Context) error {
 		RuntimeClient: b.SeedClientSet.Client(),
 		Resolver:      hostnameresolver.NewNoOpProvider(),
 		RuntimeNetworks: networkpolicy.RuntimeNetworkConfig{
-			IPFamilies: b.Shoot.GetInfo().Spec.Networking.IPFamilies,
-			Pods:       netIPNetSliceToStringSlice(b.Shoot.Networks.Pods),
-			Services:   netIPNetSliceToStringSlice(b.Shoot.Networks.Services),
-			Nodes:      netIPNetSliceToStringSlice(b.Shoot.Networks.Nodes),
+			Pods:     netIPNetSliceToStringSlice(b.Shoot.Networks.Pods),
+			Services: netIPNetSliceToStringSlice(b.Shoot.Networks.Services),
+			Nodes:    netIPNetSliceToStringSlice(b.Shoot.Networks.Nodes),
 		},
 	}
 

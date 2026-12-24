@@ -28,7 +28,6 @@ import (
 	v1beta1helper "github.com/gardener/gardener/pkg/api/core/v1beta1/helper"
 	"github.com/gardener/gardener/pkg/api/indexer"
 	operatorconfigv1alpha1 "github.com/gardener/gardener/pkg/apis/config/operator/v1alpha1"
-	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	operatorv1alpha1 "github.com/gardener/gardener/pkg/apis/operator/v1alpha1"
 	resourcesv1alpha1 "github.com/gardener/gardener/pkg/apis/resources/v1alpha1"
@@ -88,8 +87,6 @@ func AddToManager(operatorCancel context.CancelFunc, mgr manager.Manager, cfg *o
 						ConcurrentSyncs:              cfg.Controllers.NetworkPolicy.ConcurrentSyncs,
 						AdditionalNamespaceSelectors: cfg.Controllers.NetworkPolicy.AdditionalNamespaceSelectors,
 						RuntimeNetworks: networkpolicy.RuntimeNetworkConfig{
-							// gardener-operator only supports IPv4 single-stack networking in the runtime cluster for now.
-							IPFamilies: []gardencorev1beta1.IPFamily{gardencorev1beta1.IPFamilyIPv4},
 							Nodes:      garden.Spec.RuntimeCluster.Networking.Nodes,
 							Pods:       garden.Spec.RuntimeCluster.Networking.Pods,
 							Services:   garden.Spec.RuntimeCluster.Networking.Services,
