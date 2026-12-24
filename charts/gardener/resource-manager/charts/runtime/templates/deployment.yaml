@@ -78,6 +78,7 @@ spec:
             path: /healthz
             port: {{ .Values.global.config.server.healthProbes.port }}
             scheme: HTTP
+          initialDelaySeconds: 10
           failureThreshold: 24
           periodSeconds: 10
           successThreshold: 1
@@ -87,7 +88,6 @@ spec:
             path: /readyz
             port: {{ .Values.global.config.server.healthProbes.port }}
             scheme: HTTP
-          initialDelaySeconds: 10
         securityContext:
           allowPrivilegeEscalation: false
         volumeMounts:

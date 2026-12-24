@@ -981,10 +981,11 @@ func (r *resourceManager) ensureDeployment(ctx context.Context, configMap *corev
 									Port:   intstr.FromInt32(r.healthPort()),
 								},
 							},
-							FailureThreshold: 24,
-							PeriodSeconds:    10,
-							SuccessThreshold: 1,
-							TimeoutSeconds:   5,
+							InitialDelaySeconds: 10,
+							FailureThreshold:    24,
+							PeriodSeconds:       10,
+							SuccessThreshold:    1,
+							TimeoutSeconds:      5,
 						},
 						ReadinessProbe: &corev1.Probe{
 							ProbeHandler: corev1.ProbeHandler{
@@ -994,7 +995,6 @@ func (r *resourceManager) ensureDeployment(ctx context.Context, configMap *corev
 									Port:   intstr.FromInt32(r.healthPort()),
 								},
 							},
-							InitialDelaySeconds: 10,
 						},
 						SecurityContext: &corev1.SecurityContext{
 							AllowPrivilegeEscalation: new(false),

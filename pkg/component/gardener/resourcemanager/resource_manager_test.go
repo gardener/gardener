@@ -616,10 +616,11 @@ var _ = Describe("ResourceManager", func() {
 												Port:   intstr.FromInt32(healthPort),
 											},
 										},
-										FailureThreshold: 24,
-										PeriodSeconds:    10,
-										SuccessThreshold: 1,
-										TimeoutSeconds:   5,
+										InitialDelaySeconds: 10,
+										FailureThreshold:    24,
+										PeriodSeconds:       10,
+										SuccessThreshold:    1,
+										TimeoutSeconds:      5,
 									},
 									ReadinessProbe: &corev1.Probe{
 										ProbeHandler: corev1.ProbeHandler{
@@ -629,7 +630,6 @@ var _ = Describe("ResourceManager", func() {
 												Port:   intstr.FromInt32(healthPort),
 											},
 										},
-										InitialDelaySeconds: 10,
 									},
 									Resources: corev1.ResourceRequirements{
 										Requests: corev1.ResourceList{
