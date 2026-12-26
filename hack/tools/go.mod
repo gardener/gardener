@@ -1,6 +1,6 @@
 module github.com/gardener/gardener/hack/tools
 
-go 1.26.0
+go 1.26.7
 
 tool (
 	github.com/elastic/crd-ref-docs
@@ -290,6 +290,7 @@ require (
 	github.com/nishanths/exhaustive v0.18.0 // indirect
 	github.com/nishanths/predeclared v0.4.0 // indirect
 	github.com/nunnatsa/ginkgolinter v0.24.0 // indirect
+	github.com/onsi/gomega v1.47.5 // indirect
 	github.com/openai/openai-go/v3 v3.82.0 // indirect
 	github.com/pandatix/go-abnf v0.5.5 // indirect
 	github.com/pb33f/go-yaml v0.1.1 // indirect
