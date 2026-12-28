@@ -115,7 +115,7 @@ func (a *genericActuator) Reconcile(ctx context.Context, log logr.Logger, worker
 	// might keep the wait from succeeding (e.g. a stuck rolling update). For each in-place update worker pool we
 	// check that all its machine deployments are fully updated before writing the hash.
 	// The worker controller is triggered when a machine is updated, so this can also happen in a later reconciliation.
-	if err := a.updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx, worker, cluster); err != nil {
+	if err := a.updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx, worker, cluster, wantedMachineDeployments); err != nil {
 		return fmt.Errorf("failed to update the worker status with the worker pool hash for in-place update worker pools: %w", err)
 	}
 
@@ -590,7 +590,7 @@ func (a *genericActuator) updateWorkerStatusMachineDeployments(ctx context.Conte
 	return a.seedClient.Status().Patch(ctx, worker, patch)
 }
 
-func (a *genericActuator) updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx context.Context, worker *extensionsv1alpha1.Worker, cluster *extensionscontroller.Cluster) error {
+func (a *genericActuator) updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx context.Context, worker *extensionsv1alpha1.Worker, cluster *extensionscontroller.Cluster, wantedMachineDeployments extensionsworkercontroller.MachineDeployments) error {
 	// Calculate worker pool hash for worker pools which are in-place updated.
 	// This hash doesn't include the hash of provider config from the pool.
 	var (
@@ -621,9 +621,15 @@ func (a *genericActuator) updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx cont
 			return fmt.Errorf("failed to list machine deployments for worker pool %q: %w", pool.Name, err)
 		}
 
-		// Skip the worker pool if there are machine deployments which are not updated.
+		// Skip the worker pool if there are machine deployments which are not updated. The replica counts are only
+		// trustworthy if the (cached) object already carries the wanted machine class and machine-controller-manager has
+		// observed its latest generation. Otherwise, the status still describes the previous revision, in which all
+		// machines were updated, and the hash would be written prematurely.
 		if slices.ContainsFunc(machineDeploymentList.Items, func(mcd machinev1alpha1.MachineDeployment) bool {
-			return mcd.Status.UpdatedReplicas < mcd.Status.Replicas
+			if wanted := wantedMachineDeployments.FindByName(mcd.Name); wanted != nil && mcd.Spec.Template.Spec.Class.Name != wanted.ClassName {
+				return true
+			}
+			return mcd.Status.ObservedGeneration < mcd.Generation || mcd.Status.UpdatedReplicas < mcd.Status.Replicas
 		}) {
 			continue
 		}

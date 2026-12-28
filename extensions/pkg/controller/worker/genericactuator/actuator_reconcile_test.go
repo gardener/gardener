@@ -672,7 +672,7 @@ var _ = Describe("ActuatorReconcile", func() {
 		})
 
 		It("should do nothing because the maps in worker status and inPlaceWorkerPoolToHashMap are same", func() {
-			Expect(actuator.updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx, worker, cluster)).To(Succeed())
+			Expect(actuator.updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx, worker, cluster, nil)).To(Succeed())
 
 			Expect(seedClient.Get(ctx, client.ObjectKeyFromObject(worker), worker)).To(Succeed())
 			Expect(worker.Status.InPlaceUpdates.WorkerPoolToHashMap).To(Equal(map[string]string{
@@ -684,7 +684,7 @@ var _ = Describe("ActuatorReconcile", func() {
 		It("should not add non in-place update worker pools to the worker status", func() {
 			worker.Spec.Pools[0].UpdateStrategy = new(gardencorev1beta1.AutoRollingUpdate)
 
-			Expect(actuator.updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx, worker, cluster)).To(Succeed())
+			Expect(actuator.updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx, worker, cluster, nil)).To(Succeed())
 
 			Expect(seedClient.Get(ctx, client.ObjectKeyFromObject(worker), worker)).To(Succeed())
 			Expect(worker.Status.InPlaceUpdates.WorkerPoolToHashMap).To(Equal(map[string]string{
@@ -707,7 +707,7 @@ var _ = Describe("ActuatorReconcile", func() {
 			}
 			Expect(seedClient.Update(ctx, worker)).To(Succeed())
 
-			Expect(actuator.updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx, worker, cluster)).To(Succeed())
+			Expect(actuator.updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx, worker, cluster, nil)).To(Succeed())
 
 			Expect(seedClient.Get(ctx, client.ObjectKeyFromObject(worker), worker)).To(Succeed())
 			Expect(worker.Status.InPlaceUpdates.WorkerPoolToHashMap).To(Equal(map[string]string{
@@ -727,7 +727,7 @@ var _ = Describe("ActuatorReconcile", func() {
 			worker.Spec.Pools[1].KubernetesVersion = new("1.31.0")
 			worker.Spec.Pools[2].KubernetesVersion = new("1.32.0")
 
-			Expect(actuator.updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx, worker, cluster)).To(Succeed())
+			Expect(actuator.updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx, worker, cluster, nil)).To(Succeed())
 
 			Expect(seedClient.Get(ctx, client.ObjectKeyFromObject(worker), worker)).To(Succeed())
 			Expect(worker.Status.InPlaceUpdates.WorkerPoolToHashMap).To(Equal(map[string]string{
@@ -751,7 +751,7 @@ var _ = Describe("ActuatorReconcile", func() {
 			worker.Spec.Pools[1].KubernetesVersion = new("1.32.0")
 			worker.Spec.Pools[2].KubernetesVersion = new("1.31.0")
 
-			Expect(actuator.updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx, worker, cluster)).To(Succeed())
+			Expect(actuator.updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx, worker, cluster, nil)).To(Succeed())
 
 			Expect(seedClient.Get(ctx, client.ObjectKeyFromObject(worker), worker)).To(Succeed())
 			Expect(worker.Status.InPlaceUpdates.WorkerPoolToHashMap).To(Equal(map[string]string{
@@ -782,13 +782,83 @@ var _ = Describe("ActuatorReconcile", func() {
 
 			worker.Spec.Pools[0].KubernetesVersion = new("1.33.0")
 
-			Expect(actuator.updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx, worker, cluster)).To(Succeed())
+			Expect(actuator.updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx, worker, cluster, nil)).To(Succeed())
 
 			Expect(seedClient.Get(ctx, client.ObjectKeyFromObject(worker), worker)).To(Succeed())
 			Expect(worker.Status.InPlaceUpdates.WorkerPoolToHashMap).To(Equal(map[string]string{
 				"pool1": "89e7871a154fd3d0",
 				"pool2": "04863233bf6b9bb0",
 			}))
+		})
+
+		Context("stale machine deployment", func() {
+			var (
+				autoInPlaceMachineDeployment *machinev1alpha1.MachineDeployment
+				wantedMachineDeployments     extensionsworkercontroller.MachineDeployments
+			)
+
+			BeforeEach(func() {
+				autoInPlaceMachineDeployment = &machinev1alpha1.MachineDeployment{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:       "machine-deployment-pool1",
+						Namespace:  worker.Namespace,
+						Generation: 2,
+						Labels: map[string]string{
+							"worker.gardener.cloud/name": worker.Name,
+							"worker.gardener.cloud/pool": "pool1",
+						},
+					},
+					Spec: machinev1alpha1.MachineDeploymentSpec{
+						Template: machinev1alpha1.MachineTemplateSpec{
+							Spec: machinev1alpha1.MachineSpec{Class: machinev1alpha1.ClassSpec{Name: "new-class"}},
+						},
+					},
+					Status: machinev1alpha1.MachineDeploymentStatus{
+						ObservedGeneration: 2,
+						Replicas:           3,
+						UpdatedReplicas:    3,
+					},
+				}
+				wantedMachineDeployments = extensionsworkercontroller.MachineDeployments{
+					{Name: autoInPlaceMachineDeployment.Name, PoolName: "pool1", ClassName: "new-class"},
+				}
+
+				worker.Spec.Pools[0].KubernetesVersion = new("1.33.0")
+			})
+
+			JustBeforeEach(func() {
+				Expect(seedClient.Create(ctx, autoInPlaceMachineDeployment)).To(Succeed())
+				DeferCleanup(func() {
+					Expect(seedClient.Delete(ctx, autoInPlaceMachineDeployment)).To(Succeed())
+				})
+
+				Expect(actuator.updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx, worker, cluster, wantedMachineDeployments)).To(Succeed())
+				Expect(seedClient.Get(ctx, client.ObjectKeyFromObject(worker), worker)).To(Succeed())
+			})
+
+			It("should update the hash when the machine deployment has the wanted class and its generation is observed", func() {
+				Expect(worker.Status.InPlaceUpdates.WorkerPoolToHashMap).To(HaveKeyWithValue("pool1", "e1d8805194ff0b5e"))
+			})
+
+			Context("the machine deployment does not carry the wanted machine class yet (stale cache)", func() {
+				BeforeEach(func() {
+					autoInPlaceMachineDeployment.Spec.Template.Spec.Class.Name = "old-class"
+				})
+
+				It("should not update the hash", func() {
+					Expect(worker.Status.InPlaceUpdates.WorkerPoolToHashMap).To(HaveKeyWithValue("pool1", "89e7871a154fd3d0"))
+				})
+			})
+
+			Context("machine-controller-manager has not observed the latest generation yet (stale status)", func() {
+				BeforeEach(func() {
+					autoInPlaceMachineDeployment.Status.ObservedGeneration = 1
+				})
+
+				It("should not update the hash", func() {
+					Expect(worker.Status.InPlaceUpdates.WorkerPoolToHashMap).To(HaveKeyWithValue("pool1", "89e7871a154fd3d0"))
+				})
+			})
 		})
 	})
 
