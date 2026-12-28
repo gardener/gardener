@@ -516,6 +516,88 @@ var _ = Describe("ETCD", func() {
 				err := CreateStorageVersionMigrationResourcesAndWaitForCompletion(timeoutCtx, logger, runtimeAPIReader, runtimeClient, fakeTargetInterface, fakeSecretsManager, kubeAPIServerNamespace, kubeAPIServerDeploymentName, resources, resources, defaultGRs)
 				Expect(err).To(MatchError(ContainSubstring("error while waiting for StorageVersionMigration")))
 			})
+
+			It("should return error with reason and message when migration fails", func() {
+				targetClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.ShootScheme).WithInterceptorFuncs(interceptor.Funcs{
+					Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+						if svm, ok := obj.(*storagemigrationv1.StorageVersionMigration); ok {
+							if svm.Name == "gardener-rewrite-secrets" {
+								svm.Status.Conditions = []metav1.Condition{
+									{
+										Type:    string(storagemigrationv1.MigrationFailed),
+										Status:  metav1.ConditionTrue,
+										Reason:  "StorageVersionMigrationFailed",
+										Message: "1/10 not yet migrated. migration encountered unhandled error: ValidatingAdmissionPolicy denied request",
+									},
+								}
+							} else {
+								svm.Status.Conditions = []metav1.Condition{
+									{Type: string(storagemigrationv1.MigrationSucceeded), Status: metav1.ConditionTrue},
+								}
+							}
+						}
+						return c.Create(ctx, obj, opts...)
+					},
+				}).Build()
+				fakeTargetInterface = fakekubernetes.NewClientSetBuilder().WithKubernetes(test.NewClientSetWithDiscovery(nil, fakeDiscoveryClient)).WithClient(targetClient).Build()
+
+				err := CreateStorageVersionMigrationResourcesAndWaitForCompletion(ctx, logger, runtimeAPIReader, runtimeClient, fakeTargetInterface, fakeSecretsManager, kubeAPIServerNamespace, kubeAPIServerDeploymentName, resources, resources, defaultGRs)
+				Expect(err).To(MatchError(And(
+					ContainSubstring(`migration failed for StorageVersionMigration object "gardener-rewrite-secrets"`),
+					ContainSubstring("StorageVersionMigrationFailed"),
+					ContainSubstring("ValidatingAdmissionPolicy denied request"),
+				)))
+
+				failedSVM := &storagemigrationv1.StorageVersionMigration{}
+				Expect(targetClient.Get(ctx, client.ObjectKey{Name: "gardener-rewrite-secrets"}, failedSVM)).To(BeNotFoundError())
+			})
+
+			It("should delete and recreate SVMs that are in MigrationFailed state", func() {
+				var deleted bool
+				targetClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.ShootScheme).WithObjects(
+					&storagemigrationv1.StorageVersionMigration{
+						ObjectMeta: metav1.ObjectMeta{
+							Name:   "gardener-rewrite-secrets",
+							Labels: map[string]string{"credentials.gardener.cloud/key-name": etcdKeySecretName},
+						},
+						Status: storagemigrationv1.StorageVersionMigrationStatus{
+							Conditions: []metav1.Condition{
+								{
+									Type:    string(storagemigrationv1.MigrationFailed),
+									Status:  metav1.ConditionTrue,
+									Reason:  "StorageVersionMigrationFailed",
+									Message: "previous failure",
+								},
+							},
+						},
+					},
+				).WithInterceptorFuncs(interceptor.Funcs{
+					Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+						if svm, ok := obj.(*storagemigrationv1.StorageVersionMigration); ok && svm.Name == "gardener-rewrite-secrets" {
+							deleted = true
+						}
+						return c.Delete(ctx, obj, opts...)
+					},
+					Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+						if svm, ok := obj.(*storagemigrationv1.StorageVersionMigration); ok {
+							svm.Status.Conditions = []metav1.Condition{
+								{Type: string(storagemigrationv1.MigrationSucceeded), Status: metav1.ConditionTrue},
+							}
+						}
+						return c.Create(ctx, obj, opts...)
+					},
+				}).Build()
+				fakeTargetInterface = fakekubernetes.NewClientSetBuilder().WithKubernetes(test.NewClientSetWithDiscovery(nil, fakeDiscoveryClient)).WithClient(targetClient).Build()
+
+				Expect(CreateStorageVersionMigrationResourcesAndWaitForCompletion(ctx, logger, runtimeAPIReader, runtimeClient, fakeTargetInterface, fakeSecretsManager, kubeAPIServerNamespace, kubeAPIServerDeploymentName, resources, resources, defaultGRs)).To(Succeed())
+				Expect(deleted).To(BeTrue())
+
+				for _, name := range svmNames {
+					svm := &storagemigrationv1.StorageVersionMigration{}
+					Expect(targetClient.Get(ctx, client.ObjectKey{Name: name}, svm)).To(Succeed())
+					Expect(svm.Labels).To(HaveKeyWithValue("credentials.gardener.cloud/key-name", etcdKeySecretName))
+				}
+			})
 		})
 	})
 
