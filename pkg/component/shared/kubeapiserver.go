@@ -88,7 +88,10 @@ func NewKubeAPIServer(
 	authorizationWebhookConfigs []kubeapiserver.AuthorizationWebhook,
 	resourcesToStoreInETCDEvents []schema.GroupResource,
 	endpointReconcilerDisabled bool,
-) (kubeapiserver.Interface, error) {
+) (
+	kubeapiserver.Interface,
+	error,
+) {
 	images, err := computeKubeAPIServerImages(runtimeVersion, targetVersion, vpnConfig)
 	if err != nil {
 		return nil, err

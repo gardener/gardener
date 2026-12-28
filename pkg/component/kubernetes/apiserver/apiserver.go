@@ -80,6 +80,9 @@ type Interface interface {
 	SetServiceAccountConfig(ServiceAccountConfig)
 	// SetSNIConfig sets the SNI field in the Values of the deployer.
 	SetSNIConfig(SNIConfig)
+	// DeployEndpoints deploys the default/kubernetes Endpoints and EndpointSlice resources in the Shoot cluster
+	// when the kube-apiserver's built-in endpoint reconciler is disabled, or deletes the ManagedResource otherwise.
+	DeployEndpoints(context.Context) error
 }
 
 // Values contains configuration values for the kube-apiserver resources.
@@ -495,6 +498,7 @@ func (k *kubeAPIServer) Deploy(ctx context.Context) error {
 func (k *kubeAPIServer) Destroy(ctx context.Context) error {
 	return kubernetesutils.DeleteObjects(ctx, k.client.Client(),
 		k.emptyManagedResource(),
+		k.emptyEndpointsManagedResource(),
 		k.emptyHorizontalPodAutoscaler(),
 		k.emptyVerticalPodAutoscaler(),
 		k.emptyPodDisruptionBudget(),

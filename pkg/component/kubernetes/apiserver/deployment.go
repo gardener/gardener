@@ -519,6 +519,7 @@ func (k *kubeAPIServer) handleSNISettings(deployment *appsv1.Deployment) {
 	if !k.values.SNI.Enabled {
 		return
 	}
+
 	deployment.Spec.Template.Spec.Containers[0].Args = append(deployment.Spec.Template.Spec.Containers[0].Args, fmt.Sprintf("--advertise-address=%s", k.values.SNI.AdvertiseAddress))
 }
 

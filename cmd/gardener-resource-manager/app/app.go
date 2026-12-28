@@ -205,24 +205,13 @@ func run(ctx context.Context, log logr.Logger, cfg *resourcemanagerconfigv1alpha
 				}
 			}
 
-			// Allow managing and health-checking default/kubernetes Endpoints and EndpointSlice (via the
-			// shoot-core-kube-apiserver-endpoints ManagedResource) without caching all objects in the default namespace.
 			if len(cfg.TargetClientConnection.Namespaces) > 0 && !slices.Contains(cfg.TargetClientConnection.Namespaces, corev1.NamespaceDefault) {
 				endpointsNamespaces := getCacheConfig(cfg.TargetClientConnection.Namespaces)
 				endpointsNamespaces[corev1.NamespaceDefault] = cache.Config{
 					FieldSelector: fields.OneTermEqualSelector("metadata.name", "kubernetes"),
 				}
-				opts.Cache.ByObject[&corev1.Endpoints{}] = cache.ByObject{
-					Namespaces: endpointsNamespaces,
-				}
-
-				endpointSliceNamespaces := getCacheConfig(cfg.TargetClientConnection.Namespaces)
-				endpointSliceNamespaces[corev1.NamespaceDefault] = cache.Config{
-					FieldSelector: fields.OneTermEqualSelector("metadata.name", "kubernetes"),
-				}
-				opts.Cache.ByObject[&discoveryv1.EndpointSlice{}] = cache.ByObject{
-					Namespaces: endpointSliceNamespaces,
-				}
+				opts.Cache.ByObject[&corev1.Endpoints{}] = cache.ByObject{Namespaces: endpointsNamespaces}
+				opts.Cache.ByObject[&discoveryv1.EndpointSlice{}] = cache.ByObject{Namespaces: endpointsNamespaces}
 			}
 
 			// This restricts the cache to only watch the namespaces that are configured in the target client

@@ -574,7 +574,7 @@ func (b *Botanist) ReconcileKubeAPIServerTaskGroup(skipReadiness bool, deployTim
 		// lease endpoint reconciler) are gone before gardener-resource-manager takes over default/kubernetes.
 		_ = g.Add(flow.Task{
 			Name:         "Deploying Kubernetes API server endpoints in the Shoot cluster",
-			Fn:           flow.TaskFn(b.DeployKubeAPIServerEndpoints).RetryUntilTimeout(defaultInterval, defaultTimeout),
+			Fn:           flow.TaskFn(b.Shoot.Components.ControlPlane.KubeAPIServer.DeployEndpoints).RetryUntilTimeout(defaultInterval, defaultTimeout),
 			Dependencies: flow.NewTaskIDs(waitUntilKubeAPIServerIsReady),
 		})
 		_ = g.Add(flow.Task{
