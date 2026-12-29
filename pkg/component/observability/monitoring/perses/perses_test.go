@@ -53,6 +53,21 @@ import (
 	. "github.com/gardener/gardener/pkg/utils/test/matchers"
 )
 
+// expectedDatasource describes the PersesDatasource that is expected to be deployed.
+type expectedDatasource struct {
+	name         string
+	pluginKind   string
+	url          string
+	isDefault    bool
+	instanceName string
+	// secretName is the name of the Perses Secret referenced by the datasource proxy. Optional.
+	secretName string
+	// caName and caNamespace identify the CA bundle Secret of the datasource client. If caName is empty, no TLS client
+	// is expected.
+	caName      string
+	caNamespace string
+}
+
 var _ = Describe("Perses", func() {
 	var (
 		ctx context.Context
@@ -84,7 +99,7 @@ var _ = Describe("Perses", func() {
 		seedServiceMonitor *monitoringv1.ServiceMonitor
 
 		newExpectedDatasource       func(string, string, bool, string) *persesv1alpha2.PersesDatasource
-		newExpectedDatasourceWithCA func(string, string, string, bool, string, string, string, string) *persesv1alpha2.PersesDatasource
+		newExpectedDatasourceWithCA func(expectedDatasource) *persesv1alpha2.PersesDatasource
 	)
 
 	BeforeEach(func() {
@@ -214,9 +229,9 @@ var _ = Describe("Perses", func() {
 			},
 		}
 
-		newExpectedDatasourceWithCA = func(dsName, pluginKind, url string, isDefault bool, instanceName string, secretName string, caName string, caNamespace string) *persesv1alpha2.PersesDatasource {
+		newExpectedDatasourceWithCA = func(ds expectedDatasource) *persesv1alpha2.PersesDatasource {
 			var allowedEndpoints []any
-			switch pluginKind {
+			switch ds.pluginKind {
 			case "PrometheusDatasource":
 				for _, pattern := range []string{
 					"^/api/v1/query$",
@@ -246,16 +261,16 @@ var _ = Describe("Perses", func() {
 			}
 
 			proxySpec := map[string]any{
-				"url":              url,
+				"url":              ds.url,
 				"allowedEndpoints": allowedEndpoints,
 			}
-			if secretName != "" {
-				proxySpec["secret"] = secretName
+			if ds.secretName != "" {
+				proxySpec["secret"] = ds.secretName
 			}
 
 			return &persesv1alpha2.PersesDatasource{
 				ObjectMeta: metav1.ObjectMeta{
-					Name:      dsName,
+					Name:      ds.name,
 					Namespace: namespace,
 					Labels: map[string]string{
 						"app":  "perses",
@@ -266,11 +281,11 @@ var _ = Describe("Perses", func() {
 					Config: persesv1alpha2.Datasource{
 						Spec: datasource.Spec{
 							Display: &persescommon.Display{
-								Name: dsName,
+								Name: ds.name,
 							},
-							Default: isDefault,
+							Default: ds.isDefault,
 							Plugin: persesplugin.Plugin{
-								Kind: pluginKind,
+								Kind: ds.pluginKind,
 								Spec: map[string]any{
 									"proxy": map[string]any{
 										"kind": "HTTPProxy",
@@ -281,7 +296,7 @@ var _ = Describe("Perses", func() {
 						},
 					},
 					Client: func() *persesv1alpha2.Client {
-						if caName == "" {
+						if ds.caName == "" {
 							return nil
 						}
 						return &persesv1alpha2.Client{
@@ -290,8 +305,8 @@ var _ = Describe("Perses", func() {
 								CaCert: &persesv1alpha2.Certificate{
 									SecretSource: persesv1alpha2.SecretSource{
 										Type:      persesv1alpha2.SecretSourceTypeSecret,
-										Name:      &caName,
-										Namespace: &caNamespace,
+										Name:      &ds.caName,
+										Namespace: &ds.caNamespace,
 									},
 									CertPath: secrets.DataKeyCertificateBundle,
 								},
@@ -302,7 +317,7 @@ var _ = Describe("Perses", func() {
 						MatchExpressions: []metav1.LabelSelectorRequirement{{
 							Key:      "app.kubernetes.io/instance",
 							Operator: metav1.LabelSelectorOpIn,
-							Values:   []string{instanceName},
+							Values:   []string{ds.instanceName},
 						}},
 					},
 				},
@@ -310,7 +325,13 @@ var _ = Describe("Perses", func() {
 		}
 
 		newExpectedDatasource = func(dsName, url string, isDefault bool, instanceName string) *persesv1alpha2.PersesDatasource {
-			return newExpectedDatasourceWithCA(dsName, "PrometheusDatasource", url, isDefault, instanceName, "", "", "")
+			return newExpectedDatasourceWithCA(expectedDatasource{
+				name:         dsName,
+				pluginKind:   "PrometheusDatasource",
+				url:          url,
+				isDefault:    isDefault,
+				instanceName: instanceName,
+			})
 		}
 
 		dsAggregate = newExpectedDatasource("prometheus-aggregate", "http://prometheus-aggregate:80", true, "perses-seed")
@@ -661,7 +682,15 @@ var _ = Describe("Perses", func() {
 				})
 
 				It("should include VictoriaLogs datasource", func() {
-					dsVL := newExpectedDatasourceWithCA("victorialogs", "VictoriaLogsDatasource", "https://logging-vl."+namespace+".svc:9429", false, "perses-seed", "victorialogs-secret", "ca", namespace)
+					dsVL := newExpectedDatasourceWithCA(expectedDatasource{
+						name:         "victorialogs",
+						pluginKind:   "VictoriaLogsDatasource",
+						url:          "https://logging-vl." + namespace + ".svc:9429",
+						instanceName: "perses-seed",
+						secretName:   "victorialogs-secret",
+						caName:       "ca",
+						caNamespace:  namespace,
+					})
 					Expect(managedResource).To(containsObjs(
 						persesCR,
 						dsAggregate,
