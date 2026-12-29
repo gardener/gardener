@@ -6,34 +6,34 @@ package perses
 
 import (
 	"net/http"
-	"regexp"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	persesproxyhttp "github.com/perses/spec/go/datasource/proxy/http"
 )
 
 // endpointAllowed reproduces how Perses evaluates the datasource proxy allow-list: it compiles each
 // endpointPattern as an (unanchored) regular expression and, for a matching HTTP method, checks whether the pattern
 // matches anywhere in the request path via regexp.FindAllString. See
 // github.com/perses/perses/internal/api/impl/proxy/proxy.go.
-func endpointAllowed(entries []map[string]any, method, path string) bool {
+func endpointAllowed(entries []persesproxyhttp.AllowedEndpoint, method, path string) bool {
 	for _, entry := range entries {
-		if entry["method"] != method {
+		if entry.Method != method {
 			continue
 		}
-		if len(regexp.MustCompile(entry["endpointPattern"].(string)).FindAllString(path, -1)) > 0 {
+		if len(entry.EndpointPattern.FindAllString(path, -1)) > 0 {
 			return true
 		}
 	}
 	return false
 }
 
-var _ = Describe("allowedEndpointsForPlugin", func() {
+var _ = Describe("allowed endpoints", func() {
 	Context("Prometheus plugin", func() {
-		var entries []map[string]any
+		var entries []persesproxyhttp.AllowedEndpoint
 
 		BeforeEach(func() {
-			entries = allowedEndpointsForPlugin(pluginKindPrometheus)
+			entries = prometheusAllowedEndpoints
 		})
 
 		DescribeTable("should allow the read-only query endpoints",
@@ -61,10 +61,10 @@ var _ = Describe("allowedEndpointsForPlugin", func() {
 	})
 
 	Context("VictoriaLogs plugin", func() {
-		var entries []map[string]any
+		var entries []persesproxyhttp.AllowedEndpoint
 
 		BeforeEach(func() {
-			entries = allowedEndpointsForPlugin(pluginKindVictoriaLogs)
+			entries = victoriaLogsAllowedEndpoints
 		})
 
 		It("should allow the query endpoint", func() {
