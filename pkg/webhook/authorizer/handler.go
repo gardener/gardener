@@ -31,6 +31,11 @@ var (
 	DecisionTimeout = 10 * time.Second
 )
 
+// The SubjectAccessReview resource only contains subject and request attributes
+// which at most should have a few KB's of size, so we picked 1 MB to
+// have plenty of buffer (matching controller-runtime's authentication webhook).
+const maxRequestSize = int64(1 * 1024 * 1024)
+
 func init() {
 	utilruntime.Must(authorizationv1beta1.AddToScheme(scheme))
 	utilruntime.Must(authorizationv1.AddToScheme(scheme))
@@ -63,7 +68,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	// Verify that body is non-empty
-	if r.Body == nil {
+	if r.Body == nil || r.Body == http.NoBody {
 		err = errors.New("request body is empty")
 		h.Logger.Error(err, "Bad request")
 		h.writeResponse(w, nil, Errored(http.StatusUnprocessableEntity, err))
@@ -71,9 +76,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Read body
-	if body, err = io.ReadAll(r.Body); err != nil {
+	defer r.Body.Close()
+	limitedReader := &io.LimitedReader{R: r.Body, N: maxRequestSize}
+	if body, err = io.ReadAll(limitedReader); err != nil {
 		h.Logger.Error(err, "Unable to read the body from the incoming request")
 		h.writeResponse(w, nil, Errored(http.StatusBadRequest, err))
+		return
+	}
+	if limitedReader.N <= 0 {
+		err = fmt.Errorf("request entity is too large; limit is %d bytes", maxRequestSize)
+		h.Logger.Error(err, "Unable to read the body from the incoming request; limit reached")
+		h.writeResponse(w, nil, Errored(http.StatusRequestEntityTooLarge, err))
 		return
 	}
 
@@ -136,8 +149,16 @@ func (h *Handler) writeResponse(w io.Writer, gvk *schema.GroupVersionKind, statu
 	}
 
 	if err := json.NewEncoder(w).Encode(response); err != nil {
-		h.Logger.Error(err, "Unable to encode the response")
-		h.writeResponse(w, gvk, Errored(http.StatusInternalServerError, err))
+		h.Logger.Error(err, "Unable to encode and write the response")
+		// Since the `response authorizationv1.SubjectAccessReview` is a clear and legal object,
+		// it should not have problem to be marshalled into bytes.
+		// The error here is probably caused by the abnormal HTTP connection,
+		// e.g., broken pipe, so we can only write the error response once,
+		// to avoid endless circular calling.
+		response.Status = Errored(http.StatusInternalServerError, err)
+		if err = json.NewEncoder(w).Encode(response); err != nil {
+			h.Logger.Error(err, "Still unable to encode and write the InternalServerError response")
+		}
 		return
 	}
 
