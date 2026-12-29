@@ -1897,7 +1897,7 @@ string
 </em>
 </td>
 <td>
-<p>SecretRef is a reference to a secret that contains the cloud provider specific credentials.</p>
+<p>SecretRef is a reference to a secret that contains the cloud provider specific credentials.<br />The referenced secret must be in the same namespace as the ControlPlane.</p>
 </td>
 </tr>
 

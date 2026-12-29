@@ -33,7 +33,8 @@ var _ = Describe("ControlPlane validation tests", func() {
 				},
 				Region: "region",
 				SecretRef: corev1.SecretReference{
-					Name: "test",
+					Name:      "test",
+					Namespace: "test-namespace",
 				},
 				InfrastructureProviderStatus: &runtime.RawExtension{},
 			},
@@ -66,6 +67,17 @@ var _ = Describe("ControlPlane validation tests", func() {
 			errorList := ValidateControlPlane(cp)
 
 			Expect(errorList).To(BeEmpty())
+		})
+
+		It("should forbid the secretRef namespace to not match the ControlPlane namespace", func() {
+			cp.Spec.SecretRef.Namespace = "some-other-namespace"
+
+			errorList := ValidateControlPlane(cp)
+
+			Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":  Equal(field.ErrorTypeInvalid),
+				"Field": Equal("spec.secretRef.namespace"),
+			}))))
 		})
 	})
 

@@ -50,7 +50,7 @@ spec:
         id: subnetid
 ```
 
-The `.spec.secretRef` contains a reference to the provider secret pointing to the account that shall be used for the shoot cluster.
+The `.spec.secretRef` contains a reference to the provider secret in the same namespace pointing to the account that shall be used for the shoot cluster.
 However, the most important section is the `.spec.providerConfig` and the `.spec.infrastructureProviderStatus`.
 The first one contains an embedded declaration of the provider specific configuration for the control plane (that cannot be known by Gardener itself).
 You are responsible for designing how this configuration looks like.

@@ -20,7 +20,7 @@ import (
 func ValidateControlPlane(cp *extensionsv1alpha1.ControlPlane) field.ErrorList {
 	allErrs := field.ErrorList{}
 	allErrs = append(allErrs, apivalidation.ValidateObjectMeta(&cp.ObjectMeta, true, apivalidation.NameIsDNSSubdomain, field.NewPath("metadata"))...)
-	allErrs = append(allErrs, ValidateControlPlaneSpec(&cp.Spec, field.NewPath("spec"))...)
+	allErrs = append(allErrs, ValidateControlPlaneSpec(&cp.Spec, cp.Namespace, field.NewPath("spec"))...)
 
 	return allErrs
 }
@@ -37,7 +37,7 @@ func ValidateControlPlaneUpdate(newControlPlane, oldControlPlane *extensionsv1al
 }
 
 // ValidateControlPlaneSpec validates the specification of a ControlPlane object.
-func ValidateControlPlaneSpec(spec *extensionsv1alpha1.ControlPlaneSpec, fldPath *field.Path) field.ErrorList {
+func ValidateControlPlaneSpec(spec *extensionsv1alpha1.ControlPlaneSpec, namespace string, fldPath *field.Path) field.ErrorList {
 	allErrs := field.ErrorList{}
 
 	if len(spec.Type) == 0 {
@@ -50,6 +50,10 @@ func ValidateControlPlaneSpec(spec *extensionsv1alpha1.ControlPlaneSpec, fldPath
 
 	if len(spec.SecretRef.Name) == 0 {
 		allErrs = append(allErrs, field.Required(fldPath.Child("secretRef", "name"), "field is required"))
+	}
+
+	if namespace != spec.SecretRef.Namespace {
+		allErrs = append(allErrs, field.Invalid(fldPath.Child("secretRef", "namespace"), spec.SecretRef.Namespace, "must match the namespace of the ControlPlane"))
 	}
 
 	return allErrs
