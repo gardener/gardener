@@ -7,6 +7,7 @@ package authorizer_test
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"fmt"
 	"io"
 	"net/http"
@@ -40,8 +41,17 @@ var _ = Describe("Handler", func() {
 	})
 
 	Describe("#Handle", func() {
-		It("should write an erroneous response because the request body is empty", func() {
+		It("should write an erroneous response because the request body is nil", func() {
 			req := &http.Request{Body: nil}
+
+			handler.ServeHTTP(respRecorder, req)
+
+			Expect(respRecorder.Body.String()).To(Equal(`{"kind":"SubjectAccessReview","apiVersion":"authorization.k8s.io/v1","metadata":{},"spec":{},"status":{"allowed":false,"evaluationError":"422 request body is empty"}}
+`))
+		})
+
+		It("should write an erroneous response because the request body is empty", func() {
+			req := &http.Request{Body: http.NoBody}
 
 			handler.ServeHTTP(respRecorder, req)
 
@@ -58,6 +68,18 @@ var _ = Describe("Handler", func() {
 			handler.ServeHTTP(respRecorder, req)
 
 			Expect(respRecorder.Body.String()).To(Equal(`{"kind":"SubjectAccessReview","apiVersion":"authorization.k8s.io/v1","metadata":{},"spec":{},"status":{"allowed":false,"evaluationError":"400 fake-err"}}
+`))
+		})
+
+		It("should write an erroneous response because the body exceeds the size limit", func() {
+			req := &http.Request{
+				Header: http.Header{"Content-Type": []string{"application/json"}},
+				Body:   nopCloser{Reader: rand.Reader},
+			}
+
+			handler.ServeHTTP(respRecorder, req)
+
+			Expect(respRecorder.Body.String()).To(Equal(`{"kind":"SubjectAccessReview","apiVersion":"authorization.k8s.io/v1","metadata":{},"spec":{},"status":{"allowed":false,"evaluationError":"413 request entity is too large; limit is 1048576 bytes"}}
 `))
 		})
 
@@ -120,6 +142,19 @@ var _ = Describe("Handler", func() {
 			Expect(respRecorder.Body.String()).To(Equal(`{"kind":"SubjectAccessReview","apiVersion":"authorization.k8s.io/v1beta1","metadata":{},"spec":{},"status":{"allowed":true}}
 `))
 		})
+
+		It("should not recurse infinitely if the response writer fails", func() {
+			req := &http.Request{
+				Header: http.Header{"Content-Type": []string{"application/json"}},
+				Body:   nopCloser{Reader: bytes.NewBufferString(`{"kind":"SubjectAccessReview","apiVersion":"authorization.k8s.io/v1"}`)},
+			}
+
+			bw := &brokenWriter{ResponseWriter: respRecorder}
+			handler.ServeHTTP(bw, req)
+
+			Expect(bw.writes).To(Equal(2))
+			Expect(respRecorder.Body.Len()).To(Equal(0))
+		})
 	})
 })
 
@@ -131,4 +166,15 @@ type errReader struct{ nopCloser }
 
 func (errReader) Read([]byte) (n int, err error) {
 	return 0, fmt.Errorf("fake-err")
+}
+
+type brokenWriter struct {
+	http.ResponseWriter
+
+	writes int
+}
+
+func (bw *brokenWriter) Write([]byte) (int, error) {
+	bw.writes++
+	return 0, fmt.Errorf("broken pipe")
 }
