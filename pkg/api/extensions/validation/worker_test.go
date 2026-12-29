@@ -33,7 +33,8 @@ var _ = Describe("Worker validation tests", func() {
 				},
 				Region: "region",
 				SecretRef: corev1.SecretReference{
-					Name: "test",
+					Name:      "test",
+					Namespace: "test-namespace",
 				},
 				InfrastructureProviderStatus: &runtime.RawExtension{},
 				SSHPublicKey:                 []byte("key"),
@@ -116,6 +117,17 @@ var _ = Describe("Worker validation tests", func() {
 			errorList := ValidateWorker(worker)
 
 			Expect(errorList).To(BeEmpty())
+		})
+
+		It("should forbid the secretRef namespace to not match the Worker namespace", func() {
+			worker.Spec.SecretRef.Namespace = "some-other-namespace"
+
+			errorList := ValidateWorker(worker)
+
+			Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":  Equal(field.ErrorTypeInvalid),
+				"Field": Equal("spec.secretRef.namespace"),
+			}))))
 		})
 	})
 

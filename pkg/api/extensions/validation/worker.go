@@ -23,7 +23,7 @@ import (
 func ValidateWorker(worker *extensionsv1alpha1.Worker) field.ErrorList {
 	allErrs := field.ErrorList{}
 	allErrs = append(allErrs, apivalidation.ValidateObjectMeta(&worker.ObjectMeta, true, apivalidation.NameIsDNSSubdomain, field.NewPath("metadata"))...)
-	allErrs = append(allErrs, ValidateWorkerSpec(&worker.Spec, field.NewPath("spec"))...)
+	allErrs = append(allErrs, ValidateWorkerSpec(&worker.Spec, worker.Namespace, field.NewPath("spec"))...)
 
 	return allErrs
 }
@@ -40,7 +40,7 @@ func ValidateWorkerUpdate(newWorker, oldWorker *extensionsv1alpha1.Worker) field
 }
 
 // ValidateWorkerSpec validates the specification of a Worker object.
-func ValidateWorkerSpec(spec *extensionsv1alpha1.WorkerSpec, fldPath *field.Path) field.ErrorList {
+func ValidateWorkerSpec(spec *extensionsv1alpha1.WorkerSpec, namespace string, fldPath *field.Path) field.ErrorList {
 	allErrs := field.ErrorList{}
 
 	if len(spec.Type) == 0 {
@@ -53,6 +53,10 @@ func ValidateWorkerSpec(spec *extensionsv1alpha1.WorkerSpec, fldPath *field.Path
 
 	if len(spec.SecretRef.Name) == 0 {
 		allErrs = append(allErrs, field.Required(fldPath.Child("secretRef", "name"), "field is required"))
+	}
+
+	if namespace != spec.SecretRef.Namespace {
+		allErrs = append(allErrs, field.Invalid(fldPath.Child("secretRef", "namespace"), spec.SecretRef.Namespace, "must match the namespace of the Worker"))
 	}
 
 	allErrs = append(allErrs, ValidateWorkerPools(spec.Pools, fldPath.Child("pools"))...)
