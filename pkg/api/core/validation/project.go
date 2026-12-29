@@ -19,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/apiserver/pkg/authentication/serviceaccount"
 
+	"github.com/gardener/gardener/pkg/api/core/helper"
 	"github.com/gardener/gardener/pkg/apis/core"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	"github.com/gardener/gardener/pkg/utils"
@@ -29,6 +30,7 @@ import (
 type projectValidationOptions struct {
 	allowInvalidDescription bool
 	allowInvalidPurpose     bool
+	allowInvalidOwner       bool
 }
 
 // ValidateProject validates a Project object.
@@ -63,6 +65,9 @@ func ValidateProjectUpdate(newProject, oldProject *core.Project) field.ErrorList
 		// Backwards compatibility - Allow invalid project description and purpose if they have not changed.
 		allowInvalidDescription: apiequality.Semantic.DeepEqual(oldProject.Spec.Description, newProject.Spec.Description),
 		allowInvalidPurpose:     apiequality.Semantic.DeepEqual(oldProject.Spec.Purpose, newProject.Spec.Purpose),
+		// Backwards compatibility - Allow projects without a valid owner member until the controller has fixed them.
+		// TODO(jan-meis): remove this once the project controller has ensured the owner invariant for all existing projects (see ensureOwner)
+		allowInvalidOwner: len(validateProjectOwner(&oldProject.Spec, field.NewPath("spec"))) > 0,
 	}
 
 	allErrs = append(allErrs, apivalidation.ValidateObjectMetaUpdate(&newProject.ObjectMeta, &oldProject.ObjectMeta, field.NewPath("metadata"))...)
@@ -133,6 +138,11 @@ func ValidateProjectSpec(projectSpec *core.ProjectSpec, opts projectValidationOp
 			}
 		}
 	}
+
+	if !opts.allowInvalidOwner {
+		allErrs = append(allErrs, validateProjectOwner(projectSpec, fldPath)...)
+	}
+
 	if createdBy := projectSpec.CreatedBy; createdBy != nil {
 		allErrs = append(allErrs, ValidateSubject(*createdBy, fldPath.Child("createdBy"))...)
 	}
@@ -154,6 +164,35 @@ func ValidateProjectSpec(projectSpec *core.ProjectSpec, opts projectValidationOp
 	}
 
 	allErrs = append(allErrs, validateDualApprovalForDeletion(projectSpec.DualApprovalForDeletion, fldPath.Child("dualApprovalForDeletion"))...)
+
+	return allErrs
+}
+
+// validateProjectOwner validates that exactly the subject in .spec.owner is a member with the admin and owner roles.
+func validateProjectOwner(projectSpec *core.ProjectSpec, fldPath *field.Path) field.ErrorList {
+	allErrs := field.ErrorList{}
+	ownerFound := false
+
+	for i, member := range projectSpec.Members {
+		memberHasOwnerRole := false
+		for j, role := range member.Roles {
+			if role != core.ProjectMemberOwner {
+				continue
+			}
+			ownerFound = true
+			memberHasOwnerRole = true
+			if projectSpec.Owner == nil || !helper.SubjectsEqual(member.Subject, *projectSpec.Owner) {
+				allErrs = append(allErrs, field.Forbidden(fldPath.Child("members").Index(i).Child("roles").Index(j), "the owner role may only be assigned to the subject specified in .spec.owner"))
+			}
+		}
+		if memberHasOwnerRole && projectSpec.Owner != nil && helper.SubjectsEqual(member.Subject, *projectSpec.Owner) && !slices.Contains(member.Roles, core.ProjectMemberAdmin) {
+			allErrs = append(allErrs, field.Forbidden(fldPath.Child("members").Index(i).Child("roles"), "the owner member must also have the admin role"))
+		}
+	}
+
+	if !ownerFound {
+		allErrs = append(allErrs, field.Forbidden(fldPath.Child("members"), "must have exactly one member with the owner role"))
+	}
 
 	return allErrs
 }

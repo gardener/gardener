@@ -137,10 +137,16 @@ func (c *CustomVerbAuthorizer) Validate(ctx context.Context, a admission.Attribu
 }
 
 func (c *CustomVerbAuthorizer) admitProjects(ctx context.Context, a admission.Attributes) error {
+	// Ignore updates to status or other subresources
+	if a.GetSubresource() != "" {
+		return nil
+	}
+
 	var (
-		oldObj = &core.Project{}
-		obj    *core.Project
-		ok     bool
+		oldObjRef = &core.Project{}
+		oldObj    = &core.Project{}
+		obj       *core.Project
+		ok        bool
 	)
 
 	obj, ok = a.GetObject().(*core.Project)
@@ -149,10 +155,13 @@ func (c *CustomVerbAuthorizer) admitProjects(ctx context.Context, a admission.At
 	}
 
 	if a.GetOperation() == admission.Update {
-		oldObj, ok = a.GetOldObject().(*core.Project)
+		oldObjRef, ok = a.GetOldObject().(*core.Project)
 		if !ok {
 			return apierrors.NewBadRequest("could not convert old resource into Project object")
 		}
+		oldObj = oldObjRef.DeepCopy()
+		// TODO(jan-meis): remove this normalization once the project controller has ensured the owner invariant for all existing projects (see ensureOwner)
+		helper.NormalizeProjectOwner(oldObj)
 	}
 
 	if mustCheckProjectTolerationsWhitelist(oldObj.Spec.Tolerations, obj.Spec.Tolerations) {

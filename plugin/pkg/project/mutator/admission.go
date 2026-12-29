@@ -13,6 +13,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apiserver/pkg/admission"
 
+	"github.com/gardener/gardener/pkg/api/core/helper"
 	gardencore "github.com/gardener/gardener/pkg/apis/core"
 	plugin "github.com/gardener/gardener/plugin/pkg"
 	"github.com/gardener/gardener/plugin/pkg/utils"
@@ -63,7 +64,7 @@ func (v *handler) Admit(_ context.Context, a admission.Attributes, _ admission.O
 		ensureProjectOwner(project, a.GetUserInfo().GetName())
 	}
 
-	ensureOwnerIsMember(project)
+	helper.NormalizeProjectOwner(project)
 
 	return nil
 }
@@ -85,25 +86,5 @@ func ensureProjectOwner(project *gardencore.Project, userName string) {
 			}
 			return project.Spec.CreatedBy
 		}()
-	}
-}
-
-func ensureOwnerIsMember(project *gardencore.Project) {
-	if project.Spec.Owner == nil {
-		return
-	}
-
-	ownerIsMember := slices.ContainsFunc(project.Spec.Members, func(member gardencore.ProjectMember) bool {
-		return member.Subject == *project.Spec.Owner
-	})
-
-	if !ownerIsMember {
-		project.Spec.Members = append(project.Spec.Members, gardencore.ProjectMember{
-			Subject: *project.Spec.Owner,
-			Roles: []string{
-				gardencore.ProjectMemberAdmin,
-				gardencore.ProjectMemberOwner,
-			},
-		})
 	}
 }

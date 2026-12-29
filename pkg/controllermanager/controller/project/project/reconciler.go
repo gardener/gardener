@@ -29,7 +29,10 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	"github.com/gardener/gardener/pkg/api"
+	gardencorehelper "github.com/gardener/gardener/pkg/api/core/helper"
 	controllermanagerconfigv1alpha1 "github.com/gardener/gardener/pkg/apis/config/controllermanager/v1alpha1"
+	gardencore "github.com/gardener/gardener/pkg/apis/core"
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	"github.com/gardener/gardener/pkg/client/kubernetes"
@@ -61,6 +64,22 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 			return reconcile.Result{}, nil
 		}
 		return reconcile.Result{}, fmt.Errorf("error retrieving object from store: %w", err)
+	}
+
+	// This must happen before the deletion handling, so that updates (e.g. finalizer removal) will keep working once
+	// the allowInvalidOwner backwards-compatibility exception is removed in validation.
+	if err := ensureOwner(ctx, log, r.Client, project); err != nil {
+		if !apierrors.IsConflict(err) {
+			reason, action := gardencorev1beta1.ProjectEventNamespaceReconcileFailed, gardencorev1beta1.EventActionReconcile
+			if project.DeletionTimestamp != nil {
+				reason, action = gardencorev1beta1.ProjectEventNamespaceDeletionFailed, gardencorev1beta1.EventActionDelete
+			}
+			r.Recorder.Eventf(project, nil, corev1.EventTypeWarning, reason, action, "Error while ensuring project owner: %v", err)
+			if err := patchProjectPhase(ctx, r.Client, project, gardencorev1beta1.ProjectFailed); err != nil {
+				log.Error(err, "Failed to update Project status")
+			}
+		}
+		return reconcile.Result{}, fmt.Errorf("failed to ensure project owner: %w", err)
 	}
 
 	if project.DeletionTimestamp != nil {
@@ -420,11 +439,75 @@ func reassignOwner(project *gardencorev1beta1.Project) {
 	kubernetesutils.SetMetaDataAnnotation(&project.ObjectMeta, previousOwnerAnnotation, project.Spec.Owner.Name)
 
 	if len(project.Spec.Members) > 0 {
-		project.Spec.Owner = project.Spec.Members[0].Subject.DeepCopy()
+		member := &project.Spec.Members[0]
+		project.Spec.Owner = member.Subject.DeepCopy()
+		if member.Role != gardencorev1beta1.ProjectMemberAdmin && !slices.Contains(member.Roles, gardencorev1beta1.ProjectMemberAdmin) {
+			member.Roles = append(member.Roles, gardencorev1beta1.ProjectMemberAdmin)
+		}
+		if member.Role != gardencorev1beta1.ProjectMemberOwner && !slices.Contains(member.Roles, gardencorev1beta1.ProjectMemberOwner) {
+			member.Roles = append(member.Roles, gardencorev1beta1.ProjectMemberOwner)
+		}
 		return
 	}
 
 	project.Spec.Owner = placeholderOwner.DeepCopy()
+	project.Spec.Members = []gardencorev1beta1.ProjectMember{{
+		Subject: *project.Spec.Owner,
+		Roles: []string{
+			gardencorev1beta1.ProjectMemberAdmin,
+			gardencorev1beta1.ProjectMemberOwner,
+		},
+	}}
+}
+
+// ensureOwner ensures that the given project has an owner which is a member with the admin and owner roles. If no owner
+// is set, the member with the owner role is used, or the placeholder owner if there is none.
+func ensureOwner(ctx context.Context, log logr.Logger, c client.Client, project *gardencorev1beta1.Project) error {
+	patch := client.MergeFromWithOptions(project.DeepCopy(), client.MergeFromWithOptimisticLock{})
+
+	changed, err := setOwner(project)
+	if err != nil {
+		return err
+	}
+	if !changed {
+		return nil
+	}
+
+	log.Info("Ensuring project owner", "owner", project.Spec.Owner)
+	return c.Patch(ctx, project, patch)
+}
+
+// setOwner sets the owner of the given project as described in ensureOwner. It returns whether the project was changed.
+func setOwner(project *gardencorev1beta1.Project) (bool, error) {
+	coreProject := &gardencore.Project{}
+	if err := api.Scheme.Convert(project.Spec.DeepCopy(), &coreProject.Spec, nil); err != nil {
+		return false, fmt.Errorf("failed to convert project spec to internal version: %w", err)
+	}
+	oldSpec := coreProject.Spec.DeepCopy()
+
+	if coreProject.Spec.Owner == nil {
+		coreProject.Spec.Owner = placeholderOwner.DeepCopy()
+		for _, member := range coreProject.Spec.Members {
+			if slices.Contains(member.Roles, gardencore.ProjectMemberOwner) {
+				coreProject.Spec.Owner = member.Subject.DeepCopy()
+				break
+			}
+		}
+	}
+
+	gardencorehelper.NormalizeProjectOwner(coreProject)
+
+	if apiequality.Semantic.DeepEqual(oldSpec, &coreProject.Spec) {
+		return false, nil
+	}
+
+	spec := gardencorev1beta1.ProjectSpec{}
+	if err := api.Scheme.Convert(&coreProject.Spec, &spec, nil); err != nil {
+		return false, fmt.Errorf("failed to convert project spec to v1beta1: %w", err)
+	}
+	project.Spec = spec
+
+	return true, nil
 }
 
 // serviceAccountMemberNamespace returns the namespace of the ServiceAccount referenced by the given subject. It returns
