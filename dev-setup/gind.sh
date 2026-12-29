@@ -120,6 +120,19 @@ case "$COMMAND" in
     # Remove the API server load balancer upstream config so a fresh setup starts from gind-machine-0 again.
     rm -rf "$(dirname "$0")/../dev/gind-apiserver-lb"
 
+    # In the 'connect' and 'full' scenarios, the cloud controller manager creates gardener-lb-* containers for
+    # LoadBalancer Services outside of the Compose project. Remove them after stopping the machines so the
+    # controller cannot recreate them. Scope cleanup to the self-hosted Shoot to preserve load balancers of the
+    # reusable kind cluster and other Shoots. 'shoot--garden--root' is the technical ID of the self-hosted Shoot
+    # 'garden/root' defined in the local gardenadm manifests.
+    echo "Removing load balancer containers of self-hosted shoot cluster"
+    for container in $(docker container ls -aq \
+      --filter network=kind \
+      --filter label=gardener.cloud/role=loadbalancer \
+      --filter label=kubernetes.io/cluster=shoot--garden--root); do
+      docker container rm -f "$container" || true
+    done
+
     # Tear down the shared infra only once the 'gardener-local' kind cluster is gone, to allow the kind cluster and the
     # Gardener control plane running on it to be reused across gind-up/gind-down cycles. If the kind cluster exists,
     # `make kind-down` owns the infra teardown.
