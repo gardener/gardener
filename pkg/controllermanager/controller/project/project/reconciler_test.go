@@ -6,6 +6,7 @@ package project
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/go-logr/logr"
@@ -13,10 +14,16 @@ import (
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	controllermanagerconfigv1alpha1 "github.com/gardener/gardener/pkg/apis/config/controllermanager/v1alpha1"
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
@@ -351,6 +358,28 @@ var _ = Describe("Default Resource Quota", func() {
 			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(otherProject), result)).To(Succeed())
 			Expect(result.Spec.Members).To(ConsistOf(gardencorev1beta1.ProjectMember{
 				Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "human"},
+				Roles:   []string{gardencorev1beta1.ProjectMemberAdmin, gardencorev1beta1.ProjectMemberOwner},
+			}))
+			Expect(result.Spec.Owner).To(Equal(&rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "human"}))
+			Expect(result.Annotations).To(HaveKeyWithValue("project.gardener.cloud/previous-owner", "foo"))
+		})
+
+		It("should preserve existing roles without duplicating admin when reassigning ownership", func() {
+			otherProject.Spec.Owner = &rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "foo", Namespace: namespace}
+			otherProject.Spec.Members = []gardencorev1beta1.ProjectMember{
+				{Subject: rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "foo", Namespace: namespace}},
+				{Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "human"}, Role: gardencorev1beta1.ProjectMemberAdmin},
+			}
+			Expect(fakeClient.Create(ctx, otherProject)).To(Succeed())
+
+			Expect(reconciler.removeServiceAccountMembersReferencingNamespace(ctx, log, project, namespace)).To(Succeed())
+
+			result := &gardencorev1beta1.Project{}
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(otherProject), result)).To(Succeed())
+			Expect(result.Spec.Members).To(ConsistOf(gardencorev1beta1.ProjectMember{
+				Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "human"},
+				Role:    gardencorev1beta1.ProjectMemberAdmin,
+				Roles:   []string{gardencorev1beta1.ProjectMemberOwner},
 			}))
 			Expect(result.Spec.Owner).To(Equal(&rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "human"}))
 			Expect(result.Annotations).To(HaveKeyWithValue("project.gardener.cloud/previous-owner", "foo"))
@@ -367,8 +396,11 @@ var _ = Describe("Default Resource Quota", func() {
 
 			result := &gardencorev1beta1.Project{}
 			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(otherProject), result)).To(Succeed())
-			Expect(result.Spec.Members).To(BeEmpty())
 			Expect(result.Spec.Owner).To(Equal(&rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "system:gardener:project-owner-removed"}))
+			Expect(result.Spec.Members).To(ConsistOf(gardencorev1beta1.ProjectMember{
+				Subject: *result.Spec.Owner,
+				Roles:   []string{gardencorev1beta1.ProjectMemberAdmin, gardencorev1beta1.ProjectMemberOwner},
+			}))
 			Expect(result.Annotations).To(HaveKeyWithValue("project.gardener.cloud/previous-owner", "foo"))
 		})
 
@@ -387,5 +419,189 @@ var _ = Describe("Default Resource Quota", func() {
 			Expect(result.Spec.Owner).To(Equal(&rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "foo", Namespace: "other-namespace"}))
 			Expect(result.Annotations).NotTo(HaveKey("project.gardener.cloud/previous-owner"))
 		})
+	})
+
+	Describe("#ensureOwner", func() {
+		var (
+			log     logr.Logger
+			project *gardencorev1beta1.Project
+
+			owner = rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "owner"}
+			other = rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "other"}
+		)
+
+		BeforeEach(func() {
+			log = logr.Discard()
+			project = &gardencorev1beta1.Project{ObjectMeta: metav1.ObjectMeta{Name: projectName}}
+		})
+
+		ensureOwnerAndGet := func() *gardencorev1beta1.Project {
+			Expect(fakeClient.Create(ctx, project)).To(Succeed())
+			Expect(ensureOwner(ctx, log, fakeClient, project)).To(Succeed())
+
+			result := &gardencorev1beta1.Project{}
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(project), result)).To(Succeed())
+			return result
+		}
+
+		It("should not patch a project which already has a valid owner", func() {
+			project.Spec.Owner = owner.DeepCopy()
+			project.Spec.Members = []gardencorev1beta1.ProjectMember{
+				{Subject: owner, Role: gardencorev1beta1.ProjectMemberAdmin, Roles: []string{gardencorev1beta1.ProjectMemberOwner}},
+				{Subject: other, Role: gardencorev1beta1.ProjectMemberViewer},
+			}
+			Expect(fakeClient.Create(ctx, project)).To(Succeed())
+			resourceVersion := project.ResourceVersion
+
+			Expect(ensureOwner(ctx, log, fakeClient, project)).To(Succeed())
+
+			result := &gardencorev1beta1.Project{}
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(project), result)).To(Succeed())
+			Expect(result.ResourceVersion).To(Equal(resourceVersion))
+		})
+
+		It("should add the owner as member if it is missing", func() {
+			project.Spec.Owner = owner.DeepCopy()
+			project.Spec.Members = []gardencorev1beta1.ProjectMember{
+				{Subject: other, Role: gardencorev1beta1.ProjectMemberViewer},
+			}
+
+			result := ensureOwnerAndGet()
+			Expect(result.Spec.Owner).To(Equal(&owner))
+			Expect(result.Spec.Members).To(ConsistOf(
+				gardencorev1beta1.ProjectMember{Subject: other, Role: gardencorev1beta1.ProjectMemberViewer},
+				gardencorev1beta1.ProjectMember{Subject: owner, Role: gardencorev1beta1.ProjectMemberAdmin, Roles: []string{gardencorev1beta1.ProjectMemberOwner}},
+			))
+		})
+
+		It("should add the admin and owner roles to the owner member", func() {
+			project.Spec.Owner = owner.DeepCopy()
+			project.Spec.Members = []gardencorev1beta1.ProjectMember{
+				{Subject: owner, Role: gardencorev1beta1.ProjectMemberViewer},
+			}
+
+			result := ensureOwnerAndGet()
+			Expect(result.Spec.Members).To(ConsistOf(
+				gardencorev1beta1.ProjectMember{Subject: owner, Role: gardencorev1beta1.ProjectMemberViewer, Roles: []string{gardencorev1beta1.ProjectMemberAdmin, gardencorev1beta1.ProjectMemberOwner}},
+			))
+		})
+
+		It("should add the admin and owner roles to a ServiceAccount member matching a User owner without duplicating it", func() {
+			saUserOwner := rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "system:serviceaccount:garden-demo:robot"}
+			saMember := rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: "garden-demo", Name: "robot"}
+			project.Spec.Owner = saUserOwner.DeepCopy()
+			project.Spec.Members = []gardencorev1beta1.ProjectMember{
+				{Subject: saMember, Role: gardencorev1beta1.ProjectMemberViewer},
+			}
+
+			result := ensureOwnerAndGet()
+			Expect(result.Spec.Owner).To(Equal(&saUserOwner))
+			Expect(result.Spec.Members).To(ConsistOf(
+				gardencorev1beta1.ProjectMember{Subject: saMember, Role: gardencorev1beta1.ProjectMemberViewer, Roles: []string{gardencorev1beta1.ProjectMemberAdmin, gardencorev1beta1.ProjectMemberOwner}},
+			))
+		})
+
+		It("should remove the owner role from other members", func() {
+			project.Spec.Owner = owner.DeepCopy()
+			project.Spec.Members = []gardencorev1beta1.ProjectMember{
+				{Subject: owner, Role: gardencorev1beta1.ProjectMemberAdmin, Roles: []string{gardencorev1beta1.ProjectMemberOwner}},
+				{Subject: other, Role: gardencorev1beta1.ProjectMemberOwner, Roles: []string{gardencorev1beta1.ProjectMemberViewer}},
+			}
+
+			result := ensureOwnerAndGet()
+			Expect(result.Spec.Members).To(ConsistOf(
+				gardencorev1beta1.ProjectMember{Subject: owner, Role: gardencorev1beta1.ProjectMemberAdmin, Roles: []string{gardencorev1beta1.ProjectMemberOwner}},
+				gardencorev1beta1.ProjectMember{Subject: other, Role: gardencorev1beta1.ProjectMemberViewer},
+			))
+		})
+
+		It("should use the member with the owner role if no owner is set", func() {
+			project.Spec.Members = []gardencorev1beta1.ProjectMember{
+				{Subject: other, Role: gardencorev1beta1.ProjectMemberViewer},
+				{Subject: owner, Role: gardencorev1beta1.ProjectMemberOwner},
+			}
+
+			result := ensureOwnerAndGet()
+			Expect(result.Spec.Owner).To(Equal(&owner))
+			Expect(result.Spec.Members).To(ConsistOf(
+				gardencorev1beta1.ProjectMember{Subject: other, Role: gardencorev1beta1.ProjectMemberViewer},
+				gardencorev1beta1.ProjectMember{Subject: owner, Role: gardencorev1beta1.ProjectMemberOwner, Roles: []string{gardencorev1beta1.ProjectMemberAdmin}},
+			))
+		})
+
+		It("should assign the placeholder owner if no owner is set and no member has the owner role", func() {
+			project.Spec.Members = []gardencorev1beta1.ProjectMember{
+				{Subject: other, Role: gardencorev1beta1.ProjectMemberAdmin},
+			}
+
+			result := ensureOwnerAndGet()
+			Expect(result.Spec.Owner).To(Equal(&placeholderOwner))
+			Expect(result.Spec.Members).To(ConsistOf(
+				gardencorev1beta1.ProjectMember{Subject: other, Role: gardencorev1beta1.ProjectMemberAdmin},
+				gardencorev1beta1.ProjectMember{Subject: placeholderOwner, Role: gardencorev1beta1.ProjectMemberAdmin, Roles: []string{gardencorev1beta1.ProjectMemberOwner}},
+			))
+		})
+
+		It("should ensure the owner for projects in deletion", func() {
+			project.Finalizers = []string{gardencorev1beta1.GardenerName}
+			project.Spec.Owner = owner.DeepCopy()
+			Expect(fakeClient.Create(ctx, project)).To(Succeed())
+			Expect(fakeClient.Delete(ctx, project)).To(Succeed())
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(project), project)).To(Succeed())
+			Expect(project.DeletionTimestamp).NotTo(BeNil())
+
+			Expect(ensureOwner(ctx, log, fakeClient, project)).To(Succeed())
+
+			result := &gardencorev1beta1.Project{}
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(project), result)).To(Succeed())
+			Expect(result.Spec.Members).To(ConsistOf(
+				gardencorev1beta1.ProjectMember{Subject: owner, Role: gardencorev1beta1.ProjectMemberAdmin, Roles: []string{gardencorev1beta1.ProjectMemberOwner}},
+			))
+		})
+
+		DescribeTable("Reconcile handling of ensureOwner failures",
+			func(deleting bool, patchErr error, expectFailedPhase bool, expectedEventReason string) {
+				if deleting {
+					project.Finalizers = []string{gardencorev1beta1.GardenerName}
+				}
+				project.Spec.Owner = owner.DeepCopy()
+
+				recorder := events.NewFakeRecorder(1)
+				c := fakeclient.NewClientBuilder().
+					WithScheme(kubernetes.GardenScheme).
+					WithStatusSubresource(&gardencorev1beta1.Project{}).
+					WithInterceptorFuncs(interceptor.Funcs{
+						Patch: func(_ context.Context, _ client.WithWatch, _ client.Object, _ client.Patch, _ ...client.PatchOption) error {
+							return patchErr
+						},
+					}).
+					Build()
+
+				Expect(c.Create(ctx, project)).To(Succeed())
+				if deleting {
+					Expect(c.Delete(ctx, project)).To(Succeed())
+				}
+
+				r := &Reconciler{Client: c, Recorder: recorder}
+				_, err := r.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: project.Name}})
+				Expect(err).To(MatchError(ContainSubstring("failed to ensure project owner")))
+
+				result := &gardencorev1beta1.Project{}
+				Expect(c.Get(ctx, client.ObjectKeyFromObject(project), result)).To(Succeed())
+				if expectFailedPhase {
+					Expect(result.Status.Phase).To(Equal(gardencorev1beta1.ProjectFailed))
+					Expect(recorder.Events).To(Receive(And(
+						ContainSubstring(expectedEventReason),
+						ContainSubstring("Error while ensuring project owner"),
+					)))
+				} else {
+					Expect(result.Status.Phase).To(BeEmpty())
+					Expect(recorder.Events).NotTo(Receive())
+				}
+			},
+			Entry("non-conflict error during reconcile", false, errors.New("patch failed"), true, gardencorev1beta1.ProjectEventNamespaceReconcileFailed),
+			Entry("non-conflict error during deletion", true, errors.New("patch failed"), true, gardencorev1beta1.ProjectEventNamespaceDeletionFailed),
+			Entry("conflict error", false, apierrors.NewConflict(schema.GroupResource{Group: gardencorev1beta1.GroupName, Resource: "projects"}, projectName, errors.New("conflict")), false, ""),
+		)
 	})
 })
