@@ -358,7 +358,8 @@ var _ = Describe("Default Resource Quota", func() {
 			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(otherProject), result)).To(Succeed())
 			Expect(result.Spec.Members).To(ConsistOf(gardencorev1beta1.ProjectMember{
 				Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "human"},
-				Roles:   []string{gardencorev1beta1.ProjectMemberAdmin, gardencorev1beta1.ProjectMemberOwner},
+				Role:    gardencorev1beta1.ProjectMemberAdmin,
+				Roles:   []string{gardencorev1beta1.ProjectMemberOwner},
 			}))
 			Expect(result.Spec.Owner).To(Equal(&rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "human"}))
 			Expect(result.Annotations).To(HaveKeyWithValue("project.gardener.cloud/previous-owner", "foo"))
@@ -385,6 +386,34 @@ var _ = Describe("Default Resource Quota", func() {
 			Expect(result.Annotations).To(HaveKeyWithValue("project.gardener.cloud/previous-owner", "foo"))
 		})
 
+		It("should remove a stale owner role from other remaining members when reassigning ownership", func() {
+			otherProject.Spec.Owner = &rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "foo", Namespace: namespace}
+			otherProject.Spec.Members = []gardencorev1beta1.ProjectMember{
+				{Subject: rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "foo", Namespace: namespace}},
+				{Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "human"}, Role: gardencorev1beta1.ProjectMemberViewer},
+				{Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "other"}, Role: gardencorev1beta1.ProjectMemberOwner, Roles: []string{gardencorev1beta1.ProjectMemberViewer}},
+			}
+			Expect(fakeClient.Create(ctx, otherProject)).To(Succeed())
+
+			Expect(reconciler.removeServiceAccountMembersReferencingNamespace(ctx, log, project, namespace)).To(Succeed())
+
+			result := &gardencorev1beta1.Project{}
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(otherProject), result)).To(Succeed())
+			Expect(result.Spec.Members).To(ConsistOf(
+				gardencorev1beta1.ProjectMember{
+					Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "human"},
+					Role:    gardencorev1beta1.ProjectMemberViewer,
+					Roles:   []string{gardencorev1beta1.ProjectMemberAdmin, gardencorev1beta1.ProjectMemberOwner},
+				},
+				gardencorev1beta1.ProjectMember{
+					Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "other"},
+					Role:    gardencorev1beta1.ProjectMemberViewer,
+				},
+			))
+			Expect(result.Spec.Owner).To(Equal(&rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "human"}))
+			Expect(result.Annotations).To(HaveKeyWithValue("project.gardener.cloud/previous-owner", "foo"))
+		})
+
 		It("should assign the placeholder owner when the owner references the namespace and no members remain", func() {
 			otherProject.Spec.Owner = &rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Name: "foo", Namespace: namespace}
 			otherProject.Spec.Members = []gardencorev1beta1.ProjectMember{
@@ -399,7 +428,8 @@ var _ = Describe("Default Resource Quota", func() {
 			Expect(result.Spec.Owner).To(Equal(&rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "system:gardener:project-owner-removed"}))
 			Expect(result.Spec.Members).To(ConsistOf(gardencorev1beta1.ProjectMember{
 				Subject: *result.Spec.Owner,
-				Roles:   []string{gardencorev1beta1.ProjectMemberAdmin, gardencorev1beta1.ProjectMemberOwner},
+				Role:    gardencorev1beta1.ProjectMemberAdmin,
+				Roles:   []string{gardencorev1beta1.ProjectMemberOwner},
 			}))
 			Expect(result.Annotations).To(HaveKeyWithValue("project.gardener.cloud/previous-owner", "foo"))
 		})

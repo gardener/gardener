@@ -404,7 +404,9 @@ func (r *Reconciler) removeServiceAccountMembersReferencingNamespace(ctx context
 
 		ownerReassigned := false
 		if owner := otherProject.Spec.Owner; owner != nil && serviceAccountMemberNamespace(*owner) == namespaceName {
-			reassignOwner(&otherProject)
+			if err := reassignOwner(&otherProject); err != nil {
+				return fmt.Errorf("failed to reassign owner for project %q: %w", otherProject.Name, err)
+			}
 			ownerReassigned = true
 		}
 
@@ -435,29 +437,17 @@ var placeholderOwner = rbacv1.Subject{
 
 // reassignOwner reassigns the ownership of the given project to the first remaining member, or to the placeholder owner
 // if no members are left. The previous owner is recorded in an annotation.
-func reassignOwner(project *gardencorev1beta1.Project) {
+func reassignOwner(project *gardencorev1beta1.Project) error {
 	kubernetesutils.SetMetaDataAnnotation(&project.ObjectMeta, previousOwnerAnnotation, project.Spec.Owner.Name)
 
 	if len(project.Spec.Members) > 0 {
-		member := &project.Spec.Members[0]
-		project.Spec.Owner = member.Subject.DeepCopy()
-		if member.Role != gardencorev1beta1.ProjectMemberAdmin && !slices.Contains(member.Roles, gardencorev1beta1.ProjectMemberAdmin) {
-			member.Roles = append(member.Roles, gardencorev1beta1.ProjectMemberAdmin)
-		}
-		if member.Role != gardencorev1beta1.ProjectMemberOwner && !slices.Contains(member.Roles, gardencorev1beta1.ProjectMemberOwner) {
-			member.Roles = append(member.Roles, gardencorev1beta1.ProjectMemberOwner)
-		}
-		return
+		project.Spec.Owner = project.Spec.Members[0].Subject.DeepCopy()
+	} else {
+		project.Spec.Owner = placeholderOwner.DeepCopy()
 	}
 
-	project.Spec.Owner = placeholderOwner.DeepCopy()
-	project.Spec.Members = []gardencorev1beta1.ProjectMember{{
-		Subject: *project.Spec.Owner,
-		Roles: []string{
-			gardencorev1beta1.ProjectMemberAdmin,
-			gardencorev1beta1.ProjectMemberOwner,
-		},
-	}}
+	_, err := setOwner(project)
+	return err
 }
 
 // ensureOwner ensures that the given project has an owner which is a member with the admin and owner roles. If no owner
