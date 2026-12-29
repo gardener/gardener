@@ -115,7 +115,7 @@ func (a *genericActuator) Reconcile(ctx context.Context, log logr.Logger, worker
 	// might keep the wait from succeeding (e.g. a stuck rolling update). For each in-place update worker pool we
 	// check that all its machine deployments are fully updated before writing the hash.
 	// The worker controller is triggered when a machine is updated, so this can also happen in a later reconciliation.
-	if err := a.updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx, worker, cluster, wantedMachineDeployments); err != nil {
+	if err := a.updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx, log, worker, cluster, wantedMachineDeployments); err != nil {
 		return fmt.Errorf("failed to update the worker status with the worker pool hash for in-place update worker pools: %w", err)
 	}
 
@@ -590,7 +590,7 @@ func (a *genericActuator) updateWorkerStatusMachineDeployments(ctx context.Conte
 	return a.seedClient.Status().Patch(ctx, worker, patch)
 }
 
-func (a *genericActuator) updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx context.Context, worker *extensionsv1alpha1.Worker, cluster *extensionscontroller.Cluster, wantedMachineDeployments extensionsworkercontroller.MachineDeployments) error {
+func (a *genericActuator) updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx context.Context, log logr.Logger, worker *extensionsv1alpha1.Worker, cluster *extensionscontroller.Cluster, wantedMachineDeployments extensionsworkercontroller.MachineDeployments) error {
 	// Calculate worker pool hash for worker pools which are in-place updated.
 	// This hash doesn't include the hash of provider config from the pool.
 	var (
@@ -627,9 +627,16 @@ func (a *genericActuator) updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx cont
 		// machines were updated, and the hash would be written prematurely.
 		if slices.ContainsFunc(machineDeploymentList.Items, func(mcd machinev1alpha1.MachineDeployment) bool {
 			if wanted := wantedMachineDeployments.FindByName(mcd.Name); wanted != nil && mcd.Spec.Template.Spec.Class.Name != wanted.ClassName {
+				log.Info("Not updating in-place update hash of worker pool, machine deployment does not reference the wanted machine class yet",
+					"workerPool", pool.Name, "machineDeployment", mcd.Name, "currentClass", mcd.Spec.Template.Spec.Class.Name, "wantedClass", wanted.ClassName)
 				return true
 			}
-			return mcd.Status.ObservedGeneration < mcd.Generation || mcd.Status.UpdatedReplicas < mcd.Status.Replicas
+			if mcd.Status.ObservedGeneration < mcd.Generation {
+				log.Info("Not updating in-place update hash of worker pool, machine deployment status is outdated",
+					"workerPool", pool.Name, "machineDeployment", mcd.Name, "generation", mcd.Generation, "observedGeneration", mcd.Status.ObservedGeneration)
+				return true
+			}
+			return mcd.Status.UpdatedReplicas < mcd.Status.Replicas
 		}) {
 			continue
 		}
@@ -643,6 +650,18 @@ func (a *genericActuator) updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx cont
 		)
 		if err != nil {
 			return fmt.Errorf("failed to calculate worker pool hash for in-place update: %w", err)
+		}
+
+		var oldHash string
+		if worker.Status.InPlaceUpdates != nil {
+			oldHash = worker.Status.InPlaceUpdates.WorkerPoolToHashMap[pool.Name]
+		}
+		if oldHash != workerPoolHash {
+			replicas := make([]string, 0, len(machineDeploymentList.Items))
+			for _, mcd := range machineDeploymentList.Items {
+				replicas = append(replicas, fmt.Sprintf("%s=%d/%d", mcd.Name, mcd.Status.UpdatedReplicas, mcd.Status.Replicas))
+			}
+			log.Info("Updating in-place update hash of worker pool", "workerPool", pool.Name, "oldHash", oldHash, "newHash", workerPoolHash, "updatedReplicas", replicas)
 		}
 
 		inPlaceUpdateWorkerPoolToHashMap[pool.Name] = workerPoolHash
