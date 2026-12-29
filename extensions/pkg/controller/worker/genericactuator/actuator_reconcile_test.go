@@ -858,6 +858,18 @@ var _ = Describe("ActuatorReconcile", func() {
 				It("should not update the hash", func() {
 					Expect(worker.Status.InPlaceUpdates.WorkerPoolToHashMap).To(HaveKeyWithValue("pool1", "89e7871a154fd3d0"))
 				})
+
+				Context("shoot is hibernated (machine-controller-manager is scaled down)", func() {
+					BeforeEach(func() {
+						autoInPlaceMachineDeployment.Status.Replicas = 0
+						autoInPlaceMachineDeployment.Status.UpdatedReplicas = 0
+						cluster.Shoot.Spec.Hibernation = &gardencorev1beta1.Hibernation{Enabled: new(true)}
+					})
+
+					It("should update the hash", func() {
+						Expect(worker.Status.InPlaceUpdates.WorkerPoolToHashMap).To(HaveKeyWithValue("pool1", "e1d8805194ff0b5e"))
+					})
+				})
 			})
 		})
 	})

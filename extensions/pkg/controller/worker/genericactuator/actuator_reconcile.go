@@ -596,6 +596,7 @@ func (a *genericActuator) updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx cont
 	var (
 		inPlaceUpdateWorkerPoolToHashMap = make(map[string]string, len(worker.Spec.Pools))
 		currentWorkerPools               = sets.New[string]()
+		isHibernated                     = extensionscontroller.IsHibernationEnabled(cluster)
 	)
 
 	for _, pool := range worker.Spec.Pools {
@@ -626,6 +627,11 @@ func (a *genericActuator) updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx cont
 		// observed its latest generation. Otherwise, the status still describes the previous revision, in which all
 		// machines were updated, and the hash would be written prematurely.
 		if slices.ContainsFunc(machineDeploymentList.Items, func(mcd machinev1alpha1.MachineDeployment) bool {
+			if isHibernated {
+				// While the shoot is hibernated, machine-controller-manager is scaled down and never observes spec changes, but
+				// there are no machines to update either. Hence, only the replica counts are checked in this case.
+				return mcd.Status.UpdatedReplicas < mcd.Status.Replicas
+			}
 			if wanted := wantedMachineDeployments.FindByName(mcd.Name); wanted != nil && mcd.Spec.Template.Spec.Class.Name != wanted.ClassName {
 				log.Info("Not updating in-place update hash of worker pool, machine deployment does not reference the wanted machine class yet",
 					"workerPool", pool.Name, "machineDeployment", mcd.Name, "currentClass", mcd.Spec.Template.Spec.Class.Name, "wantedClass", wanted.ClassName)
