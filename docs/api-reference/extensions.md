@@ -3585,7 +3585,7 @@ string
 </em>
 </td>
 <td>
-<p>SecretRef is a reference to a secret that contains the cloud provider credentials.</p>
+<p>SecretRef is a reference to a secret that contains the cloud provider credentials.<br />The referenced secret must be in the same namespace as the Infrastructure.</p>
 </td>
 </tr>
 <tr>

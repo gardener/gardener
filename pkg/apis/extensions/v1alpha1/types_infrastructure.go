@@ -68,6 +68,7 @@ type InfrastructureSpec struct {
 	// +required
 	Region string `json:"region"`
 	// SecretRef is a reference to a secret that contains the cloud provider credentials.
+	// The referenced secret must be in the same namespace as the Infrastructure.
 	// +required
 	SecretRef corev1.SecretReference `json:"secretRef"`
 	// SSHPublicKey is the public SSH key that should be used with this infrastructure.

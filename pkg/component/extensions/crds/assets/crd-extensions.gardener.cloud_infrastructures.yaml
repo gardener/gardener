@@ -78,8 +78,9 @@ spec:
                   is immutable.
                 type: string
               secretRef:
-                description: SecretRef is a reference to a secret that contains the
-                  cloud provider credentials.
+                description: |-
+                  SecretRef is a reference to a secret that contains the cloud provider credentials.
+                  The referenced secret must be in the same namespace as the Infrastructure.
                 properties:
                   name:
                     description: name is unique within a namespace to reference a

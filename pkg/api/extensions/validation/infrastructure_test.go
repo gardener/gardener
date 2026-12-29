@@ -33,7 +33,8 @@ var _ = Describe("Infrastructure validation tests", func() {
 				},
 				Region: "region",
 				SecretRef: corev1.SecretReference{
-					Name: "test",
+					Name:      "test",
+					Namespace: "test-namespace",
 				},
 				SSHPublicKey: []byte("key"),
 			},
@@ -66,6 +67,17 @@ var _ = Describe("Infrastructure validation tests", func() {
 			errorList := ValidateInfrastructure(infra)
 
 			Expect(errorList).To(BeEmpty())
+		})
+
+		It("should forbid the secretRef namespace to not match the Infrastructure namespace", func() {
+			infra.Spec.SecretRef.Namespace = "some-other-namespace"
+
+			errorList := ValidateInfrastructure(infra)
+
+			Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":  Equal(field.ErrorTypeInvalid),
+				"Field": Equal("spec.secretRef.namespace"),
+			}))))
 		})
 	})
 

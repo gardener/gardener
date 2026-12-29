@@ -20,7 +20,7 @@ import (
 func ValidateInfrastructure(infra *extensionsv1alpha1.Infrastructure) field.ErrorList {
 	allErrs := field.ErrorList{}
 	allErrs = append(allErrs, apivalidation.ValidateObjectMeta(&infra.ObjectMeta, true, apivalidation.NameIsDNSSubdomain, field.NewPath("metadata"))...)
-	allErrs = append(allErrs, ValidateInfrastructureSpec(&infra.Spec, field.NewPath("spec"))...)
+	allErrs = append(allErrs, ValidateInfrastructureSpec(&infra.Spec, infra.Namespace, field.NewPath("spec"))...)
 
 	return allErrs
 }
@@ -37,7 +37,7 @@ func ValidateInfrastructureUpdate(newInfrastructure, oldInfrastructure *extensio
 }
 
 // ValidateInfrastructureSpec validates the specification of an Infrastructure object.
-func ValidateInfrastructureSpec(spec *extensionsv1alpha1.InfrastructureSpec, fldPath *field.Path) field.ErrorList {
+func ValidateInfrastructureSpec(spec *extensionsv1alpha1.InfrastructureSpec, namespace string, fldPath *field.Path) field.ErrorList {
 	allErrs := field.ErrorList{}
 
 	if len(spec.Type) == 0 {
@@ -50,6 +50,10 @@ func ValidateInfrastructureSpec(spec *extensionsv1alpha1.InfrastructureSpec, fld
 
 	if len(spec.SecretRef.Name) == 0 {
 		allErrs = append(allErrs, field.Required(fldPath.Child("secretRef", "name"), "field is required"))
+	}
+
+	if namespace != spec.SecretRef.Namespace {
+		allErrs = append(allErrs, field.Invalid(fldPath.Child("secretRef", "namespace"), spec.SecretRef.Namespace, "must match the namespace of the Infrastructure"))
 	}
 
 	return allErrs
