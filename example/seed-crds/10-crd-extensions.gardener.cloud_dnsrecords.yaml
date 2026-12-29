@@ -87,8 +87,9 @@ spec:
                   If that is also not specified, the extension controller will use its default region.
                 type: string
               secretRef:
-                description: SecretRef is a reference to a secret that contains the
-                  cloud provider specific credentials.
+                description: |-
+                  SecretRef is a reference to a secret that contains the cloud provider specific credentials.
+                  The referenced secret must be in the same namespace as the DNSRecord.
                 properties:
                   name:
                     description: name is unique within a namespace to reference a

@@ -66,6 +66,7 @@ type DNSRecordSpec struct {
 	DefaultSpec `json:",inline"`
 
 	// SecretRef is a reference to a secret that contains the cloud provider specific credentials.
+	// The referenced secret must be in the same namespace as the DNSRecord.
 	// +required
 	SecretRef corev1.SecretReference `json:"secretRef"`
 	// Region is the region of this DNS record. If not specified, the region specified in SecretRef will be used.

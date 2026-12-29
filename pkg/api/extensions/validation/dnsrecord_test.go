@@ -30,7 +30,8 @@ var _ = Describe("DNSRecord validation tests", func() {
 					Type: "provider",
 				},
 				SecretRef: corev1.SecretReference{
-					Name: "test",
+					Name:      "test",
+					Namespace: "test-namespace",
 				},
 				Name:       "test.example.com",
 				RecordType: extensionsv1alpha1.DNSRecordTypeA,
@@ -227,6 +228,18 @@ var _ = Describe("DNSRecord validation tests", func() {
 
 			Expect(errorList).To(BeEmpty())
 		})
+
+		It("should forbid the secretRef namespace to not match the DNSRecord namespace", func() {
+			dns.Spec.SecretRef.Namespace = "some-other-namespace"
+
+			errorList := ValidateDNSRecord(dns)
+
+			Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":  Equal(field.ErrorTypeInvalid),
+				"Field": Equal("spec.secretRef.namespace"),
+			}))))
+		})
+
 	})
 
 	Describe("#ValidateDNSRecordUpdate", func() {

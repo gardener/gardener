@@ -24,7 +24,7 @@ import (
 func ValidateDNSRecord(dns *extensionsv1alpha1.DNSRecord) field.ErrorList {
 	allErrs := field.ErrorList{}
 	allErrs = append(allErrs, apivalidation.ValidateObjectMeta(&dns.ObjectMeta, true, apivalidation.NameIsDNSSubdomain, field.NewPath("metadata"))...)
-	allErrs = append(allErrs, ValidateDNSRecordSpec(&dns.Spec, field.NewPath("spec"))...)
+	allErrs = append(allErrs, ValidateDNSRecordSpec(&dns.Spec, dns.Namespace, field.NewPath("spec"))...)
 
 	return allErrs
 }
@@ -41,15 +41,11 @@ func ValidateDNSRecordUpdate(newDNSRecord, oldDNSRecord *extensionsv1alpha1.DNSR
 }
 
 // ValidateDNSRecordSpec validates the specification of a DNSRecord object.
-func ValidateDNSRecordSpec(spec *extensionsv1alpha1.DNSRecordSpec, fldPath *field.Path) field.ErrorList {
+func ValidateDNSRecordSpec(spec *extensionsv1alpha1.DNSRecordSpec, namespace string, fldPath *field.Path) field.ErrorList {
 	allErrs := field.ErrorList{}
 
 	if len(spec.Type) == 0 {
 		allErrs = append(allErrs, field.Required(fldPath.Child("type"), "field is required"))
-	}
-
-	if len(spec.SecretRef.Name) == 0 {
-		allErrs = append(allErrs, field.Required(fldPath.Child("secretRef", "name"), "field is required"))
 	}
 
 	if spec.Region != nil && len(*spec.Region) == 0 {
@@ -58,6 +54,14 @@ func ValidateDNSRecordSpec(spec *extensionsv1alpha1.DNSRecordSpec, fldPath *fiel
 
 	if spec.Zone != nil && len(*spec.Zone) == 0 {
 		allErrs = append(allErrs, field.Invalid(fldPath.Child("zone"), *spec.Zone, "field cannot be empty if specified"))
+	}
+
+	if len(spec.SecretRef.Name) == 0 {
+		allErrs = append(allErrs, field.Required(fldPath.Child("secretRef", "name"), "field is required"))
+	}
+
+	if namespace != spec.SecretRef.Namespace {
+		allErrs = append(allErrs, field.Invalid(fldPath.Child("secretRef", "namespace"), spec.SecretRef.Namespace, "must match the namespace of the DNSRecord"))
 	}
 
 	// This will return FieldValueRequired for an empty spec.Name
