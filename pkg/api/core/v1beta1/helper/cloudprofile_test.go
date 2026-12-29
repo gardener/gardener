@@ -759,6 +759,23 @@ var _ = Describe("CloudProfile Helper", func() {
 		),
 	)
 
+	It("should keep the supported target on consecutive automatic updates", func() {
+		versions := []gardencorev1beta1.ExpirableVersion{
+			{Version: "2.1.0", Classification: new(gardencorev1beta1.ClassificationExpired)},
+			{Version: "2.2.0", Classification: &supportedClassification},
+			{Version: "2.3.0", Classification: &deprecatedClassification},
+		}
+		found, version, err := GetOverallLatestVersionForAutoUpdate(versions, "2.1.0")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeTrue())
+		Expect(version).To(Equal("2.2.0"))
+
+		found, version, err = GetOverallLatestVersionForAutoUpdate(versions, version)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeFalse())
+		Expect(version).To(BeEmpty())
+	})
+
 	DescribeTable("#GetLatestQualifyingVersion",
 		func(original []gardencorev1beta1.ExpirableVersion, expectVersionToBeFound bool, expected *gardencorev1beta1.ExpirableVersion, expectError bool) {
 			qualifyingVersionFound, latestVersion, err := GetLatestQualifyingVersion(original, nil)
@@ -1015,6 +1032,22 @@ var _ = Describe("CloudProfile Helper", func() {
 				Expect(ok).To(Equal(qualifyingVersionFound))
 				Expect(newVersion).To(Equal(expectedVersion))
 			},
+			Entry("Stay on a supported current version instead of updating to a deprecated patch",
+				"1.12.2",
+				[]gardencorev1beta1.ExpirableVersion{
+					{Version: "1.12.2", Classification: &supportedClassification},
+					{Version: "1.12.3", Classification: &deprecatedClassification},
+				},
+				"", false,
+			),
+			Entry("Stay on a preview current version instead of updating to a deprecated patch",
+				"1.12.2",
+				[]gardencorev1beta1.ExpirableVersion{
+					{Version: "1.12.2", Classification: &previewClassification},
+					{Version: "1.12.3", Classification: &deprecatedClassification},
+				},
+				"", false,
+			),
 			Entry("Do not consider preview versions for patch update.",
 				"1.12.2",
 				[]gardencorev1beta1.ExpirableVersion{
@@ -1108,6 +1141,15 @@ var _ = Describe("CloudProfile Helper", func() {
 				Expect(foundVersion).To(Equal(qualifyingVersionFound))
 				Expect(newVersion).To(Equal(expectedVersion))
 			},
+			Entry("Skip a deprecated patch of a supported current version and select a supported higher minor",
+				"1.12.2",
+				[]gardencorev1beta1.ExpirableVersion{
+					{Version: "1.12.2", Classification: &supportedClassification},
+					{Version: "1.12.3", Classification: &deprecatedClassification},
+					{Version: "1.13.0", Classification: &supportedClassification},
+				},
+				"1.13.0", true,
+			),
 			Entry("Should find qualifying version - the latest version for the major.",
 				"1.12.2",
 				[]gardencorev1beta1.ExpirableVersion{
