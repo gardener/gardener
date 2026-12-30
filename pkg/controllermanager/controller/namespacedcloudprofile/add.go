@@ -8,10 +8,12 @@ import (
 	"context"
 
 	"github.com/go-logr/logr"
+	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
@@ -45,8 +47,29 @@ func (r *Reconciler) AddToManager(mgr manager.Manager) error {
 		Watches(
 			&gardencorev1beta1.CloudProfile{},
 			handler.EnqueueRequestsFromMapFunc(r.MapCloudProfileToNamespacedCloudProfile(mgr.GetLogger().WithValues("controller", ControllerName))),
+			builder.WithPredicates(r.CloudProfilePredicate()),
 		).
 		Complete(r)
+}
+
+// CloudProfilePredicate returns a predicate that triggers only when a CloudProfile's spec changes.
+func (r *Reconciler) CloudProfilePredicate() predicate.Predicate {
+	return predicate.Funcs{
+		CreateFunc:  func(_ event.CreateEvent) bool { return false },
+		DeleteFunc:  func(_ event.DeleteEvent) bool { return false },
+		GenericFunc: func(_ event.GenericEvent) bool { return false },
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			oldCloudProfile, ok := e.ObjectOld.(*gardencorev1beta1.CloudProfile)
+			if !ok {
+				return false
+			}
+			newCloudProfile, ok := e.ObjectNew.(*gardencorev1beta1.CloudProfile)
+			if !ok {
+				return false
+			}
+			return !apiequality.Semantic.DeepEqual(oldCloudProfile.Spec, newCloudProfile.Spec)
+		},
+	}
 }
 
 // MapCloudProfileToNamespacedCloudProfile is a handler.MapFunc for mapping a core.gardener.cloud/v1beta1.CloudProfile to core.gardener.cloud/v1beta1.NamespacedCloudProfile.

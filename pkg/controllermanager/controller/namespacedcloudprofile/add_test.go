@@ -15,6 +15,8 @@ import (
 	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/gardener/gardener/pkg/api/indexer"
@@ -80,6 +82,48 @@ var _ = Describe("NamespacedCloudProfile controller", func() {
 			Expect(fakeClient.Create(ctx, cloudProfile)).To(Succeed())
 
 			Expect(reconciler.MapCloudProfileToNamespacedCloudProfile(log)(ctx, cloudProfile)).To(BeEmpty())
+		})
+	})
+
+	Describe("#CloudProfilePredicate", func() {
+		var (
+			p            predicate.Predicate
+			cloudProfile *gardencorev1beta1.CloudProfile
+		)
+
+		BeforeEach(func() {
+			reconciler := &namespacedcloudprofilecontroller.Reconciler{}
+			p = reconciler.CloudProfilePredicate()
+			cloudProfile = &gardencorev1beta1.CloudProfile{
+				ObjectMeta: metav1.ObjectMeta{Name: "test-profile"},
+				Spec: gardencorev1beta1.CloudProfileSpec{
+					Type: "local",
+				},
+			}
+		})
+
+		It("should return false for Create, Delete, and Generic events", func() {
+			Expect(p.Create(event.CreateEvent{Object: cloudProfile})).To(BeFalse())
+			Expect(p.Delete(event.DeleteEvent{Object: cloudProfile})).To(BeFalse())
+			Expect(p.Generic(event.GenericEvent{Object: cloudProfile})).To(BeFalse())
+		})
+
+		It("should return false when only status changes", func() {
+			updated := cloudProfile.DeepCopy()
+			updated.Status.Kubernetes = &gardencorev1beta1.KubernetesStatus{
+				Versions: []gardencorev1beta1.ExpirableVersionStatus{
+					{Version: "1.30.0", Classification: gardencorev1beta1.ClassificationSupported},
+				},
+			}
+
+			Expect(p.Update(event.UpdateEvent{ObjectOld: cloudProfile, ObjectNew: updated})).To(BeFalse())
+		})
+
+		It("should return true when spec changes", func() {
+			updated := cloudProfile.DeepCopy()
+			updated.Spec.Kubernetes.Versions = []gardencorev1beta1.ExpirableVersion{{Version: "1.30.0"}}
+
+			Expect(p.Update(event.UpdateEvent{ObjectOld: cloudProfile, ObjectNew: updated})).To(BeTrue())
 		})
 	})
 })
