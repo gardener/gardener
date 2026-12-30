@@ -516,6 +516,41 @@ var _ = Describe("ETCD", func() {
 				err := CreateStorageVersionMigrationResourcesAndWaitForCompletion(timeoutCtx, logger, runtimeAPIReader, runtimeClient, fakeTargetInterface, fakeSecretsManager, kubeAPIServerNamespace, kubeAPIServerDeploymentName, resources, resources, defaultGRs)
 				Expect(err).To(MatchError(ContainSubstring("error while waiting for StorageVersionMigration")))
 			})
+
+			It("should return error with reason and message when migration fails, and delete the failed SVM object", func() {
+				targetClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.ShootScheme).WithInterceptorFuncs(interceptor.Funcs{
+					Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+						if svm, ok := obj.(*storagemigrationv1.StorageVersionMigration); ok {
+							if svm.Name == "gardener-rewrite-secrets" {
+								svm.Status.Conditions = []metav1.Condition{
+									{
+										Type:    string(storagemigrationv1.MigrationFailed),
+										Status:  metav1.ConditionTrue,
+										Reason:  "StorageVersionMigrationFailed",
+										Message: "1/10 not yet migrated. migration encountered unhandled error: ValidatingAdmissionPolicy denied request",
+									},
+								}
+							} else {
+								svm.Status.Conditions = []metav1.Condition{
+									{Type: string(storagemigrationv1.MigrationSucceeded), Status: metav1.ConditionTrue},
+								}
+							}
+						}
+						return c.Create(ctx, obj, opts...)
+					},
+				}).Build()
+				fakeTargetInterface = fakekubernetes.NewClientSetBuilder().WithKubernetes(test.NewClientSetWithDiscovery(nil, fakeDiscoveryClient)).WithClient(targetClient).Build()
+
+				err := CreateStorageVersionMigrationResourcesAndWaitForCompletion(ctx, logger, runtimeAPIReader, runtimeClient, fakeTargetInterface, fakeSecretsManager, kubeAPIServerNamespace, kubeAPIServerDeploymentName, resources, resources, defaultGRs)
+				Expect(err).To(MatchError(And(
+					ContainSubstring(`migration failed for StorageVersionMigration object "gardener-rewrite-secrets"`),
+					ContainSubstring("StorageVersionMigrationFailed"),
+					ContainSubstring("ValidatingAdmissionPolicy denied request"),
+				)))
+
+				failedSVM := &storagemigrationv1.StorageVersionMigration{}
+				Expect(targetClient.Get(ctx, client.ObjectKey{Name: "gardener-rewrite-secrets"}, failedSVM)).To(BeNotFoundError())
+			})
 		})
 	})
 
