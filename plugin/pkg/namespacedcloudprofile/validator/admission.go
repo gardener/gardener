@@ -417,16 +417,15 @@ func (c *validationContext) validateMachineImageOverrides(ctx context.Context, a
 						}
 					}
 
+					extendedFieldErrs := validateNamespacedCloudProfileExtendedMachineImages(imageVersion, imageVersionIndexPath)
 					if !imageVersionAlreadyInNamespacedCloudProfile {
-						allErrs = append(allErrs, validateNamespacedCloudProfileExtendedMachineImages(imageVersion, imageVersionIndexPath)...)
-
-						if len(imageVersion.Lifecycle) == 0 {
-							// Legacy override: still requires an explicit expiration date.
-							if imageVersion.ExpirationDate == nil {
-								allErrs = append(allErrs, field.Invalid(imageVersionIndexPath.Child("expirationDate"), imageVersion.ExpirationDate, fmt.Sprintf("expiration date for version %q must be set", imageVersion.Version)))
-							}
-						} // else: lifecycle classification override is a full replacement, its validity is checked in
-						// validateSimulatedCloudProfileStatusMergeResult using the same rules as a normal CloudProfile.
+						allErrs = append(allErrs, extendedFieldErrs...)
+					}
+					if (!imageVersionAlreadyInNamespacedCloudProfile || len(extendedFieldErrs) == 0) &&
+						len(imageVersion.Lifecycle) == 0 &&
+						imageVersion.ExpirationDate == nil {
+						// Pure override (new or updated): requires an explicit expiration date or lifecycle.
+						allErrs = append(allErrs, field.Invalid(imageVersionIndexPath.Child("expirationDate"), imageVersion.ExpirationDate, fmt.Sprintf("expiration date for version %q must be set", imageVersion.Version)))
 					}
 
 					if attr.GetOperation() == admission.Update && gardencorehelper.VersionIsExpired(imageVersion.ExpirableVersion) {

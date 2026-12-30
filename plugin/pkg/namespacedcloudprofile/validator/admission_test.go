@@ -1105,6 +1105,37 @@ var _ = Describe("Admission", func() {
 				Expect(err).To(MatchError(ContainSubstring("expiration date for version \"1.0.0\" must be set")))
 			})
 
+			It("should fail for updating a NamespacedCloudProfile machine image override to clear its lifecycle without setting an expiration date", func() {
+				DeferCleanup(test.WithFeatureGate(features.DefaultFeatureGate, features.VersionClassificationLifecycle, true))
+				parentCloudProfile.Spec.MachineImages = []gardencorev1beta1.MachineImage{
+					{Name: "test-image", Versions: []gardencorev1beta1.MachineImageVersion{
+						{ExpirableVersion: gardencorev1beta1.ExpirableVersion{Version: "1.0.0"}, CRI: []gardencorev1beta1.CRI{{Name: "containerd"}}},
+					}},
+				}
+				Expect(coreInformerFactory.Core().V1beta1().CloudProfiles().Informer().GetStore().Add(parentCloudProfile)).To(Succeed())
+
+				oldNamespacedCloudProfile := namespacedCloudProfile.DeepCopy()
+				oldNamespacedCloudProfile.Spec.MachineImages = []gardencore.MachineImage{
+					{Name: "test-image", Versions: []gardencore.MachineImageVersion{{
+						ExpirableVersion: gardencore.ExpirableVersion{
+							Version:   "1.0.0",
+							Lifecycle: []gardencore.LifecycleStage{{Classification: gardencore.ClassificationSupported}},
+						},
+					}}},
+				}
+				namespacedCloudProfile.Spec.MachineImages = []gardencore.MachineImage{
+					{Name: "test-image", Versions: []gardencore.MachineImageVersion{{
+						ExpirableVersion: gardencore.ExpirableVersion{Version: "1.0.0"},
+					}}},
+				}
+
+				attrs := admission.NewAttributesRecord(namespacedCloudProfile, oldNamespacedCloudProfile, gardencorev1beta1.Kind("NamespacedCloudProfile").WithVersion("version"), "", namespacedCloudProfile.Name, gardencorev1beta1.Resource("namespacedcloudprofile").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
+
+				err := admissionHandler.Validate(ctx, attrs, nil)
+				Expect(err).To(BeInvalidError())
+				Expect(err).To(MatchError(ContainSubstring("expiration date for version \"1.0.0\" must be set")))
+			})
+
 			It("should succeed for creating a NamespacedCloudProfile that overrides an existing MachineImage version specifying lifecycle", func() {
 				DeferCleanup(test.WithFeatureGate(features.DefaultFeatureGate, features.VersionClassificationLifecycle, true))
 				parentCloudProfile.Spec.MachineImages = []gardencorev1beta1.MachineImage{
