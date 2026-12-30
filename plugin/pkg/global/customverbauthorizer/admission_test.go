@@ -350,57 +350,33 @@ var _ = Describe("customverbauthorizer", func() {
 							Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
 						})
 
-						It("should forbid creating a project with human members if creator!=owner", func() {
+						It("should allow creating a project with human and group members even if creator!=owner", func() {
 							project.Spec.Owner = &owner
 							project.Spec.Members = projectMembersWithHumans
 							attrs = admission.NewAttributesRecord(project, nil, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, userInfo)
-							Expect(admissionHandler.Validate(ctx, attrs, nil)).NotTo(Succeed())
-						})
-
-						It("should forbid creating a project with owner plus additional human members if creator!=owner", func() {
-							project.Spec.Owner = &owner
-							project.Spec.Members = append([]core.ProjectMember{{Subject: owner}}, projectMembersWithHumans...)
-							attrs = admission.NewAttributesRecord(project, nil, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, userInfo)
-							Expect(admissionHandler.Validate(ctx, attrs, nil)).NotTo(Succeed())
-						})
-
-						It("should forbid creating a project with group members if creator!=owner", func() {
-							project.Spec.Owner = &owner
-							project.Spec.Members = []core.ProjectMember{{Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.GroupKind, Name: "baz"}}}
-							attrs = admission.NewAttributesRecord(project, nil, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, userInfo)
-							Expect(admissionHandler.Validate(ctx, attrs, nil)).NotTo(Succeed())
-						})
-
-						It("should forbid creating a project with owner plus additional group members if creator!=owner", func() {
-							project.Spec.Owner = &owner
-							project.Spec.Members = []core.ProjectMember{
-								{Subject: owner},
-								{Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.GroupKind, Name: "baz"}},
-							}
-							attrs = admission.NewAttributesRecord(project, nil, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, userInfo)
-							Expect(admissionHandler.Validate(ctx, attrs, nil)).NotTo(Succeed())
+							Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
 						})
 					})
 
 					Context("UPDATE", func() {
-						It("should allow to add human users (user=owner)", func() {
+						It("should forbid to add human users even when user=owner without manage-members", func() {
 							project.Spec.Owner = &rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: userInfo.GetName()}
 							project.Spec.Members = projectMembersWithoutHumans
 							oldProject := project.DeepCopy()
 							project.Spec.Members = append(projectMembersWithoutHumans, projectMembersWithHumans...)
 
 							attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
-							Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
+							Expect(admissionHandler.Validate(ctx, attrs, nil)).NotTo(Succeed())
 						})
 
-						It("should allow to remove human users (user=owner)", func() {
+						It("should forbid to remove human users even when user=owner without manage-members", func() {
 							project.Spec.Owner = &rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: userInfo.GetName()}
 							project.Spec.Members = projectMembersWithHumans
 							oldProject := project.DeepCopy()
 							project.Spec.Members = projectMembersWithoutHumans
 
 							attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
-							Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
+							Expect(admissionHandler.Validate(ctx, attrs, nil)).NotTo(Succeed())
 						})
 
 						It("should forbid to add human users (user!=owner)", func() {
@@ -462,6 +438,19 @@ var _ = Describe("customverbauthorizer", func() {
 							attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
 							Expect(admissionHandler.Validate(ctx, attrs, nil)).NotTo(Succeed())
 						})
+
+						It("should trigger authorization check when owner member roles are changed", func() {
+							project.Spec.Owner = &owner
+							project.Spec.Members = []core.ProjectMember{{
+								Subject: owner,
+								Roles:   []string{core.ProjectMemberAdmin, core.ProjectMemberOwner, core.ProjectMemberUserAccessManager},
+							}}
+							oldProject := project.DeepCopy()
+							project.Spec.Members[0].Roles = []string{core.ProjectMemberAdmin, core.ProjectMemberOwner}
+
+							attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
+							Expect(admissionHandler.Validate(ctx, attrs, nil)).To(MatchError(ContainSubstring("not allowed to manage human users or groups")))
+						})
 					})
 				})
 			})
@@ -488,17 +477,7 @@ var _ = Describe("customverbauthorizer", func() {
 						Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
 					})
 
-					It("should allow changing the owner for owner", func() {
-						auth.EXPECT().Authorize(ctx, authorizeAttributes).Return(authorizer.DecisionAllow, "", nil)
-						project.Spec.Owner = &rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: userInfo.GetName()}
-						oldProject := project.DeepCopy()
-						project.Spec.Owner = &rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "new-owner"}
-
-						attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
-						Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
-					})
-
-					It("should allow changing the owner for uam user", func() {
+					It("should allow changing the owner when authorized", func() {
 						auth.EXPECT().Authorize(ctx, authorizeAttributes).Return(authorizer.DecisionAllow, "", nil).MinTimes(1).MaxTimes(2)
 
 						project.Spec.Owner = &rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "old-owner"}
@@ -515,6 +494,43 @@ var _ = Describe("customverbauthorizer", func() {
 						project.Spec.Owner = &rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "old-owner"}
 						oldProject := project.DeepCopy()
 						project.Spec.Owner.Name = "new-owner"
+
+						attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
+						Expect(admissionHandler.Validate(ctx, attrs, nil)).To(MatchError(ContainSubstring("not allowed to manage owner")))
+					})
+
+					It("should deny setting the owner on an ownerless project", func() {
+						auth.EXPECT().Authorize(ctx, authorizeAttributes).Return(authorizer.DecisionDeny, "", nil)
+
+						project.Spec.Owner = nil
+						project.Spec.Members = []core.ProjectMember{{
+							Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: userInfo.GetName()},
+							Roles:   []string{core.ProjectMemberAdmin, core.ProjectMemberOwner},
+						}}
+						oldProject := project.DeepCopy()
+						project.Spec.Owner = &rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: userInfo.GetName()}
+						project.Spec.Members = append(project.Spec.Members, core.ProjectMember{
+							Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "other"},
+							Roles:   []string{core.ProjectMemberAdmin},
+						})
+
+						attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
+						Expect(admissionHandler.Validate(ctx, attrs, nil)).To(MatchError(ContainSubstring("not allowed to manage owner")))
+					})
+
+					It("should deny adding human members on an ownerless project", func() {
+						auth.EXPECT().Authorize(ctx, authorizeAttributes).Return(authorizer.DecisionDeny, "", nil)
+
+						project.Spec.Owner = nil
+						project.Spec.Members = []core.ProjectMember{{
+							Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: userInfo.GetName()},
+							Roles:   []string{core.ProjectMemberAdmin},
+						}}
+						oldProject := project.DeepCopy()
+						project.Spec.Members = append(project.Spec.Members, core.ProjectMember{
+							Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "other"},
+							Roles:   []string{core.ProjectMemberAdmin},
+						})
 
 						attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
 						Expect(admissionHandler.Validate(ctx, attrs, nil)).To(MatchError(ContainSubstring("not allowed to manage human users or groups")))
@@ -570,7 +586,7 @@ var _ = Describe("customverbauthorizer", func() {
 						project.Spec.Owner = &rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "new-owner"}
 
 						attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
-						Expect(admissionHandler.Validate(ctx, attrs, nil)).To(MatchError(ContainSubstring("not allowed to manage human users or groups")))
+						Expect(admissionHandler.Validate(ctx, attrs, nil)).To(MatchError(ContainSubstring("not allowed to manage owner")))
 					})
 
 					It("should allow the update when the user is authorized for all changed fields", func() {
