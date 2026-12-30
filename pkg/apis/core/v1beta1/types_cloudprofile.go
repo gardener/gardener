@@ -403,11 +403,6 @@ const (
 // VersionClassification is the logical state of a version.
 type VersionClassification string
 
-// IsActive returns whether the version can be used.
-func (v VersionClassification) IsActive() bool {
-	return v != ClassificationExpired && v != ClassificationUnavailable
-}
-
 const (
 	// ClassificationUnavailable indicates that a version is currently not available and is planned to become available depending on the classification lifecycle.
 	ClassificationUnavailable VersionClassification = "unavailable"
