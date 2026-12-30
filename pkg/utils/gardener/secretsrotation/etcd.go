@@ -133,8 +133,8 @@ func CreateStorageVersionMigrationResourcesAndWaitForCompletion(
 			timeoutCtx, cancel := context.WithTimeout(ctx, StorageVersionMigrationWaitTimeout)
 			defer cancel()
 
-			if err := retry.Until(timeoutCtx, StorageVersionMigrationRetryInterval, func(ctx context.Context) (bool, error) {
-				if err := clientSet.Client().Get(ctx, client.ObjectKeyFromObject(svm), svm); err != nil {
+			if err := retry.Until(timeoutCtx, StorageVersionMigrationRetryInterval, func(retryCtx context.Context) (bool, error) {
+				if err := clientSet.Client().Get(retryCtx, client.ObjectKeyFromObject(svm), svm); err != nil {
 					return retry.MinorError(fmt.Errorf("failed getting StorageVersionMigration object %q: %w", name, err))
 				}
 
@@ -147,8 +147,12 @@ func CreateStorageVersionMigrationResourcesAndWaitForCompletion(
 					return retry.MinorError(fmt.Errorf("migration still in progress for StorageVersionMigration object %q", name))
 				}
 
-				if meta.IsStatusConditionTrue(svm.Status.Conditions, string(storagemigrationv1.MigrationFailed)) {
-					return retry.SevereError(fmt.Errorf("migration failed for StorageVersionMigration object %q", name))
+				if cond := meta.FindStatusCondition(svm.Status.Conditions, string(storagemigrationv1.MigrationFailed)); cond != nil && cond.Status == metav1.ConditionTrue {
+					log.Info("Deleting failed StorageVersionMigration object", "storageVersionMigration", client.ObjectKeyFromObject(svm))
+					if deleteErr := clientSet.Client().Delete(ctx, svm); client.IgnoreNotFound(deleteErr) != nil {
+						log.Error(deleteErr, "Failed to delete failed StorageVersionMigration object", "storageVersionMigration", client.ObjectKeyFromObject(svm))
+					}
+					return retry.SevereError(fmt.Errorf("migration failed for StorageVersionMigration object %q (reason: %s): %s", name, cond.Reason, cond.Message))
 				}
 
 				return retry.MinorError(fmt.Errorf("waiting for StorageVersionMigration object %q to start", name))
