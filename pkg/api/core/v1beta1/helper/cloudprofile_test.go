@@ -1040,6 +1040,14 @@ var _ = Describe("CloudProfile Helper", func() {
 				},
 				"", false,
 			),
+			Entry("Update a deprecated current version to a newer deprecated patch when no supported target qualifies",
+				"1.12.2",
+				[]gardencorev1beta1.ExpirableVersion{
+					{Version: "1.12.2", Classification: &deprecatedClassification},
+					{Version: "1.12.3", Classification: &deprecatedClassification},
+				},
+				"1.12.3", true,
+			),
 			Entry("Stay on a preview current version instead of updating to a deprecated patch",
 				"1.12.2",
 				[]gardencorev1beta1.ExpirableVersion{
@@ -1141,6 +1149,15 @@ var _ = Describe("CloudProfile Helper", func() {
 				Expect(foundVersion).To(Equal(qualifyingVersionFound))
 				Expect(newVersion).To(Equal(expectedVersion))
 			},
+			Entry("Stay on a supported current version when newer minors are deprecated or preview",
+				"2150.15.0",
+				[]gardencorev1beta1.ExpirableVersion{
+					{Version: "1.15.0", Classification: &supportedClassification},
+					{Version: "1.18.0", Classification: &deprecatedClassification},
+					{Version: "1.19.0", Classification: &previewClassification},
+				},
+				"", false,
+			),
 			Entry("Skip a deprecated patch of a supported current version and select a supported higher minor",
 				"1.12.2",
 				[]gardencorev1beta1.ExpirableVersion{
