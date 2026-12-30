@@ -441,8 +441,9 @@ var _ = Describe("CloudProfile Validation Tests ", func() {
 						errorList := ValidateCloudProfile(cloudProfile)
 
 						Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
-							"Type":  Equal(field.ErrorTypeInvalid),
-							"Field": Equal("spec.kubernetes.versions[].lifecycle"),
+							"Type":     Equal(field.ErrorTypeInvalid),
+							"Field":    Equal("spec.kubernetes.versions[].lifecycle"),
+							"BadValue": Equal(cloudProfile.Spec.Kubernetes.Versions[1].Lifecycle),
 						}))))
 					})
 
