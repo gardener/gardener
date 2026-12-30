@@ -630,7 +630,7 @@ func validateAuditWebhook(webhook *operatorv1alpha1.AuditWebhook, fldPath *field
 		maxEventSize = *webhook.TruncateMaxEventSize
 	}
 
-	// The kube-apiserver validates the truncation options unconditionally as soon as the audit webhook is enabled,
+	// The apiserver validates the truncation options unconditionally as soon as the audit webhook is enabled,
 	// i.e. independently of whether the truncation itself is enabled.
 	if maxBatchSize < maxEventSize {
 		invalidPath := fldPath.Child("truncateMaxBatchSize")
