@@ -1140,6 +1140,7 @@ var _ = Describe("validator", func() {
 
 					err := admissionHandler.Validate(context.TODO(), attrs, nil)
 
+					Expect(err).To(BeForbiddenError())
 					Expect(err).To(MatchError(ContainSubstring("newly referenced cloud profile does not contain the machine image version \"gardenlinux@1592.1.0-dev\" currently in use by worker \"testing\"")))
 				})
 			})

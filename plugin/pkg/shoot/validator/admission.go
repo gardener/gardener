@@ -284,7 +284,7 @@ func (v *ValidateShoot) Validate(ctx context.Context, a admission.Attributes, _ 
 	}
 
 	if err := gardenerutils.ValidateCloudProfileChanges(v.cloudProfileLister, v.namespacedCloudProfileLister, shoot, oldShoot); err != nil {
-		return err
+		return admission.NewForbidden(a, err)
 	}
 
 	var seed *gardencorev1beta1.Seed

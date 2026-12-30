@@ -178,12 +178,12 @@ func (v *ValidateNamespacedCloudProfile) Validate(ctx context.Context, a admissi
 	}
 
 	if err := validationContext.validateKubernetesVersionOverrides(a); err != nil {
-		return err
+		return admission.NewForbidden(a, err)
 	}
 	if err := validationContext.validateMachineImageOverrides(ctx, a); err != nil {
 		return err
 	}
-	mergedStatus, err := validationContext.validateSimulatedCloudProfileStatusMergeResult()
+	mergedStatus, err := validationContext.validateSimulatedCloudProfileStatusMergeResult(a)
 	if err != nil {
 		return err
 	}
@@ -468,7 +468,10 @@ func (c *validationContext) validateMachineImageOverrides(ctx context.Context, a
 			}
 		}
 	}
-	return allErrs.ToAggregate()
+	if len(allErrs) > 0 {
+		return apierrors.NewInvalid(attr.GetKind().GroupKind(), c.namespacedCloudProfile.Name, allErrs)
+	}
+	return nil
 }
 
 func validateNamespacedCloudProfileExtendedMachineImages(machineVersion gardencore.MachineImageVersion, versionsPath *field.Path) field.ErrorList {
@@ -496,14 +499,14 @@ func validateNamespacedCloudProfileExtendedMachineImages(machineVersion gardenco
 	return allErrs
 }
 
-func (c *validationContext) validateSimulatedCloudProfileStatusMergeResult() (*gardencorev1beta1.NamespacedCloudProfileStatus, error) {
+func (c *validationContext) validateSimulatedCloudProfileStatusMergeResult(attr admission.Attributes) (*gardencorev1beta1.NamespacedCloudProfileStatus, error) {
 	namespacedCloudProfile := &gardencorev1beta1.NamespacedCloudProfile{}
 	if err := gardencoreapi.Scheme.Convert(c.namespacedCloudProfile, namespacedCloudProfile, nil); err != nil {
-		return nil, err
+		return nil, apierrors.NewInternalError(err)
 	}
 	resultStatus, errs := ValidateSimulatedNamespacedCloudProfileStatus(c.parentCloudProfile, namespacedCloudProfile)
 	if len(errs) > 0 {
-		return nil, fmt.Errorf("error while validating merged NamespacedCloudProfile: %+v", errs)
+		return nil, admission.NewForbidden(attr, fmt.Errorf("error while validating merged NamespacedCloudProfile: %+v", errs))
 	}
 	return resultStatus, nil
 }
