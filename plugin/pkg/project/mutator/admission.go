@@ -13,10 +13,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apiserver/pkg/admission"
 
-	"github.com/gardener/gardener/pkg/api/core/helper"
 	gardencore "github.com/gardener/gardener/pkg/apis/core"
 	plugin "github.com/gardener/gardener/plugin/pkg"
-	"github.com/gardener/gardener/plugin/pkg/utils"
 )
 
 // Register registers a plugin.
@@ -33,7 +31,7 @@ type handler struct {
 // New creates a new handler admission plugin.
 func New() *handler {
 	return &handler{
-		Handler: admission.NewHandler(admission.Create, admission.Update),
+		Handler: admission.NewHandler(admission.Create),
 	}
 }
 
@@ -50,21 +48,17 @@ func (v *handler) Admit(_ context.Context, a admission.Attributes, _ admission.O
 		return nil
 	}
 
+	if a.GetOperation() != admission.Create {
+		return nil
+	}
+
 	// Convert object to Project
 	project, ok := a.GetObject().(*gardencore.Project)
 	if !ok {
 		return apierrors.NewBadRequest("could not convert object to Project")
 	}
 
-	if utils.SkipVerification(a.GetOperation(), project.ObjectMeta) {
-		return nil
-	}
-
-	if a.GetOperation() == admission.Create {
-		ensureProjectOwner(project, a.GetUserInfo().GetName())
-	}
-
-	helper.NormalizeProjectOwner(project)
+	ensureProjectOwner(project, a.GetUserInfo().GetName())
 
 	return nil
 }

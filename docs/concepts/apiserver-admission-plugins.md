@@ -169,13 +169,11 @@ It primarily validates if the referenced parent `CloudProfile` exists in the sys
 
 **Type**: Mutating. **Enabled by default**: Yes.
 
-This admission controller reacts on `CREATE` and `UPDATE` operations for `Project`s.
+This admission controller reacts on `CREATE` operations for `Project`s.
 
 When the project specification is initialized during creation:
 - `.spec.createdBy` is set to the user creating the project.
-- `.spec.owner` defaults to the value of `.spec.createdBy` if it is not specified.
-
-During subsequent updates, it ensures that the project owner is included in the `.spec.members` list.
+- `.spec.owner` defaults to the member with the `owner` role, or to `.spec.createdBy` if none is specified.
 
 ## `ResourceQuota`
 

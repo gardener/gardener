@@ -21,6 +21,7 @@ import (
 
 	"github.com/gardener/gardener/pkg/apis/core"
 	"github.com/gardener/gardener/pkg/apis/core/v1beta1"
+	projectregistry "github.com/gardener/gardener/pkg/apiserver/registry/core/project"
 	gardencoreinformers "github.com/gardener/gardener/pkg/client/core/informers/externalversions"
 	. "github.com/gardener/gardener/plugin/pkg/global/customverbauthorizer"
 	projectmutator "github.com/gardener/gardener/plugin/pkg/project/mutator"
@@ -1055,8 +1056,8 @@ var _ = Describe("customverbauthorizer", func() {
 	})
 })
 
-// projectMutatingAuthorizer models the admission order: Project mutation runs
-// before the CustomVerbAuthorizer validates the normalized new object.
+// projectMutatingAuthorizer models the admission order: ProjectMutator and the
+// Project storage strategy run before CustomVerbAuthorizer validates the normalized new object.
 type projectMutatingAuthorizer struct {
 	*CustomVerbAuthorizer
 }
@@ -1064,6 +1065,14 @@ type projectMutatingAuthorizer struct {
 func (a *projectMutatingAuthorizer) Validate(ctx context.Context, attrs admission.Attributes, interfaces admission.ObjectInterfaces) error {
 	if err := projectmutator.New().Admit(ctx, attrs, interfaces); err != nil {
 		return err
+	}
+	if attrs.GetKind().GroupKind() == core.Kind("Project") && attrs.GetSubresource() == "" {
+		switch attrs.GetOperation() {
+		case admission.Create:
+			projectregistry.Strategy.PrepareForCreate(ctx, attrs.GetObject())
+		case admission.Update:
+			projectregistry.Strategy.PrepareForUpdate(ctx, attrs.GetObject(), attrs.GetOldObject())
+		}
 	}
 	return a.CustomVerbAuthorizer.Validate(ctx, attrs, interfaces)
 }
