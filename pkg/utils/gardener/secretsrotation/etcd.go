@@ -14,7 +14,6 @@ import (
 	"golang.org/x/time/rate"
 	appsv1 "k8s.io/api/apps/v1"
 	storagemigrationv1 "k8s.io/api/storagemigration/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
@@ -115,18 +114,6 @@ func CreateStorageVersionMigrationResourcesAndWaitForCompletion(
 		svm := &storagemigrationv1.StorageVersionMigration{ObjectMeta: metav1.ObjectMeta{Name: name}}
 
 		fns = append(fns, func(ctx context.Context) error {
-			if err := clientSet.Client().Get(ctx, client.ObjectKeyFromObject(svm), svm); err == nil {
-				if meta.IsStatusConditionTrue(svm.Status.Conditions, string(storagemigrationv1.MigrationFailed)) {
-					log.Info("Deleting failed StorageVersionMigration object so it can be recreated", "storageVersionMigration", client.ObjectKeyFromObject(svm))
-					if err := clientSet.Client().Delete(ctx, svm); client.IgnoreNotFound(err) != nil {
-						return fmt.Errorf("error while deleting failed StorageVersionMigration object %q: %w", name, err)
-					}
-					svm = &storagemigrationv1.StorageVersionMigration{ObjectMeta: metav1.ObjectMeta{Name: name}}
-				}
-			} else if !apierrors.IsNotFound(err) {
-				return fmt.Errorf("error while getting StorageVersionMigration object %q: %w", name, err)
-			}
-
 			if _, err := controllerutils.GetAndCreateOrMergePatch(ctx, clientSet.Client(), svm, func() error {
 				metav1.SetMetaDataLabel(&svm.ObjectMeta, labelKeyRotationKeyName, etcdEncryptionKeySecret.Name)
 
