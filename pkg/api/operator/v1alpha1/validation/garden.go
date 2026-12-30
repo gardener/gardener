@@ -641,7 +641,7 @@ func validateAuditWebhook(webhook *operatorv1alpha1.AuditWebhook, fldPath *field
 			invalidValue = maxEventSize
 		}
 
-		message := fmt.Sprintf("must be greater than or equal to the effective max event size %d (the effective max batch size is %d)", maxEventSize, maxBatchSize)
+		message := fmt.Sprintf("max batch size must be greater than or equal to the effective max event size %d (the effective max batch size is %d)", maxEventSize, maxBatchSize)
 		if webhook.TruncateMaxBatchSize == nil {
 			message += fmt.Sprintf("; the effective max batch size is the default of the kube-apiserver (%d) because truncateMaxBatchSize is not set", defaults.TruncateConfig.MaxBatchSize)
 		}
