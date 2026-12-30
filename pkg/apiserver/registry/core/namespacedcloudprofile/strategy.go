@@ -11,12 +11,14 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/apiserver/pkg/storage/names"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/utils/ptr"
 
 	"github.com/gardener/gardener/pkg/api"
 	"github.com/gardener/gardener/pkg/api/core/helper"
 	"github.com/gardener/gardener/pkg/api/core/validation"
 	"github.com/gardener/gardener/pkg/apis/core"
+	"github.com/gardener/gardener/pkg/features"
 	"github.com/gardener/gardener/pkg/utils"
 	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
 )
@@ -106,6 +108,8 @@ func dropExpiredVersions(newProfile, oldProfile *core.NamespacedCloudProfile) {
 
 // dropExpiredKubernetesVersions drops expired Kubernetes versions that are not already present in the NamespacedCloudProfile.
 func dropExpiredKubernetesVersions(newProfile, oldProfile *core.NamespacedCloudProfile) {
+	lifecycleEnabled := utilfeature.DefaultFeatureGate.Enabled(features.VersionClassificationLifecycle)
+
 	var existingKubernetesVersions map[string]core.ExpirableVersion
 	if oldProfile != nil && oldProfile.Spec.Kubernetes != nil {
 		existingKubernetesVersions = utils.CreateMapFromSlice(oldProfile.Spec.Kubernetes.Versions, func(v core.ExpirableVersion) string { return v.Version })
@@ -115,6 +119,7 @@ func dropExpiredKubernetesVersions(newProfile, oldProfile *core.NamespacedCloudP
 
 		for _, version := range newProfile.Spec.Kubernetes.Versions {
 			if _, exists := existingKubernetesVersions[version.Version]; !exists &&
+				(len(version.Lifecycle) == 0 || lifecycleEnabled) &&
 				helper.VersionIsExpired(version) {
 				continue
 			}
@@ -127,6 +132,8 @@ func dropExpiredKubernetesVersions(newProfile, oldProfile *core.NamespacedCloudP
 
 // dropExpiredMachineImageVersions drops expired MachineImage versions that are not already present in the NamespacedCloudProfile.
 func dropExpiredMachineImageVersions(newProfile, oldProfile *core.NamespacedCloudProfile) {
+	lifecycleEnabled := utilfeature.DefaultFeatureGate.Enabled(features.VersionClassificationLifecycle)
+
 	var existingMachineImages []core.MachineImage
 	if oldProfile != nil {
 		existingMachineImages = oldProfile.Spec.MachineImages
@@ -138,6 +145,7 @@ func dropExpiredMachineImageVersions(newProfile, oldProfile *core.NamespacedClou
 
 		for _, version := range machineImage.Versions {
 			if _, exists := existingMachineImageVersions.GetImageVersion(machineImage.Name, version.Version); !exists &&
+				(len(version.Lifecycle) == 0 || lifecycleEnabled) &&
 				helper.VersionIsExpired(version.ExpirableVersion) {
 				continue
 			}

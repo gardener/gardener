@@ -10,11 +10,13 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/apiserver/pkg/storage/names"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
 
 	"github.com/gardener/gardener/pkg/api"
 	gardencorehelper "github.com/gardener/gardener/pkg/api/core/helper"
 	"github.com/gardener/gardener/pkg/api/core/validation"
 	"github.com/gardener/gardener/pkg/apis/core"
+	"github.com/gardener/gardener/pkg/features"
 	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
 )
 
@@ -97,10 +99,12 @@ func (cloudProfileStatusStrategy) ValidateUpdate(_ context.Context, newObj, oldO
 }
 
 func dropExpiredVersions(cloudProfile *core.CloudProfile) {
+	lifecycleEnabled := utilfeature.DefaultFeatureGate.Enabled(features.VersionClassificationLifecycle)
+
 	var validKubernetesVersions []core.ExpirableVersion
 
 	for _, version := range cloudProfile.Spec.Kubernetes.Versions {
-		if gardencorehelper.VersionIsExpired(version) {
+		if (len(version.Lifecycle) == 0 || lifecycleEnabled) && gardencorehelper.VersionIsExpired(version) {
 			continue
 		}
 		validKubernetesVersions = append(validKubernetesVersions, version)
@@ -112,7 +116,7 @@ func dropExpiredVersions(cloudProfile *core.CloudProfile) {
 		var validMachineImageVersions []core.MachineImageVersion
 
 		for _, version := range machineImage.Versions {
-			if gardencorehelper.VersionIsExpired(version.ExpirableVersion) {
+			if (len(version.Lifecycle) == 0 || lifecycleEnabled) && gardencorehelper.VersionIsExpired(version.ExpirableVersion) {
 				continue
 			}
 			validMachineImageVersions = append(validMachineImageVersions, version)

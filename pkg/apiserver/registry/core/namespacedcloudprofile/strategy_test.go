@@ -16,6 +16,8 @@ import (
 
 	"github.com/gardener/gardener/pkg/apis/core"
 	"github.com/gardener/gardener/pkg/apiserver/registry/core/namespacedcloudprofile"
+	"github.com/gardener/gardener/pkg/features"
+	"github.com/gardener/gardener/pkg/utils/test"
 )
 
 var _ = Describe("Strategy", func() {
@@ -35,6 +37,7 @@ var _ = Describe("Strategy", func() {
 	)
 
 	BeforeEach(func() {
+		DeferCleanup(test.WithFeatureGate(features.DefaultFeatureGate, features.VersionClassificationLifecycle, true))
 		strategy = namespacedcloudprofile.Strategy
 
 		validExpirationDate1 = &metav1.Time{Time: time.Now().Add(144 * time.Hour)}
@@ -247,6 +250,29 @@ var _ = Describe("Strategy", func() {
 			Entry("only kubernetes set", true, false),
 			Entry("both kubernetes and machineImages set", true, true),
 		)
+
+		It("should not drop expired lifecycle versions when VersionClassificationLifecycle feature gate is disabled", func() {
+			DeferCleanup(test.WithFeatureGate(features.DefaultFeatureGate, features.VersionClassificationLifecycle, false))
+			namespacedCloudProfile.Spec.Kubernetes = kubernetesSettings
+			namespacedCloudProfile.Spec.MachineImages = machineImages
+
+			strategy.PrepareForCreate(ctx, namespacedCloudProfile)
+
+			Expect(namespacedCloudProfile.Spec.Kubernetes.Versions).To(ContainElement(MatchFields(IgnoreExtras, Fields{
+				"Version": Equal("1.24.6"),
+			})))
+			Expect(namespacedCloudProfile.Spec.Kubernetes.Versions).NotTo(ContainElement(MatchFields(IgnoreExtras, Fields{
+				"Version": Equal("1.24.8"),
+			})))
+			Expect(namespacedCloudProfile.Spec.MachineImages).To(ContainElement(MatchFields(IgnoreExtras, Fields{
+				"Name": Equal("machineImage3"),
+				"Versions": ContainElement(MatchFields(IgnoreExtras, Fields{
+					"ExpirableVersion": MatchFields(IgnoreExtras, Fields{
+						"Version": Equal("1.1.8"),
+					}),
+				})),
+			})))
+		})
 
 		It("should drop empty machine image entries from NamespacedCloudProfile after dropping expired versions", func() {
 			namespacedCloudProfile.Spec.MachineImages = []core.MachineImage{

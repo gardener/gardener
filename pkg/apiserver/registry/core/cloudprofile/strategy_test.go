@@ -16,6 +16,8 @@ import (
 
 	"github.com/gardener/gardener/pkg/apis/core"
 	"github.com/gardener/gardener/pkg/apiserver/registry/core/cloudprofile"
+	"github.com/gardener/gardener/pkg/features"
+	"github.com/gardener/gardener/pkg/utils/test"
 )
 
 var _ = Describe("Strategy", func() {
@@ -176,6 +178,7 @@ var _ = Describe("Strategy", func() {
 		})
 
 		It("should drop expired Kubernetes and MachineImage versions from the CloudProfile", func() {
+			DeferCleanup(test.WithFeatureGate(features.DefaultFeatureGate, features.VersionClassificationLifecycle, true))
 			cloudProfile.Spec.Kubernetes = kubernetesSettings
 			cloudProfile.Spec.MachineImages = machineImages
 
@@ -233,6 +236,29 @@ var _ = Describe("Strategy", func() {
 					)),
 				}),
 			))
+		})
+
+		It("should not drop expired lifecycle versions when VersionClassificationLifecycle feature gate is disabled", func() {
+			DeferCleanup(test.WithFeatureGate(features.DefaultFeatureGate, features.VersionClassificationLifecycle, false))
+			cloudProfile.Spec.Kubernetes = kubernetesSettings
+			cloudProfile.Spec.MachineImages = machineImages
+
+			strategy.PrepareForCreate(ctx, cloudProfile)
+
+			Expect(cloudProfile.Spec.Kubernetes.Versions).To(ContainElement(MatchFields(IgnoreExtras, Fields{
+				"Version": Equal("1.24.6"),
+			})))
+			Expect(cloudProfile.Spec.Kubernetes.Versions).NotTo(ContainElement(MatchFields(IgnoreExtras, Fields{
+				"Version": Equal("1.24.8"),
+			})))
+			Expect(cloudProfile.Spec.MachineImages).To(ContainElement(MatchFields(IgnoreExtras, Fields{
+				"Name": Equal("machineImage3"),
+				"Versions": ContainElement(MatchFields(IgnoreExtras, Fields{
+					"ExpirableVersion": MatchFields(IgnoreExtras, Fields{
+						"Version": Equal("1.1.8"),
+					}),
+				})),
+			})))
 		})
 	})
 
