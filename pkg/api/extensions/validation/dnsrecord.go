@@ -48,20 +48,14 @@ func ValidateDNSRecordSpec(spec *extensionsv1alpha1.DNSRecordSpec, namespace str
 		allErrs = append(allErrs, field.Required(fldPath.Child("type"), "field is required"))
 	}
 
+	allErrs = append(allErrs, validateSecretRef(spec.SecretRef, namespace, fldPath.Child("secretRef"))...)
+
 	if spec.Region != nil && len(*spec.Region) == 0 {
 		allErrs = append(allErrs, field.Invalid(fldPath.Child("region"), *spec.Region, "field cannot be empty if specified"))
 	}
 
 	if spec.Zone != nil && len(*spec.Zone) == 0 {
 		allErrs = append(allErrs, field.Invalid(fldPath.Child("zone"), *spec.Zone, "field cannot be empty if specified"))
-	}
-
-	if len(spec.SecretRef.Name) == 0 {
-		allErrs = append(allErrs, field.Required(fldPath.Child("secretRef", "name"), "field is required"))
-	}
-
-	if namespace != spec.SecretRef.Namespace {
-		allErrs = append(allErrs, field.Invalid(fldPath.Child("secretRef", "namespace"), spec.SecretRef.Namespace, "must match the namespace of the DNSRecord"))
 	}
 
 	// This will return FieldValueRequired for an empty spec.Name

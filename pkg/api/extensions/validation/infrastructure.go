@@ -44,16 +44,10 @@ func ValidateInfrastructureSpec(spec *extensionsv1alpha1.InfrastructureSpec, nam
 		allErrs = append(allErrs, field.Required(fldPath.Child("type"), "field is required"))
 	}
 
+	allErrs = append(allErrs, validateSecretRef(spec.SecretRef, namespace, fldPath.Child("secretRef"))...)
+
 	if len(spec.Region) == 0 {
 		allErrs = append(allErrs, field.Required(fldPath.Child("region"), "field is required"))
-	}
-
-	if len(spec.SecretRef.Name) == 0 {
-		allErrs = append(allErrs, field.Required(fldPath.Child("secretRef", "name"), "field is required"))
-	}
-
-	if namespace != spec.SecretRef.Namespace {
-		allErrs = append(allErrs, field.Invalid(fldPath.Child("secretRef", "namespace"), spec.SecretRef.Namespace, "must match the namespace of the Infrastructure"))
 	}
 
 	return allErrs

@@ -60,6 +60,9 @@ var _ = Describe("ControlPlane validation tests", func() {
 			})), PointTo(MatchFields(IgnoreExtras, Fields{
 				"Type":  Equal(field.ErrorTypeRequired),
 				"Field": Equal("spec.secretRef.name"),
+			})), PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":  Equal(field.ErrorTypeRequired),
+				"Field": Equal("spec.secretRef.namespace"),
 			}))))
 		})
 
@@ -67,6 +70,17 @@ var _ = Describe("ControlPlane validation tests", func() {
 			errorList := ValidateControlPlane(cp)
 
 			Expect(errorList).To(BeEmpty())
+		})
+
+		It("should forbid an empty secretRef namespace", func() {
+			cp.Spec.SecretRef.Namespace = ""
+
+			errorList := ValidateControlPlane(cp)
+
+			Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":  Equal(field.ErrorTypeRequired),
+				"Field": Equal("spec.secretRef.namespace"),
+			}))))
 		})
 
 		It("should forbid the secretRef namespace to not match the ControlPlane namespace", func() {
@@ -114,6 +128,28 @@ var _ = Describe("ControlPlane validation tests", func() {
 				"Type":  Equal(field.ErrorTypeInvalid),
 				"Field": Equal("spec.region"),
 			}))))
+		})
+
+		It("should prevent updating the secretRef namespace to a different namespace", func() {
+			newControlPlane := prepareControlPlaneForUpdate(cp)
+			newControlPlane.Spec.SecretRef.Namespace = "some-other-namespace"
+
+			errorList := ValidateControlPlaneUpdate(newControlPlane, cp)
+
+			Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":  Equal(field.ErrorTypeInvalid),
+				"Field": Equal("spec.secretRef.namespace"),
+			}))))
+		})
+
+		It("should allow updating the secretRef namespace to match the ControlPlane namespace", func() {
+			cp.Spec.SecretRef.Namespace = "some-other-namespace"
+			newControlPlane := prepareControlPlaneForUpdate(cp)
+			newControlPlane.Spec.SecretRef.Namespace = cp.Namespace
+
+			errorList := ValidateControlPlaneUpdate(newControlPlane, cp)
+
+			Expect(errorList).To(BeEmpty())
 		})
 
 		It("should allow updating the name of the referenced secret, the provider config, or the infrastructure provider status", func() {

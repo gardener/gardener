@@ -58,6 +58,9 @@ var _ = Describe("DNSRecord validation tests", func() {
 				"Field": Equal("spec.secretRef.name"),
 			})), PointTo(MatchFields(IgnoreExtras, Fields{
 				"Type":  Equal(field.ErrorTypeRequired),
+				"Field": Equal("spec.secretRef.namespace"),
+			})), PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":  Equal(field.ErrorTypeRequired),
 				"Field": Equal("spec.name"),
 			})), PointTo(MatchFields(IgnoreExtras, Fields{
 				"Type":  Equal(field.ErrorTypeNotSupported),
@@ -229,6 +232,17 @@ var _ = Describe("DNSRecord validation tests", func() {
 			Expect(errorList).To(BeEmpty())
 		})
 
+		It("should forbid an empty secretRef namespace", func() {
+			dns.Spec.SecretRef.Namespace = ""
+
+			errorList := ValidateDNSRecord(dns)
+
+			Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":  Equal(field.ErrorTypeRequired),
+				"Field": Equal("spec.secretRef.namespace"),
+			}))))
+		})
+
 		It("should forbid the secretRef namespace to not match the DNSRecord namespace", func() {
 			dns.Spec.SecretRef.Namespace = "some-other-namespace"
 
@@ -277,6 +291,28 @@ var _ = Describe("DNSRecord validation tests", func() {
 				"Type":  Equal(field.ErrorTypeInvalid),
 				"Field": Equal("spec.recordType"),
 			}))))
+		})
+
+		It("should prevent updating the secretRef namespace to a different namespace", func() {
+			newDNSRecord := prepareDNSRecordForUpdate(dns)
+			newDNSRecord.Spec.SecretRef.Namespace = "some-other-namespace"
+
+			errorList := ValidateDNSRecordUpdate(newDNSRecord, dns)
+
+			Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":  Equal(field.ErrorTypeInvalid),
+				"Field": Equal("spec.secretRef.namespace"),
+			}))))
+		})
+
+		It("should allow updating the secretRef namespace to match the DNSRecord namespace", func() {
+			dns.Spec.SecretRef.Namespace = "some-other-namespace"
+			newDNSRecord := prepareDNSRecordForUpdate(dns)
+			newDNSRecord.Spec.SecretRef.Namespace = dns.Namespace
+
+			errorList := ValidateDNSRecordUpdate(newDNSRecord, dns)
+
+			Expect(errorList).To(BeEmpty())
 		})
 
 		It("should allow updating everything else", func() {

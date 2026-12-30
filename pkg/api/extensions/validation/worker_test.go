@@ -72,6 +72,9 @@ var _ = Describe("Worker validation tests", func() {
 			})), PointTo(MatchFields(IgnoreExtras, Fields{
 				"Type":  Equal(field.ErrorTypeRequired),
 				"Field": Equal("spec.secretRef.name"),
+			})), PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":  Equal(field.ErrorTypeRequired),
+				"Field": Equal("spec.secretRef.namespace"),
 			}))))
 		})
 
@@ -117,6 +120,17 @@ var _ = Describe("Worker validation tests", func() {
 			errorList := ValidateWorker(worker)
 
 			Expect(errorList).To(BeEmpty())
+		})
+
+		It("should forbid an empty secretRef namespace", func() {
+			worker.Spec.SecretRef.Namespace = ""
+
+			errorList := ValidateWorker(worker)
+
+			Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":  Equal(field.ErrorTypeRequired),
+				"Field": Equal("spec.secretRef.namespace"),
+			}))))
 		})
 
 		It("should forbid the secretRef namespace to not match the Worker namespace", func() {
@@ -180,6 +194,28 @@ var _ = Describe("Worker validation tests", func() {
 		It("should allow updating architecture to valid architecture", func() {
 			newWorker := prepareWorkerForUpdate(worker)
 			newWorker.Spec.Pools[0].Architecture = new("arm64")
+
+			errorList := ValidateWorkerUpdate(newWorker, worker)
+
+			Expect(errorList).To(BeEmpty())
+		})
+
+		It("should prevent updating the secretRef namespace to a different namespace", func() {
+			newWorker := prepareWorkerForUpdate(worker)
+			newWorker.Spec.SecretRef.Namespace = "some-other-namespace"
+
+			errorList := ValidateWorkerUpdate(newWorker, worker)
+
+			Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":  Equal(field.ErrorTypeInvalid),
+				"Field": Equal("spec.secretRef.namespace"),
+			}))))
+		})
+
+		It("should allow updating the secretRef namespace to match the Worker namespace", func() {
+			worker.Spec.SecretRef.Namespace = "some-other-namespace"
+			newWorker := prepareWorkerForUpdate(worker)
+			newWorker.Spec.SecretRef.Namespace = worker.Namespace
 
 			errorList := ValidateWorkerUpdate(newWorker, worker)
 
