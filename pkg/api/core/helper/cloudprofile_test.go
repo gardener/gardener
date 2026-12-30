@@ -220,6 +220,23 @@ var _ = Describe("CloudProfile Helper", func() {
 				Expect(CurrentLifecycleClassification(version)).To(Equal(core.ClassificationExpired))
 				Expect(VersionIsActive(version)).To(BeFalse())
 			})
+
+			It("should activate a stage when startTime equals now", func() {
+				version := core.ExpirableVersion{
+					Version: "1.33.0",
+					Lifecycle: []core.LifecycleStage{
+						{
+							Classification: core.ClassificationPreview,
+							StartTime:      new(metav1.NewTime(now.Add(-1 * time.Hour))),
+						},
+						{
+							Classification: core.ClassificationSupported,
+							StartTime:      new(metav1.NewTime(now)),
+						},
+					},
+				}
+				Expect(CurrentLifecycleClassificationAt(version, now)).To(Equal(core.ClassificationSupported))
+			})
 		})
 	})
 

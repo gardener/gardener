@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/go-logr/logr"
 	corev1 "k8s.io/api/core/v1"
@@ -76,7 +77,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 	}
 
 	now := r.Clock.Now()
-	if err := mergeAndPatchCloudProfile(ctx, r.Client, namespacedCloudProfile, parentCloudProfile); err != nil {
+	if err := mergeAndPatchCloudProfile(ctx, r.Client, namespacedCloudProfile, parentCloudProfile, now); err != nil {
 		return reconcile.Result{}, err
 	}
 
@@ -117,11 +118,11 @@ func (r *Reconciler) delete(ctx context.Context, log logr.Logger, namespacedClou
 	return reconcile.Result{}, fmt.Errorf("%s", message)
 }
 
-func mergeAndPatchCloudProfile(ctx context.Context, c client.Client, namespacedCloudProfile *gardencorev1beta1.NamespacedCloudProfile, parentCloudProfile *gardencorev1beta1.CloudProfile) error {
+func mergeAndPatchCloudProfile(ctx context.Context, c client.Client, namespacedCloudProfile *gardencorev1beta1.NamespacedCloudProfile, parentCloudProfile *gardencorev1beta1.CloudProfile, now time.Time) error {
 	old := namespacedCloudProfile.DeepCopy()
 
 	MergeCloudProfiles(namespacedCloudProfile, parentCloudProfile)
-	namespacedCloudProfile.Status.CloudProfileStatus = v1beta1helper.CalculateCloudProfileStatus(&namespacedCloudProfile.Status.CloudProfileSpec)
+	namespacedCloudProfile.Status.CloudProfileStatus = v1beta1helper.CalculateCloudProfileStatus(&namespacedCloudProfile.Status.CloudProfileSpec, now)
 	namespacedCloudProfile.Status.ObservedGeneration = namespacedCloudProfile.Generation
 
 	if equality.Semantic.DeepEqual(old.Status, namespacedCloudProfile.Status) {

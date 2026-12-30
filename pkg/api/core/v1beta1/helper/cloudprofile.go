@@ -50,15 +50,12 @@ func ToLifecycleStages(version gardencorev1beta1.ExpirableVersion) []gardencorev
 	return stages
 }
 
-// CurrentLifecycleClassification returns the current Lifecycle Classification of the given version.
-// An empty Classification is interpreted as supported. If the version is expired, it returns ClassificationExpired.
-func CurrentLifecycleClassification(version gardencorev1beta1.ExpirableVersion) gardencorev1beta1.VersionClassification {
+// CurrentLifecycleClassificationAt returns the lifecycle classification of the given version at the specified time.
+// An empty classification is interpreted as supported. If the version is expired, it returns ClassificationExpired.
+func CurrentLifecycleClassificationAt(version gardencorev1beta1.ExpirableVersion, now time.Time) gardencorev1beta1.VersionClassification {
 	lifecycle := ToLifecycleStages(version)
 
-	var (
-		currentTime           = time.Now()
-		currentClassification = gardencorev1beta1.ClassificationUnavailable
-	)
+	currentClassification := gardencorev1beta1.ClassificationUnavailable
 
 	for _, stage := range lifecycle {
 		startTime := time.Time{}
@@ -66,12 +63,18 @@ func CurrentLifecycleClassification(version gardencorev1beta1.ExpirableVersion) 
 			startTime = stage.StartTime.Time
 		}
 
-		if startTime.Before(currentTime) {
+		if !startTime.After(now) {
 			currentClassification = stage.Classification
 		}
 	}
 
 	return currentClassification
+}
+
+// CurrentLifecycleClassification returns the current lifecycle classification of the given version.
+// An empty classification is interpreted as supported. If the version is expired, it returns ClassificationExpired.
+func CurrentLifecycleClassification(version gardencorev1beta1.ExpirableVersion) gardencorev1beta1.VersionClassification {
+	return CurrentLifecycleClassificationAt(version, time.Now())
 }
 
 // FindNewlyUnavailableExpirableVersions returns the versions that transition from any other classification
@@ -99,8 +102,8 @@ func FindNewlyUnavailableExpirableVersions(newVersions, oldVersions []gardencore
 	return result
 }
 
-// CalculateCloudProfileStatus calculates the current version classifications from a CloudProfileSpec.
-func CalculateCloudProfileStatus(spec *gardencorev1beta1.CloudProfileSpec) gardencorev1beta1.CloudProfileStatus {
+// CalculateCloudProfileStatus calculates the version classifications from a CloudProfileSpec at the specified time.
+func CalculateCloudProfileStatus(spec *gardencorev1beta1.CloudProfileSpec, now time.Time) gardencorev1beta1.CloudProfileStatus {
 	status := gardencorev1beta1.CloudProfileStatus{}
 
 	if versions := spec.Kubernetes.Versions; len(versions) > 0 {
@@ -110,7 +113,7 @@ func CalculateCloudProfileStatus(spec *gardencorev1beta1.CloudProfileSpec) garde
 		for _, version := range versions {
 			status.Kubernetes.Versions = append(status.Kubernetes.Versions, gardencorev1beta1.ExpirableVersionStatus{
 				Version:        version.Version,
-				Classification: CurrentLifecycleClassification(version),
+				Classification: CurrentLifecycleClassificationAt(version, now),
 			})
 		}
 	}
@@ -126,7 +129,7 @@ func CalculateCloudProfileStatus(spec *gardencorev1beta1.CloudProfileSpec) garde
 			for _, version := range image.Versions {
 				imageStatus.Versions = append(imageStatus.Versions, gardencorev1beta1.ExpirableVersionStatus{
 					Version:        version.Version,
-					Classification: CurrentLifecycleClassification(version.ExpirableVersion),
+					Classification: CurrentLifecycleClassificationAt(version.ExpirableVersion, now),
 				})
 			}
 
