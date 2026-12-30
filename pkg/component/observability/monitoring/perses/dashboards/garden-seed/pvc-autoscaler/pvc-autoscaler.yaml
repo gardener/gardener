@@ -10,9 +10,9 @@ spec:
       spec:
         display:
           hidden: false
-        defaultValue: prometheus-seed
         allowAllValue: false
         allowMultiple: false
+        capturingRegexp: (prometheus-garden|prometheus-seed)
         plugin:
           kind: DatasourceVariable
           spec:

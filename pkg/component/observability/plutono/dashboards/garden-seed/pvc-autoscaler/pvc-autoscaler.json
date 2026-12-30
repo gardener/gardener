@@ -874,11 +874,6 @@
   "templating": {
     "list": [
       {
-        "current": {
-          "selected": false,
-          "text": "prometheus-seed",
-          "value": "prometheus-seed"
-        },
         "description": null,
         "error": null,
         "hide": 0,
@@ -889,7 +884,7 @@
         "options": [],
         "query": "prometheus",
         "refresh": 1,
-        "regex": "",
+        "regex": "(prometheus-garden|prometheus-seed)",
         "skipUrlSync": false,
         "type": "datasource"
       },
