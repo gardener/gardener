@@ -39,7 +39,7 @@
     },
     {
       "datasource": "${datasource}",
-      "description": "Total number of times a PVC has been resized.",
+      "description": "Number of times a PVC has been resized in the selected time range.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -85,7 +85,7 @@
       "targets": [
         {
           "exemplar": false,
-          "expr": "sum(pvc_autoscaler_resized_total{pod=~\"$pod\"})",
+          "expr": "sum(increase(pvc_autoscaler_resized_total{pod=~\"$pod\"}[$__range]))",
           "instant": false,
           "interval": "",
           "legendFormat": "",
@@ -97,7 +97,7 @@
     },
     {
       "datasource": "${datasource}",
-      "description": "Total number of times the utilization threshold (space or inodes) has been reached for a PVC.",
+      "description": "Number of times the utilization threshold (space or inodes) has been reached for a PVC in the selected time range.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -143,7 +143,7 @@
       "targets": [
         {
           "exemplar": false,
-          "expr": "sum(pvc_autoscaler_threshold_reached_total{pod=~\"$pod\"})",
+          "expr": "sum(increase(pvc_autoscaler_threshold_reached_total{pod=~\"$pod\"}[$__range]))",
           "instant": false,
           "interval": "",
           "legendFormat": "",
@@ -155,7 +155,7 @@
     },
     {
       "datasource": "${datasource}",
-      "description": "Total number of times the max capacity has been reached for a PVC. PVCs that frequently hit this limit may need a higher maximum capacity.",
+      "description": "Number of times the max capacity has been reached for a PVC in the selected time range. PVCs that frequently hit this limit may need a higher maximum capacity.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -205,7 +205,7 @@
       "targets": [
         {
           "exemplar": false,
-          "expr": "sum(pvc_autoscaler_max_capacity_reached_total{pod=~\"$pod\"})",
+          "expr": "sum(increase(pvc_autoscaler_max_capacity_reached_total{pod=~\"$pod\"}[$__range]))",
           "instant": false,
           "interval": "",
           "legendFormat": "",
@@ -217,7 +217,7 @@
     },
     {
       "datasource": "${datasource}",
-      "description": "Total number of times a PVC has been skipped from reconciliation.",
+      "description": "Number of times a PVC has been skipped from reconciliation in the selected time range.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -263,7 +263,7 @@
       "targets": [
         {
           "exemplar": false,
-          "expr": "sum(pvc_autoscaler_skipped_total{pod=~\"$pod\"})",
+          "expr": "sum(increase(pvc_autoscaler_skipped_total{pod=~\"$pod\"}[$__range]))",
           "instant": false,
           "interval": "",
           "legendFormat": "",
@@ -522,9 +522,9 @@
       "targets": [
         {
           "exemplar": false,
-          "expr": "sum(rate(pvc_autoscaler_threshold_reached_total{pod=~\"$pod\"}[$__rate_interval])) by (persistentvolumeclaim, reason) * 60",
+          "expr": "sum(rate(pvc_autoscaler_threshold_reached_total{pod=~\"$pod\"}[$__rate_interval])) by (namespace, persistentvolumeclaim, reason) * 60",
           "interval": "",
-          "legendFormat": "{{persistentvolumeclaim}} ({{reason}})",
+          "legendFormat": "{{namespace}}/{{persistentvolumeclaim}} ({{reason}})",
           "refId": "A"
         }
       ],
@@ -598,9 +598,9 @@
       "targets": [
         {
           "exemplar": false,
-          "expr": "sum(pvc_autoscaler_threshold_reached_total{pod=~\"$pod\"}) by (persistentvolumeclaim, reason)",
+          "expr": "sum(pvc_autoscaler_threshold_reached_total{pod=~\"$pod\"}) by (namespace, persistentvolumeclaim, reason)",
           "interval": "",
-          "legendFormat": "{{persistentvolumeclaim}} ({{reason}})",
+          "legendFormat": "{{namespace}}/{{persistentvolumeclaim}} ({{reason}})",
           "refId": "A"
         }
       ],
@@ -779,9 +779,9 @@
       "targets": [
         {
           "exemplar": false,
-          "expr": "sum(rate(pvc_autoscaler_skipped_total{pod=~\"$pod\"}[$__rate_interval])) by (persistentvolumeclaim, reason) * 60",
+          "expr": "sum(rate(pvc_autoscaler_skipped_total{pod=~\"$pod\"}[$__rate_interval])) by (namespace, persistentvolumeclaim, reason) * 60",
           "interval": "",
-          "legendFormat": "{{persistentvolumeclaim}} ({{reason}})",
+          "legendFormat": "{{namespace}}/{{persistentvolumeclaim}} ({{reason}})",
           "refId": "A"
         }
       ],
@@ -855,9 +855,9 @@
       "targets": [
         {
           "exemplar": false,
-          "expr": "sum(pvc_autoscaler_skipped_total{pod=~\"$pod\"}) by (persistentvolumeclaim, reason)",
+          "expr": "sum(pvc_autoscaler_skipped_total{pod=~\"$pod\"}) by (namespace, persistentvolumeclaim, reason)",
           "interval": "",
-          "legendFormat": "{{persistentvolumeclaim}} ({{reason}})",
+          "legendFormat": "{{namespace}}/{{persistentvolumeclaim}} ({{reason}})",
           "refId": "A"
         }
       ],
@@ -876,8 +876,8 @@
       {
         "current": {
           "selected": false,
-          "text": "seed-prometheus",
-          "value": "seed-prometheus"
+          "text": "prometheus-seed",
+          "value": "prometheus-seed"
         },
         "description": null,
         "error": null,

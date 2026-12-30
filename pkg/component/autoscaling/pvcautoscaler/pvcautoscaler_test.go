@@ -375,7 +375,8 @@ var _ = Describe("PVCAutoscaler", func() {
 			Spec: monitoringv1.ServiceMonitorSpec{
 				Selector: metav1.LabelSelector{MatchLabels: getLabels()},
 				Endpoints: []monitoringv1.Endpoint{{
-					Port: "metrics",
+					Port:        "metrics",
+					HonorLabels: true,
 					RelabelConfigs: []monitoringv1.RelabelConfig{
 						{
 							SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_container_port_name"},

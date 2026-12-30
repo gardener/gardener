@@ -1704,7 +1704,7 @@ func (r *Reconciler) newPerses(garden *operatorv1alpha1.Garden, secretsManager s
 			IsGardenCluster:      true,
 			VPAEnabled:           vpaEnabled(garden.Spec.RuntimeCluster.Settings),
 			PVCAutoscalerEnabled: pvcAutoscalerEnabled(garden.Spec.RuntimeCluster.Settings),
-			VictoriaLogsEnabled:  features.DefaultFeatureGate.Enabled(features.VictoriaLogsBackend),
+			VictoriaLogsEnabled:  isVictoriaLogsEnabled(r.Config.Logging),
 			// The garden runtime cluster runs istio, so include its dashboards.
 			IncludeIstioDashboards: true,
 			ExternalExposure: &perses.ExposureValues{

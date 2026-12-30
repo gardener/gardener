@@ -10,7 +10,7 @@ spec:
       spec:
         display:
           hidden: false
-        defaultValue: seed-prometheus
+        defaultValue: prometheus-seed
         allowAllValue: false
         allowMultiple: false
         plugin:
@@ -39,7 +39,7 @@ spec:
       spec:
         display:
           name: Total resizes
-          description: Total number of times a PVC has been resized.
+          description: Number of times a PVC has been resized in the selected time range.
         plugin:
           kind: StatChart
           spec:
@@ -58,14 +58,14 @@ spec:
                   datasource:
                     kind: PrometheusDatasource
                   minStep: ""
-                  query: sum(pvc_autoscaler_resized_total{pod=~"$pod"})
+                  query: sum(increase(pvc_autoscaler_resized_total{pod=~"$pod"}[$__range]))
                   seriesNameFormat: ""
     "0_1":
       kind: Panel
       spec:
         display:
           name: Total threshold reached
-          description: Total number of times the utilization threshold (space or inodes) has been reached for a PVC.
+          description: Number of times the utilization threshold (space or inodes) has been reached for a PVC in the selected time range.
         plugin:
           kind: StatChart
           spec:
@@ -84,14 +84,14 @@ spec:
                   datasource:
                     kind: PrometheusDatasource
                   minStep: ""
-                  query: sum(pvc_autoscaler_threshold_reached_total{pod=~"$pod"})
+                  query: sum(increase(pvc_autoscaler_threshold_reached_total{pod=~"$pod"}[$__range]))
                   seriesNameFormat: ""
     "0_2":
       kind: Panel
       spec:
         display:
           name: Total max capacity reached
-          description: Total number of times the max capacity has been reached for a PVC. PVCs that frequently hit this limit may need a higher maximum capacity.
+          description: Number of times the max capacity has been reached for a PVC in the selected time range. PVCs that frequently hit this limit may need a higher maximum capacity.
         plugin:
           kind: StatChart
           spec:
@@ -114,14 +114,14 @@ spec:
                   datasource:
                     kind: PrometheusDatasource
                   minStep: ""
-                  query: sum(pvc_autoscaler_max_capacity_reached_total{pod=~"$pod"})
+                  query: sum(increase(pvc_autoscaler_max_capacity_reached_total{pod=~"$pod"}[$__range]))
                   seriesNameFormat: ""
     "0_3":
       kind: Panel
       spec:
         display:
           name: Total skipped
-          description: Total number of times a PVC has been skipped from reconciliation.
+          description: Number of times a PVC has been skipped from reconciliation in the selected time range.
         plugin:
           kind: StatChart
           spec:
@@ -140,7 +140,7 @@ spec:
                   datasource:
                     kind: PrometheusDatasource
                   minStep: ""
-                  query: sum(pvc_autoscaler_skipped_total{pod=~"$pod"})
+                  query: sum(increase(pvc_autoscaler_skipped_total{pod=~"$pod"}[$__range]))
                   seriesNameFormat: ""
     "1_0":
       kind: Panel
@@ -233,8 +233,8 @@ spec:
                   datasource:
                     kind: PrometheusDatasource
                   minStep: ""
-                  query: sum(rate(pvc_autoscaler_threshold_reached_total{pod=~"$pod"}[$__rate_interval])) by (persistentvolumeclaim, reason) * 60
-                  seriesNameFormat: "{{persistentvolumeclaim}} ({{reason}})"
+                  query: sum(rate(pvc_autoscaler_threshold_reached_total{pod=~"$pod"}[$__rate_interval])) by (namespace, persistentvolumeclaim, reason) * 60
+                  seriesNameFormat: "{{namespace}}/{{persistentvolumeclaim}} ({{reason}})"
     "2_1":
       kind: Panel
       spec:
@@ -264,8 +264,8 @@ spec:
                   datasource:
                     kind: PrometheusDatasource
                   minStep: ""
-                  query: sum(pvc_autoscaler_threshold_reached_total{pod=~"$pod"}) by (persistentvolumeclaim, reason)
-                  seriesNameFormat: "{{persistentvolumeclaim}} ({{reason}})"
+                  query: sum(pvc_autoscaler_threshold_reached_total{pod=~"$pod"}) by (namespace, persistentvolumeclaim, reason)
+                  seriesNameFormat: "{{namespace}}/{{persistentvolumeclaim}} ({{reason}})"
     "3_0":
       kind: Panel
       spec:
@@ -326,8 +326,8 @@ spec:
                   datasource:
                     kind: PrometheusDatasource
                   minStep: ""
-                  query: sum(rate(pvc_autoscaler_skipped_total{pod=~"$pod"}[$__rate_interval])) by (persistentvolumeclaim, reason) * 60
-                  seriesNameFormat: "{{persistentvolumeclaim}} ({{reason}})"
+                  query: sum(rate(pvc_autoscaler_skipped_total{pod=~"$pod"}[$__rate_interval])) by (namespace, persistentvolumeclaim, reason) * 60
+                  seriesNameFormat: "{{namespace}}/{{persistentvolumeclaim}} ({{reason}})"
     "4_1":
       kind: Panel
       spec:
@@ -357,8 +357,8 @@ spec:
                   datasource:
                     kind: PrometheusDatasource
                   minStep: ""
-                  query: sum(pvc_autoscaler_skipped_total{pod=~"$pod"}) by (persistentvolumeclaim, reason)
-                  seriesNameFormat: "{{persistentvolumeclaim}} ({{reason}})"
+                  query: sum(pvc_autoscaler_skipped_total{pod=~"$pod"}) by (namespace, persistentvolumeclaim, reason)
+                  seriesNameFormat: "{{namespace}}/{{persistentvolumeclaim}} ({{reason}})"
   layouts:
     - kind: Grid
       spec:
