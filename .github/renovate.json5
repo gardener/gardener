@@ -25,6 +25,11 @@
   gitIgnoredAuthors: [
     '248678271+federated-github-access[bot]@users.noreply.github.com',
   ],
+  // Group simultaneous vulnerability alerts from the same source repository (e.g. Go monorepos like
+  // open-telemetry/opentelemetry-go) into a single PR instead of opening one conflicting PR per module.
+  vulnerabilityAlerts: {
+    groupName: '{{#if sourceRepo}}{{{sourceRepo}}}{{else}}{{{depName}}}{{/if}} security updates',
+  },
   customManagers: [
     {
       // Generic detection for pod-like image specifications.
