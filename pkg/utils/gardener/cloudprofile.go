@@ -60,7 +60,8 @@ func GetCloudProfile(ctx context.Context, reader client.Reader, shoot *gardencor
 				Name:      cloudProfileReference.Name,
 				Namespace: shoot.Namespace,
 			},
-			Spec: namespacedCloudProfile.Status.CloudProfileSpec,
+			Spec:   namespacedCloudProfile.Status.CloudProfileSpec,
+			Status: namespacedCloudProfile.Status.CloudProfileStatus,
 		}
 	}
 	return cloudProfile, nil

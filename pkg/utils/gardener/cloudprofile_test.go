@@ -117,6 +117,13 @@ var _ = Describe("CloudProfile", func() {
 			})
 
 			It("returns NamespacedCloudProfile", func() {
+				namespacedCloudProfile.Status.CloudProfileStatus = gardencorev1beta1.CloudProfileStatus{
+					Kubernetes: &gardencorev1beta1.KubernetesStatus{
+						Versions: []gardencorev1beta1.ExpirableVersionStatus{
+							{Version: "1.30.0", Classification: gardencorev1beta1.ClassificationSupported},
+						},
+					},
+				}
 				Expect(fakeClient.Create(ctx, namespacedCloudProfile)).To(Succeed())
 
 				shoot.Spec.CloudProfileName = &cloudProfileName
@@ -126,6 +133,7 @@ var _ = Describe("CloudProfile", func() {
 				}
 				res, err := gardenerutils.GetCloudProfile(ctx, fakeClient, shoot)
 				Expect(res.Spec).To(Equal(namespacedCloudProfile.Status.CloudProfileSpec))
+				Expect(res.Status).To(Equal(namespacedCloudProfile.Status.CloudProfileStatus))
 				Expect(res.Namespace).To(Equal(namespaceName))
 				Expect(res.Name).To(Equal(namespacedCloudProfileName))
 				Expect(err).NotTo(HaveOccurred())
