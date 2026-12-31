@@ -148,6 +148,20 @@ func (k *kubeAPIServer) reconcileDeployment(
 		healthCheckToken = token.Token
 	}
 
+	probeHandler := func(path string) corev1.ProbeHandler {
+		return corev1.ProbeHandler{
+			HTTPGet: &corev1.HTTPGetAction{
+				Path:   path,
+				Scheme: corev1.URISchemeHTTPS,
+				Port:   intstr.FromInt32(kubeapiserverconstants.Port),
+				HTTPHeaders: []corev1.HTTPHeader{{
+					Name:  "Authorization",
+					Value: "Bearer " + healthCheckToken,
+				}},
+			},
+		}
+	}
+
 	secretCACluster, found := k.secretsManager.Get(v1beta1constants.SecretNameCACluster)
 	if !found {
 		return fmt.Errorf("secret %q not found", v1beta1constants.SecretNameCACluster)
@@ -255,18 +269,16 @@ func (k *kubeAPIServer) reconcileDeployment(
 						SecurityContext: &corev1.SecurityContext{
 							AllowPrivilegeEscalation: new(false),
 						},
+						// Give a slow start (e.g. loaded seed, slow etcd) up to 2m before the liveness probe applies.
+						StartupProbe: &corev1.Probe{
+							ProbeHandler:     probeHandler("/livez"),
+							SuccessThreshold: 1,
+							FailureThreshold: 12,
+							PeriodSeconds:    10,
+							TimeoutSeconds:   15,
+						},
 						LivenessProbe: &corev1.Probe{
-							ProbeHandler: corev1.ProbeHandler{
-								HTTPGet: &corev1.HTTPGetAction{
-									Path:   "/livez",
-									Scheme: corev1.URISchemeHTTPS,
-									Port:   intstr.FromInt32(kubeapiserverconstants.Port),
-									HTTPHeaders: []corev1.HTTPHeader{{
-										Name:  "Authorization",
-										Value: "Bearer " + healthCheckToken,
-									}},
-								},
-							},
+							ProbeHandler:        probeHandler("/livez"),
 							SuccessThreshold:    1,
 							FailureThreshold:    3,
 							InitialDelaySeconds: 15,
@@ -274,17 +286,7 @@ func (k *kubeAPIServer) reconcileDeployment(
 							TimeoutSeconds:      15,
 						},
 						ReadinessProbe: &corev1.Probe{
-							ProbeHandler: corev1.ProbeHandler{
-								HTTPGet: &corev1.HTTPGetAction{
-									Path:   "/readyz",
-									Scheme: corev1.URISchemeHTTPS,
-									Port:   intstr.FromInt32(kubeapiserverconstants.Port),
-									HTTPHeaders: []corev1.HTTPHeader{{
-										Name:  "Authorization",
-										Value: "Bearer " + healthCheckToken,
-									}},
-								},
-							},
+							ProbeHandler:        probeHandler("/readyz"),
 							SuccessThreshold:    1,
 							FailureThreshold:    3,
 							InitialDelaySeconds: 10,
