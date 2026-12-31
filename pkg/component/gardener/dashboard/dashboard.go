@@ -205,6 +205,8 @@ func (g *gardenerDashboard) Deploy(ctx context.Context) error {
 	virtualResources, err := virtualRegistry.AddAllAndSerialize(
 		g.clusterRole(),
 		g.clusterRoleBinding(virtualGardenAccessSecret.ServiceAccountName),
+		g.getAnnouncementRole(),
+		g.getAnnouncementRoleBinding(virtualGardenAccessSecret.ServiceAccountName),
 		g.serviceAccountTerminal(),
 		g.clusterRoleBindingTerminal(),
 		g.clusterRoleTerminalProjectMember(),

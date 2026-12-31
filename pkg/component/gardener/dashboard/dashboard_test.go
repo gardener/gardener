@@ -106,6 +106,8 @@ var _ = Describe("GardenerDashboard", func() {
 		clusterRoleBindingTerminal       *rbacv1.ClusterRoleBinding
 		roleGitHub                       *rbacv1.Role
 		roleBindingGitHub                *rbacv1.RoleBinding
+		roleAnnouncement                 *rbacv1.Role
+		roleBindingAnnouncement          *rbacv1.RoleBinding
 	)
 
 	BeforeEach(func() {
@@ -971,6 +973,43 @@ frontend:
 			}},
 		}
 
+		roleAnnouncement = &rbacv1.Role{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      "gardener.cloud:system:dashboard-announcements",
+				Namespace: "garden",
+				Labels: map[string]string{
+					"app":  "gardener",
+					"role": "dashboard",
+				},
+			},
+			Rules: []rbacv1.PolicyRule{{
+				APIGroups:     []string{""},
+				Resources:     []string{"configmaps"},
+				ResourceNames: []string{"dashboard-announcements"},
+				Verbs:         []string{"list", "watch"},
+			}},
+		}
+		roleBindingAnnouncement = &rbacv1.RoleBinding{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      "gardener.cloud:system:dashboard-announcements",
+				Namespace: "garden",
+				Labels: map[string]string{
+					"app":  "gardener",
+					"role": "dashboard",
+				},
+			},
+			RoleRef: rbacv1.RoleRef{
+				APIGroup: "rbac.authorization.k8s.io",
+				Kind:     "Role",
+				Name:     "gardener.cloud:system:dashboard-announcements",
+			},
+			Subjects: []rbacv1.Subject{{
+				Kind:      "ServiceAccount",
+				Name:      "gardener-dashboard",
+				Namespace: "kube-system",
+			}},
+		}
+
 		values = Values{
 			LogLevel:              logLevel,
 			Image:                 image,
@@ -1093,6 +1132,8 @@ frontend:
 				expectedVirtualObjects = []client.Object{
 					clusterRole,
 					clusterRoleBinding,
+					roleAnnouncement,
+					roleBindingAnnouncement,
 					serviceAccountTerminal,
 					clusterRoleBindingTerminal,
 					clusterRoleTerminalProjectMember,

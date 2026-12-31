@@ -1373,6 +1373,30 @@ func (r *Reconciler) deployGardenerDashboard(ctx context.Context, dashboard gard
 		}
 	}
 
+	// The ConfigMap is edited via the dashboard UI,
+	// so we only create it if it doesn't exist yet
+	announcementConfigMap := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      gardenerdashboard.AnnouncementConfigMapName,
+			Namespace: v1beta1constants.GardenNamespace,
+		},
+	}
+	if err := virtualGardenClient.Get(ctx, client.ObjectKeyFromObject(announcementConfigMap), announcementConfigMap); err != nil {
+		if !apierrors.IsNotFound(err) {
+			return fmt.Errorf("failed checking whether dashboard announcement ConfigMap exists in virtual garden: %w", err)
+		}
+
+		announcements, err := yaml.Marshal([]map[string]string{{"message": "", "type": "", "identifier": ""}})
+		if err != nil {
+			return fmt.Errorf("failed marshalling the initial dashboard announcements: %w", err)
+		}
+
+		announcementConfigMap.Data = map[string]string{"announcements": string(announcements)}
+		if err := virtualGardenClient.Create(ctx, announcementConfigMap); err != nil {
+			return fmt.Errorf("failed creating dashboard announcement ConfigMap in virtual garden: %w", err)
+		}
+	}
+
 	return component.OpWait(dashboard).Deploy(ctx)
 }
 
