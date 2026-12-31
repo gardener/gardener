@@ -850,6 +850,46 @@ var _ = Describe("Worker", func() {
 			By("WaitUntilWorkerStatusMachineDeploymentsUpdated")
 			Expect(defaultDepWaiter.WaitUntilWorkerStatusMachineDeploymentsUpdated(ctx)).To(Succeed(), "worker status is updated with latest machine deployments")
 		})
+
+		It("should return no error when status.machineDeploymentsLastUpdateTime is updated even if a recent lastError is present", func() {
+			defer test.WithVars(
+				&worker.TimeNow, fakeClock.Now,
+			)()
+
+			obj := w.DeepCopy()
+			obj.Status.MachineDeploymentsLastUpdateTime = &metav1.Time{Time: fakeClock.Now().UTC()}
+			Expect(fakeClient.Create(ctx, obj)).To(Succeed(), "creating worker succeeds")
+
+			By("Deploy")
+			// Deploy should fill internal state with the added timestamp annotation
+			Expect(defaultDepWaiter.Deploy(ctx)).To(Succeed())
+
+			By("Patch object")
+			patch := client.MergeFrom(w.DeepCopy())
+			// remove operation annotation, add up-to-date timestamp annotation
+			w.Annotations = map[string]string{
+				v1beta1constants.GardenerTimestamp: fakeClock.Now().UTC().Format(time.RFC3339Nano),
+			}
+			Expect(fakeClient.Patch(ctx, w, patch)).To(Succeed(), "patching worker succeeds")
+
+			patch = client.MergeFrom(w.DeepCopy())
+			lastUpdateTime := metav1.NewTime(fakeClock.Now().Add(1 * time.Second))
+			w.Status.MachineDeploymentsLastUpdateTime = &lastUpdateTime
+
+			w.Status.LastError = &gardencorev1beta1.LastError{
+				Description:    "a worker pool is stuck in a rollout",
+				LastUpdateTime: &lastUpdateTime,
+				Codes:          []gardencorev1beta1.ErrorCode{gardencorev1beta1.ErrorInfraUnauthorized},
+			}
+			w.Status.LastOperation = &gardencorev1beta1.LastOperation{
+				State:          gardencorev1beta1.LastOperationStateError,
+				LastUpdateTime: lastUpdateTime,
+			}
+			Expect(fakeClient.Status().Patch(ctx, w, patch)).To(Succeed(), "patching worker status succeeds")
+
+			By("WaitUntilWorkerStatusMachineDeploymentsUpdated")
+			Expect(defaultDepWaiter.WaitUntilWorkerStatusMachineDeploymentsUpdated(ctx)).To(Succeed(), "fresh machine deployments must be observed despite a concurrent lastError")
+		})
 	})
 
 	Describe("#Destroy", func() {

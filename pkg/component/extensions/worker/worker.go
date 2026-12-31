@@ -455,12 +455,13 @@ func (w *worker) checkWorkerStatusMachineDeploymentsUpdated(o client.Object) err
 		return fmt.Errorf("expected *extensionsv1alpha1.Worker but got %T", o)
 	}
 
-	if obj.Status.LastError != nil && obj.Status.LastError.LastUpdateTime != nil && (w.machineDeploymentsLastUpdateTime == nil || obj.Status.LastError.LastUpdateTime.After(w.machineDeploymentsLastUpdateTime.Time)) {
-		return v1beta1helper.NewErrorWithCodes(errors.New(obj.Status.LastError.Description), obj.Status.LastError.Codes...)
-	}
-
+	// Once the machine deployments are set, don't block on a later rollout error - that would freeze the cluster-autoscaler on stale min/max.
 	if obj.Status.MachineDeploymentsLastUpdateTime != nil && (w.machineDeploymentsLastUpdateTime == nil || obj.Status.MachineDeploymentsLastUpdateTime.After(w.machineDeploymentsLastUpdateTime.Time)) {
 		return nil
+	}
+
+	if obj.Status.LastError != nil && obj.Status.LastError.LastUpdateTime != nil && (w.machineDeploymentsLastUpdateTime == nil || obj.Status.LastError.LastUpdateTime.After(w.machineDeploymentsLastUpdateTime.Time)) {
+		return v1beta1helper.NewErrorWithCodes(errors.New(obj.Status.LastError.Description), obj.Status.LastError.Codes...)
 	}
 
 	return errors.New("worker status machineDeployments has not been updated")
