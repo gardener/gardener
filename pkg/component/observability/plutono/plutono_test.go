@@ -833,6 +833,16 @@ status: {}
 						checkDeployedResources("plutono-dashboards", 28)
 					})
 				})
+
+				Context("w/ enabled pvc autoscaler", func() {
+					BeforeEach(func() {
+						values.PVCAutoscalerEnabled = true
+					})
+
+					It("should successfully deploy all resources", func() {
+						checkDeployedResources("plutono-dashboards", 25)
+					})
+				})
 			})
 
 			Context("Cluster is garden cluster", func() {
@@ -848,6 +858,16 @@ status: {}
 
 					It("should successfully deploy all resources", func() {
 						checkDeployedResources("plutono-dashboards-garden", 32)
+					})
+				})
+
+				Context("with PVCAutoscalerEnabled=true", func() {
+					BeforeEach(func() {
+						values.PVCAutoscalerEnabled = true
+					})
+
+					It("should successfully deploy all resources", func() {
+						checkDeployedResources("plutono-dashboards-garden", 29)
 					})
 				})
 

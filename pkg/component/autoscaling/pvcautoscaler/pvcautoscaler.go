@@ -490,7 +490,8 @@ func (p *pvcAutoscaler) serviceMonitor() *monitoringv1.ServiceMonitor {
 		Spec: monitoringv1.ServiceMonitorSpec{
 			Selector: metav1.LabelSelector{MatchLabels: p.getLabels()},
 			Endpoints: []monitoringv1.Endpoint{{
-				Port: metricsPortName,
+				Port:        metricsPortName,
+				HonorLabels: true,
 				RelabelConfigs: []monitoringv1.RelabelConfig{
 					{
 						SourceLabels: []monitoringv1.LabelName{"__meta_kubernetes_pod_container_port_name"},
