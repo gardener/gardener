@@ -87,6 +87,7 @@ func NewKubeAPIServer(
 	authenticationWebhookConfig *kubeapiserver.AuthenticationWebhook,
 	authorizationWebhookConfigs []kubeapiserver.AuthorizationWebhook,
 	resourcesToStoreInETCDEvents []schema.GroupResource,
+	endpointReconcilerDisabled bool,
 ) (
 	kubeapiserver.Interface,
 	error,
@@ -204,6 +205,7 @@ func NewKubeAPIServer(
 			DefaultNotReadyTolerationSeconds:    defaultNotReadyTolerationSeconds,
 			DefaultUnreachableTolerationSeconds: defaultUnreachableTolerationSeconds,
 			EventTTL:                            eventTTL,
+			EndpointReconcilerDisabled:          endpointReconcilerDisabled,
 			TLSMinVersion:                       tlsMinVersion,
 			Images:                              images,
 			IsWorkerless:                        isWorkerless,

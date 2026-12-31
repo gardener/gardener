@@ -288,6 +288,61 @@ var _ = Describe("KubeAPIServer", func() {
 				),
 			)
 		})
+
+		Describe("EndpointReconcilerDisabled", func() {
+			DescribeTable("should set EndpointReconcilerDisabled as expected",
+				func(prepTest func(), expected bool) {
+					if prepTest != nil {
+						prepTest()
+					}
+
+					kubeAPIServer, err := botanist.DefaultKubeAPIServer(ctx)
+					Expect(err).NotTo(HaveOccurred())
+					Expect(kubeAPIServer.GetValues().EndpointReconcilerDisabled).To(Equal(expected))
+				},
+
+				Entry("no need for internal DNS",
+					nil,
+					false,
+				),
+				Entry("no need for external DNS",
+					func() {
+						botanist.Shoot.GetInfo().Spec.DNS.Providers = []gardencorev1beta1.DNSProvider{{Type: new("unmanaged")}}
+						botanist.Shoot.ExternalClusterDomain = nil
+						botanist.Garden.InternalDomain = &gardenerutils.Domain{}
+					},
+					false,
+				),
+				Entry("both DNS needed",
+					func() {
+						botanist.Garden.InternalDomain = &gardenerutils.Domain{}
+						botanist.Shoot.ExternalDomain = &gardenerutils.Domain{}
+						botanist.Shoot.ExternalClusterDomain = new("some-domain")
+						botanist.Shoot.GetInfo().Spec.DNS = &gardencorev1beta1.DNS{
+							Domain:    new("some-domain"),
+							Providers: []gardencorev1beta1.DNSProvider{{}},
+						}
+					},
+					true,
+				),
+				Entry("both DNS needed for self-hosted shoot",
+					func() {
+						botanist.Garden.InternalDomain = &gardenerutils.Domain{}
+						botanist.Shoot.ExternalDomain = &gardenerutils.Domain{}
+						botanist.Shoot.ExternalClusterDomain = new("some-domain")
+						botanist.Shoot.GetInfo().Spec.DNS = &gardencorev1beta1.DNS{
+							Domain:    new("some-domain"),
+							Providers: []gardencorev1beta1.DNSProvider{{}},
+						}
+						botanist.Shoot.GetInfo().Spec.Provider.Workers = []gardencorev1beta1.Worker{{
+							Name:         "control-plane",
+							ControlPlane: &gardencorev1beta1.WorkerControlPlane{},
+						}}
+					},
+					false,
+				),
+			)
+		})
 	})
 
 	Describe("#DeployKubeAPIServer", func() {
@@ -407,6 +462,25 @@ var _ = Describe("KubeAPIServer", func() {
 							Domain:    new("some-domain"),
 							Providers: []gardencorev1beta1.DNSProvider{{}},
 						}
+					},
+					kubeapiserver.SNIConfig{
+						Enabled:          true,
+						AdvertiseAddress: apiServerClusterIP,
+					},
+				),
+				Entry("both DNS needed for self-hosted shoot",
+					func() {
+						botanist.Garden.InternalDomain = &gardenerutils.Domain{}
+						botanist.Shoot.ExternalDomain = &gardenerutils.Domain{}
+						botanist.Shoot.ExternalClusterDomain = new("some-domain")
+						botanist.Shoot.GetInfo().Spec.DNS = &gardencorev1beta1.DNS{
+							Domain:    new("some-domain"),
+							Providers: []gardencorev1beta1.DNSProvider{{}},
+						}
+						botanist.Shoot.GetInfo().Spec.Provider.Workers = []gardencorev1beta1.Worker{{
+							Name:         "control-plane",
+							ControlPlane: &gardencorev1beta1.WorkerControlPlane{},
+						}}
 					},
 					kubeapiserver.SNIConfig{
 						Enabled:          true,

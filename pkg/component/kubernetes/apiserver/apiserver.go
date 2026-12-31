@@ -80,6 +80,9 @@ type Interface interface {
 	SetServiceAccountConfig(ServiceAccountConfig)
 	// SetSNIConfig sets the SNI field in the Values of the deployer.
 	SetSNIConfig(SNIConfig)
+	// DeployEndpoints deploys the default/kubernetes Endpoints and EndpointSlice resources in the Shoot cluster
+	// when the kube-apiserver's built-in endpoint reconciler is disabled, or deletes the ManagedResource otherwise.
+	DeployEndpoints(context.Context) error
 }
 
 // Values contains configuration values for the kube-apiserver resources.
@@ -107,6 +110,8 @@ type Values struct {
 	DefaultUnreachableTolerationSeconds *int64
 	// EventTTL is the amount of time to retain events.
 	EventTTL *metav1.Duration
+	// EndpointReconcilerDisabled states whether the kube-apiserver's built-in endpoint reconciler should be disabled.
+	EndpointReconcilerDisabled bool
 	// TLSMinVersion is the minimum TLS version accepted by the kube-apiserver.
 	TLSMinVersion *string
 	// ExternalHostname is the external hostname which should be exposed by the kube-apiserver.
@@ -493,6 +498,7 @@ func (k *kubeAPIServer) Deploy(ctx context.Context) error {
 func (k *kubeAPIServer) Destroy(ctx context.Context) error {
 	return kubernetesutils.DeleteObjects(ctx, k.client.Client(),
 		k.emptyManagedResource(),
+		k.emptyEndpointsManagedResource(),
 		k.emptyHorizontalPodAutoscaler(),
 		k.emptyVerticalPodAutoscaler(),
 		k.emptyPodDisruptionBudget(),

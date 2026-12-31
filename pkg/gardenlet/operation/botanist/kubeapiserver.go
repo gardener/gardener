@@ -71,6 +71,7 @@ func (b *Botanist) DefaultKubeAPIServer(ctx context.Context) (kubeapiserver.Inte
 		nil,
 		nil,
 		nil,
+		b.ShootUsesDNS() && !b.Shoot.IsSelfHosted(),
 	)
 }
 

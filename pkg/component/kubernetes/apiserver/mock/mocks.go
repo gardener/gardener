@@ -71,6 +71,20 @@ func (mr *MockInterfaceMockRecorder) Deploy(ctx any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Deploy", reflect.TypeOf((*MockInterface)(nil).Deploy), ctx)
 }
 
+// DeployEndpoints mocks base method.
+func (m *MockInterface) DeployEndpoints(arg0 context.Context) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeployEndpoints", arg0)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeployEndpoints indicates an expected call of DeployEndpoints.
+func (mr *MockInterfaceMockRecorder) DeployEndpoints(arg0 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeployEndpoints", reflect.TypeOf((*MockInterface)(nil).DeployEndpoints), arg0)
+}
+
 // Destroy mocks base method.
 func (m *MockInterface) Destroy(ctx context.Context) error {
 	m.ctrl.T.Helper()

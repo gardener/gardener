@@ -22,6 +22,7 @@ import (
 	autoscalingv1 "k8s.io/api/autoscaling/v1"
 	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -143,6 +144,7 @@ var _ = Describe("KubeAPIServer", func() {
 		secretAuthorizationKubeconfigs *corev1.Secret
 		configMapEgressSelector        *corev1.ConfigMap
 		managedResource                *resourcesv1alpha1.ManagedResource
+		endpointsManagedResource       *resourcesv1alpha1.ManagedResource
 
 		values Values
 	)
@@ -220,6 +222,12 @@ var _ = Describe("KubeAPIServer", func() {
 		managedResource = &resourcesv1alpha1.ManagedResource{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      "shoot-core-kube-apiserver",
+				Namespace: namespace,
+			},
+		}
+		endpointsManagedResource = &resourcesv1alpha1.ManagedResource{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      "shoot-core-kube-apiserver-endpoints",
 				Namespace: namespace,
 			},
 		}
@@ -3651,12 +3659,10 @@ anonymous:
 					})
 					deployAndRead()
 
-					Expect(deployment.Spec.Template.Spec.Containers[0].Args).To(ContainElement(
-						"--advertise-address=" + advertiseAddress,
-					))
+					Expect(deployment.Spec.Template.Spec.Containers[0].Args).To(ContainElement("--advertise-address=" + advertiseAddress))
 				})
 
-				It("should not configure the advertise address if SNI is enabled", func() {
+				It("should not configure the advertise address if SNI is disabled", func() {
 					kapi = New(kubernetesInterface, namespace, sm, Values{
 						Values: apiserver.Values{
 							RuntimeVersion: runtimeVersion,
@@ -3668,6 +3674,34 @@ anonymous:
 					deployAndRead()
 
 					Expect(deployment.Spec.Template.Spec.Containers[0].Args).NotTo(ContainElement(ContainSubstring("--advertise-address=")))
+				})
+
+				It("should disable the endpoint reconciler if EndpointReconcilerDisabled is true", func() {
+					kapi = New(kubernetesInterface, namespace, sm, Values{
+						Values: apiserver.Values{
+							RuntimeVersion: runtimeVersion,
+						},
+						EndpointReconcilerDisabled: true,
+						Images:                     images,
+						Version:                    version,
+					})
+					deployAndRead()
+
+					Expect(deployment.Spec.Template.Spec.Containers[0].Args).To(ContainElement("--endpoint-reconciler-type=none"))
+				})
+
+				It("should not disable the endpoint reconciler if EndpointReconcilerDisabled is false", func() {
+					kapi = New(kubernetesInterface, namespace, sm, Values{
+						Values: apiserver.Values{
+							RuntimeVersion: runtimeVersion,
+						},
+						EndpointReconcilerDisabled: false,
+						Images:                     images,
+						Version:                    version,
+					})
+					deployAndRead()
+
+					Expect(deployment.Spec.Template.Spec.Containers[0].Args).NotTo(ContainElement(ContainSubstring("--endpoint-reconciler-type=")))
 				})
 
 				It("should configure the correct etcd overrides for etcd-events", func() {
@@ -4401,21 +4435,121 @@ anonymous:
 		})
 	})
 
+	Describe("#DeployEndpoints", func() {
+		It("should delete the ManagedResource when EndpointReconcilerDisabled is false", func() {
+			existingSecret := &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "managedresource-shoot-core-kube-apiserver-endpoints-1234",
+					Namespace: namespace,
+				},
+			}
+			endpointsManagedResource.Spec.SecretRefs = []corev1.LocalObjectReference{{Name: existingSecret.Name}}
+			Expect(c.Create(ctx, existingSecret)).To(Succeed())
+			Expect(c.Create(ctx, endpointsManagedResource)).To(Succeed())
+
+			Expect(kapi.DeployEndpoints(ctx)).To(Succeed())
+
+			Expect(c.Get(ctx, client.ObjectKeyFromObject(endpointsManagedResource), endpointsManagedResource)).To(BeNotFoundError())
+			Expect(c.Get(ctx, client.ObjectKeyFromObject(existingSecret), existingSecret)).To(BeNotFoundError())
+		})
+
+		It("should succeed when EndpointReconcilerDisabled is false and ManagedResource does not exist", func() {
+			Expect(kapi.DeployEndpoints(ctx)).To(Succeed())
+			Expect(c.Get(ctx, client.ObjectKeyFromObject(endpointsManagedResource), endpointsManagedResource)).To(BeNotFoundError())
+		})
+
+		It("should return an error when SNI.AdvertiseAddress is invalid", func() {
+			values.EndpointReconcilerDisabled = true
+			values.SNI.AdvertiseAddress = "not-an-ip"
+			kapi = New(kubernetesInterface, namespace, sm, values)
+
+			Expect(kapi.DeployEndpoints(ctx)).To(MatchError(ContainSubstring(`failed parsing kube-apiserver advertise address "not-an-ip"`)))
+		})
+
+		DescribeTable("should deploy the ManagedResource with keepObjects=true and expected Endpoints and EndpointSlice",
+			func(advertiseAddress, expectedIP string, expectedAddressType discoveryv1.AddressType) {
+				values.EndpointReconcilerDisabled = true
+				values.SNI.AdvertiseAddress = advertiseAddress
+				kapi = New(kubernetesInterface, namespace, sm, values)
+
+				Expect(kapi.DeployEndpoints(ctx)).To(Succeed())
+
+				Expect(c.Get(ctx, client.ObjectKeyFromObject(endpointsManagedResource), endpointsManagedResource)).To(Succeed())
+				Expect(endpointsManagedResource.Labels).To(Equal(map[string]string{"origin": "gardener"}))
+				Expect(endpointsManagedResource.Spec.Class).To(BeNil())
+				Expect(endpointsManagedResource.Spec.KeepObjects).To(PointTo(BeTrue()))
+				Expect(endpointsManagedResource.Spec.InjectLabels).To(Equal(map[string]string{"shoot.gardener.cloud/no-cleanup": "true"}))
+				Expect(endpointsManagedResource).To(consistOf(
+					&corev1.Endpoints{
+						ObjectMeta: metav1.ObjectMeta{
+							Name:      "kubernetes",
+							Namespace: metav1.NamespaceDefault,
+							Labels: map[string]string{
+								"endpointslice.kubernetes.io/skip-mirror": "true",
+							},
+						},
+						Subsets: []corev1.EndpointSubset{{
+							Addresses: []corev1.EndpointAddress{{
+								IP: expectedIP,
+							}},
+							Ports: []corev1.EndpointPort{{
+								Name:     "https",
+								Port:     443,
+								Protocol: corev1.ProtocolTCP,
+							}},
+						}},
+					},
+					&discoveryv1.EndpointSlice{
+						ObjectMeta: metav1.ObjectMeta{
+							Name:      "kubernetes",
+							Namespace: metav1.NamespaceDefault,
+							Labels: map[string]string{
+								"kubernetes.io/service-name": "kubernetes",
+							},
+							Annotations: map[string]string{
+								"resources.gardener.cloud/delete-on-invalid-update": "true",
+							},
+						},
+						AddressType: expectedAddressType,
+						Endpoints: []discoveryv1.Endpoint{{
+							Addresses: []string{expectedIP},
+							Conditions: discoveryv1.EndpointConditions{
+								Ready: new(true),
+							},
+						}},
+						Ports: []discoveryv1.EndpointPort{{
+							Name:     new("https"),
+							Port:     new(int32(443)),
+							Protocol: new(corev1.ProtocolTCP),
+						}},
+					},
+				))
+			},
+
+			Entry("IPv4 address", "240.168.102.23", "240.168.102.23", discoveryv1.AddressTypeIPv4),
+			Entry("IPv6 address", "2001:db8::1", "2001:db8::1", discoveryv1.AddressTypeIPv6),
+			Entry("NAT64 translated IPv6 address is canonicalized", "64:ff9b:1::10.0.0.1", "64:ff9b:1::a00:1", discoveryv1.AddressTypeIPv6),
+		)
+	})
+
 	Describe("#Destroy", func() {
 		JustBeforeEach(func() {
 			Expect(c.Create(ctx, deployment)).To(Succeed())
 			Expect(c.Create(ctx, verticalPodAutoscaler)).To(Succeed())
 			Expect(c.Create(ctx, managedResource)).To(Succeed())
+			Expect(c.Create(ctx, endpointsManagedResource)).To(Succeed())
 
 			Expect(c.Get(ctx, client.ObjectKeyFromObject(deployment), deployment)).To(Succeed())
 			Expect(c.Get(ctx, client.ObjectKeyFromObject(verticalPodAutoscaler), verticalPodAutoscaler)).To(Succeed())
 			Expect(c.Get(ctx, client.ObjectKeyFromObject(managedResource), managedResource)).To(Succeed())
+			Expect(c.Get(ctx, client.ObjectKeyFromObject(endpointsManagedResource), endpointsManagedResource)).To(Succeed())
 		})
 
 		AfterEach(func() {
 			Expect(c.Get(ctx, client.ObjectKeyFromObject(deployment), deployment)).To(BeNotFoundError())
 			Expect(c.Get(ctx, client.ObjectKeyFromObject(verticalPodAutoscaler), verticalPodAutoscaler)).To(BeNotFoundError())
 			Expect(c.Get(ctx, client.ObjectKeyFromObject(managedResource), managedResource)).To(BeNotFoundError())
+			Expect(c.Get(ctx, client.ObjectKeyFromObject(endpointsManagedResource), endpointsManagedResource)).To(BeNotFoundError())
 		})
 
 		It("should delete all the resources successfully", func() {
