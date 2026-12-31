@@ -48,7 +48,6 @@ import (
 	"github.com/gardener/gardener/pkg/utils/imagevector"
 	secretsutils "github.com/gardener/gardener/pkg/utils/secrets"
 	secretsmanager "github.com/gardener/gardener/pkg/utils/secrets/manager"
-	versionutils "github.com/gardener/gardener/pkg/utils/version"
 )
 
 const (
@@ -140,8 +139,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 	// ETCD encryption key rotation requires 2 reconciliations to complete. In prepared phase
 	// the encrypted data has been decrypted and re-encrypted with the new key, but the old key is still present.
 	// The second reconciliation will remove the old key and set the phase to completed.
-	if etcdEncryptionKeyRotationPhase := helper.GetETCDEncryptionKeyRotationPhase(garden.Status.Credentials); etcdEncryptionKeyRotationPhase == gardencorev1beta1.RotationPrepared &&
-		helper.ShouldETCDEncryptionKeyRotationBeAutoCompleteAfterPrepared(garden.Status.Credentials) {
+	if etcdEncryptionKeyRotationPhase := helper.GetETCDEncryptionKeyRotationPhase(garden.Status.Credentials); etcdEncryptionKeyRotationPhase == gardencorev1beta1.RotationPrepared {
 		return reconcile.Result{RequeueAfter: controllerutils.DefaultRequeueAfterDuration}, nil
 	}
 
@@ -189,11 +187,6 @@ func (r *Reconciler) updateStatusOperationStart(ctx context.Context, garden *ope
 		description        string
 	)
 
-	k8sLess134, err := versionutils.CompareVersions(garden.Spec.VirtualCluster.Kubernetes.Version, "<", "1.34")
-	if err != nil {
-		return fmt.Errorf("failed checking if Virtual Cluster k8s version is less than 1.34: %w", err)
-	}
-
 	switch operationType {
 	case gardencorev1beta1.LastOperationTypeReconcile:
 		description = "Reconciliation of Garden cluster initialized."
@@ -218,14 +211,12 @@ func (r *Reconciler) updateStatusOperationStart(ctx context.Context, garden *ope
 			filteredOperations = v1beta1helper.RemoveOperation(filteredOperations, v1beta1constants.OperationRotateCAStart,
 				v1beta1constants.OperationRotateServiceAccountKeyStart,
 				v1beta1constants.OperationRotateETCDEncryptionKey,
-				v1beta1constants.OperationRotateETCDEncryptionKeyStart,
 				v1beta1constants.OperationRotateObservabilityCredentials,
 				v1beta1constants.ShootOperationRotateSSHKeypair,
 			)
 		case v1beta1constants.OperationRotateCredentialsComplete:
 			filteredOperations = v1beta1helper.RemoveOperation(filteredOperations, v1beta1constants.OperationRotateCAComplete,
 				v1beta1constants.OperationRotateServiceAccountKeyComplete,
-				v1beta1constants.OperationRotateETCDEncryptionKeyComplete,
 			)
 		}
 	}
@@ -241,16 +232,13 @@ func (r *Reconciler) updateStatusOperationStart(ctx context.Context, garden *ope
 			updatedOperations = v1beta1helper.RemoveOperation(updatedOperations, operation)
 			startRotationCA(garden, &now)
 			startRotationServiceAccountKey(garden, &now)
-			startRotationETCDEncryptionKey(garden, !k8sLess134, &now)
+			startRotationETCDEncryptionKey(garden, &now)
 			startRotationObservability(garden, &now)
 			startRotationWorkloadIdentityKey(garden, &now)
 		case v1beta1constants.OperationRotateCredentialsComplete:
 			updatedOperations = v1beta1helper.RemoveOperation(updatedOperations, operation)
 			completeRotationCA(garden, &now)
 			completeRotationServiceAccountKey(garden, &now)
-			if k8sLess134 {
-				completeRotationETCDEncryptionKey(garden, &now)
-			}
 			completeRotationWorkloadIdentityKey(garden, &now)
 
 		case v1beta1constants.OperationRotateCAStart:
@@ -269,13 +257,7 @@ func (r *Reconciler) updateStatusOperationStart(ctx context.Context, garden *ope
 
 		case v1beta1constants.OperationRotateETCDEncryptionKey:
 			updatedOperations = v1beta1helper.RemoveOperation(updatedOperations, operation)
-			startRotationETCDEncryptionKey(garden, true, &now)
-		case v1beta1constants.OperationRotateETCDEncryptionKeyStart:
-			updatedOperations = v1beta1helper.RemoveOperation(updatedOperations, operation)
-			startRotationETCDEncryptionKey(garden, false, &now)
-		case v1beta1constants.OperationRotateETCDEncryptionKeyComplete:
-			updatedOperations = v1beta1helper.RemoveOperation(updatedOperations, operation)
-			completeRotationETCDEncryptionKey(garden, &now)
+			startRotationETCDEncryptionKey(garden, &now)
 
 		case v1beta1constants.OperationRotateObservabilityCredentials:
 			updatedOperations = v1beta1helper.RemoveOperation(updatedOperations, operation)
@@ -291,12 +273,7 @@ func (r *Reconciler) updateStatusOperationStart(ctx context.Context, garden *ope
 	}
 
 	etcdEncryptionRotationPhase := helper.GetETCDEncryptionKeyRotationPhase(garden.Status.Credentials)
-
-	// TODO(AleksandarSavchev): Remove the k8s version check in a future release after support for Kubernetes v1.33 is dropped.
-	// It is added to forcefully complete the etcd encryption key rotation, since the annotation to complete the rotation
-	// is forbidden for clusters with k8s >= v1.34.
-	if etcdEncryptionRotationPhase == gardencorev1beta1.RotationPrepared &&
-		(helper.ShouldETCDEncryptionKeyRotationBeAutoCompleteAfterPrepared(garden.Status.Credentials) || !k8sLess134) {
+	if etcdEncryptionRotationPhase == gardencorev1beta1.RotationPrepared {
 		completeRotationETCDEncryptionKey(garden, &now)
 	}
 
@@ -305,7 +282,7 @@ func (r *Reconciler) updateStatusOperationStart(ctx context.Context, garden *ope
 	if len(currentEncryptionProviderType) > 0 &&
 		helper.GetKubeAPIServerEncryptionProviderType(garden.Spec.VirtualCluster.Kubernetes.KubeAPIServer) != currentEncryptionProviderType &&
 		(etcdEncryptionRotationPhase == gardencorev1beta1.RotationCompleted || len(etcdEncryptionRotationPhase) == 0) {
-		startRotationETCDEncryptionKey(garden, true, &now)
+		startRotationETCDEncryptionKey(garden, &now)
 	}
 
 	if err := r.RuntimeClientSet.Client().Status().Update(ctx, garden); err != nil {
@@ -391,7 +368,6 @@ func (r *Reconciler) updateStatusOperationSuccess(ctx context.Context, garden *o
 			rotation.LastCompletionTime = &now
 			rotation.LastInitiationFinishedTime = nil
 			rotation.LastCompletionTriggeredTime = nil
-			rotation.AutoCompleteAfterPrepared = nil
 		})
 	}
 
@@ -574,13 +550,12 @@ func completeRotationServiceAccountKey(garden *operatorv1alpha1.Garden, now *met
 	})
 }
 
-func startRotationETCDEncryptionKey(garden *operatorv1alpha1.Garden, autoCompleteAfterPrepared bool, now *metav1.Time) {
+func startRotationETCDEncryptionKey(garden *operatorv1alpha1.Garden, now *metav1.Time) {
 	helper.MutateETCDEncryptionKeyRotation(garden, func(rotation *gardencorev1beta1.ETCDEncryptionKeyRotation) {
 		rotation.Phase = gardencorev1beta1.RotationPreparing
 		rotation.LastInitiationTime = now
 		rotation.LastInitiationFinishedTime = nil
 		rotation.LastCompletionTriggeredTime = nil
-		rotation.AutoCompleteAfterPrepared = new(autoCompleteAfterPrepared)
 	})
 }
 

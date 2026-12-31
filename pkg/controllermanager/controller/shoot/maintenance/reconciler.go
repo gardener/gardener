@@ -825,9 +825,6 @@ func getOperation(shoot *gardencorev1beta1.Shoot, credentialsToRotationUpdate ma
 		case v1beta1constants.OperationRotateObservabilityCredentials:
 			maintenanceOperations = append(maintenanceOperations, v1beta1constants.OperationRotateObservabilityCredentials)
 		case v1beta1constants.OperationRotateETCDEncryptionKey:
-			if slices.Contains(maintenanceOperations, v1beta1constants.OperationRotateETCDEncryptionKeyStart) {
-				continue
-			}
 			maintenanceOperations = append(maintenanceOperations, v1beta1constants.OperationRotateETCDEncryptionKey)
 		}
 	}

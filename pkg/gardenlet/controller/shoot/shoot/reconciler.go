@@ -50,7 +50,6 @@ import (
 	kubernetesutils "github.com/gardener/gardener/pkg/utils/kubernetes"
 	"github.com/gardener/gardener/pkg/utils/kubernetes/health"
 	retryutils "github.com/gardener/gardener/pkg/utils/retry"
-	versionutils "github.com/gardener/gardener/pkg/utils/version"
 )
 
 const taskID = "initializeOperation"
@@ -665,11 +664,6 @@ func (r *Reconciler) updateShootStatusOperationStart(
 		LastUpdateTime: now,
 	}
 
-	k8sLess134, err := versionutils.CompareVersions(shoot.Spec.Kubernetes.Version, "<", "1.34")
-	if err != nil {
-		return fmt.Errorf("failed checking if Shoot k8s version is less than 1.34: %w", err)
-	}
-
 	var (
 		operations        = v1beta1helper.GetShootGardenerOperations(shoot.Annotations)
 		updatedOperations = slices.Clone(operations)
@@ -685,7 +679,7 @@ func (r *Reconciler) updateShootStatusOperationStart(
 				startRotationSSHKeypair(shoot, &now)
 			}
 			startRotationObservability(shoot, &now)
-			startRotationETCDEncryptionKey(shoot, !k8sLess134, &now)
+			startRotationETCDEncryptionKey(shoot, &now)
 		case v1beta1constants.OperationRotateCredentialsStartWithoutWorkersRollout:
 			updatedOperations = v1beta1helper.RemoveOperation(updatedOperations, operation)
 			startRotationCAWithoutWorkersRollout(shoot, &now)
@@ -694,16 +688,13 @@ func (r *Reconciler) updateShootStatusOperationStart(
 				startRotationSSHKeypair(shoot, &now)
 			}
 			startRotationObservability(shoot, &now)
-			startRotationETCDEncryptionKey(shoot, !k8sLess134, &now)
+			startRotationETCDEncryptionKey(shoot, &now)
 		case v1beta1constants.OperationRotateCredentialsComplete:
 			updatedOperations = v1beta1helper.RemoveOperation(updatedOperations, operation)
 			completeRotationCA(shoot, &now)
 			completeRotationServiceAccountKey(shoot, &now)
 			if v1beta1helper.ShootEnablesSSHAccess(shoot) {
 				completeRotationSSHKeypair(shoot, &now)
-			}
-			if k8sLess134 {
-				completeRotationETCDEncryptionKey(shoot, &now)
 			}
 		case v1beta1constants.OperationRotateCAStart:
 			updatedOperations = v1beta1helper.RemoveOperation(updatedOperations, operation)
@@ -751,13 +742,7 @@ func (r *Reconciler) updateShootStatusOperationStart(
 
 		case v1beta1constants.OperationRotateETCDEncryptionKey:
 			updatedOperations = v1beta1helper.RemoveOperation(updatedOperations, operation)
-			startRotationETCDEncryptionKey(shoot, true, &now)
-		case v1beta1constants.OperationRotateETCDEncryptionKeyStart:
-			updatedOperations = v1beta1helper.RemoveOperation(updatedOperations, operation)
-			startRotationETCDEncryptionKey(shoot, false, &now)
-		case v1beta1constants.OperationRotateETCDEncryptionKeyComplete:
-			updatedOperations = v1beta1helper.RemoveOperation(updatedOperations, operation)
-			completeRotationETCDEncryptionKey(shoot, &now)
+			startRotationETCDEncryptionKey(shoot, &now)
 		}
 
 		if strings.HasPrefix(operation, v1beta1constants.OperationRotateRolloutWorkers) {
@@ -832,12 +817,7 @@ func (r *Reconciler) updateShootStatusOperationStart(
 	removeNonExistentPoolsFromPendingWorkersRollouts(shoot, v1beta1helper.HibernationIsEnabled(shoot))
 
 	etcdEncryptionRotationPhase := v1beta1helper.GetShootETCDEncryptionKeyRotationPhase(shoot.Status.Credentials)
-
-	// TODO(AleksandarSavchev): Remove the k8s version check in a future release after support for Kubernetes v1.33 is dropped.
-	// It is added to forcefully complete the etcd encryption key rotation, since the annotation to complete the rotation
-	// is forbidden for clusters with k8s >= v1.34.
-	if etcdEncryptionRotationPhase == gardencorev1beta1.RotationPrepared &&
-		(v1beta1helper.ShouldETCDEncryptionKeyRotationBeAutoCompleteAfterPrepared(shoot.Status.Credentials) || !k8sLess134) {
+	if etcdEncryptionRotationPhase == gardencorev1beta1.RotationPrepared {
 		completeRotationETCDEncryptionKey(shoot, &now)
 	}
 
@@ -846,7 +826,7 @@ func (r *Reconciler) updateShootStatusOperationStart(
 	if len(currentEncryptionProviderType) > 0 &&
 		v1beta1helper.GetEncryptionProviderType(shoot.Spec.Kubernetes.KubeAPIServer) != currentEncryptionProviderType &&
 		(etcdEncryptionRotationPhase == gardencorev1beta1.RotationCompleted || len(etcdEncryptionRotationPhase) == 0) {
-		startRotationETCDEncryptionKey(shoot, true, &now)
+		startRotationETCDEncryptionKey(shoot, &now)
 	}
 
 	if err := r.GardenClient.Status().Update(ctx, shoot); err != nil {
@@ -1037,7 +1017,6 @@ func (r *Reconciler) patchShootStatusOperationSuccess(
 			rotation.LastCompletionTime = &now
 			rotation.LastInitiationFinishedTime = nil
 			rotation.LastCompletionTriggeredTime = nil
-			rotation.AutoCompleteAfterPrepared = nil
 		})
 	}
 
@@ -1360,13 +1339,12 @@ func completeRotationServiceAccountKey(shoot *gardencorev1beta1.Shoot, now *meta
 	})
 }
 
-func startRotationETCDEncryptionKey(shoot *gardencorev1beta1.Shoot, autoCompleteAfterPrepared bool, now *metav1.Time) {
+func startRotationETCDEncryptionKey(shoot *gardencorev1beta1.Shoot, now *metav1.Time) {
 	v1beta1helper.MutateShootETCDEncryptionKeyRotation(shoot, func(rotation *gardencorev1beta1.ETCDEncryptionKeyRotation) {
 		rotation.Phase = gardencorev1beta1.RotationPreparing
 		rotation.LastInitiationTime = now
 		rotation.LastInitiationFinishedTime = nil
 		rotation.LastCompletionTriggeredTime = nil
-		rotation.AutoCompleteAfterPrepared = new(autoCompleteAfterPrepared)
 	})
 }
 

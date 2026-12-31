@@ -1918,12 +1918,6 @@ var _ = Describe("Shoot Maintenance", func() {
 						isSuccessful: true,
 					},
 				}, []string{"reconcile", "rotate-credentials-start", "rotate-observability-credentials"}),
-			Entry("should not append rotate-etcd-encryption-key when rotate-etcd-encryption-key-start is present in maintenance operations", new("rotate-etcd-encryption-key-start"),
-				map[string]updateResult{
-					"rotate-etcd-encryption-key": {
-						isSuccessful: true,
-					},
-				}, []string{"reconcile", "rotate-etcd-encryption-key-start"}),
 			Entry("should return reconcile when all operations in result updates have failed", nil,
 				map[string]updateResult{
 					"rotate-ssh-keypair-start": {

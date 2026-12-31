@@ -591,18 +591,6 @@ var _ = Describe("Strategy", func() {
 					true,
 					[]string{v1beta1constants.OperationRotateETCDEncryptionKey},
 				),
-				Entry("rotate-etcd-encryption-key-start",
-					v1beta1constants.OperationRotateETCDEncryptionKeyStart,
-					nil,
-					true,
-					[]string{v1beta1constants.OperationRotateETCDEncryptionKeyStart},
-				),
-				Entry("rotate-etcd-encryption-key-complete",
-					v1beta1constants.OperationRotateETCDEncryptionKeyComplete,
-					nil,
-					true,
-					[]string{v1beta1constants.OperationRotateETCDEncryptionKeyComplete},
-				),
 
 				Entry("rotate-ca-start",
 					v1beta1constants.OperationRotateCAStart,
@@ -664,8 +652,8 @@ var _ = Describe("Strategy", func() {
 				),
 
 				Entry("remove operations covered by rotate-credentials-start",
-					fmt.Sprintf("%s;%s;%s;%s;%s;%s;%s;%s", v1beta1constants.OperationRotateCredentialsStart, v1beta1constants.OperationRotateCAStart,
-						v1beta1constants.OperationRotateServiceAccountKeyStart, v1beta1constants.OperationRotateETCDEncryptionKey, v1beta1constants.OperationRotateETCDEncryptionKeyStart,
+					fmt.Sprintf("%s;%s;%s;%s;%s;%s;%s", v1beta1constants.OperationRotateCredentialsStart, v1beta1constants.OperationRotateCAStart,
+						v1beta1constants.OperationRotateServiceAccountKeyStart, v1beta1constants.OperationRotateETCDEncryptionKey,
 						v1beta1constants.OperationRotateObservabilityCredentials, v1beta1constants.ShootOperationRotateSSHKeypair, v1beta1constants.OperationRotateCAStartWithoutWorkersRollout),
 					nil,
 					true,
@@ -673,8 +661,8 @@ var _ = Describe("Strategy", func() {
 				),
 
 				Entry("remove operations covered by rotate-credentials-start-without-workers-rollout",
-					fmt.Sprintf("%s;%s;%s;%s;%s;%s;%s;%s", v1beta1constants.OperationRotateCredentialsStartWithoutWorkersRollout, v1beta1constants.OperationRotateCAStartWithoutWorkersRollout,
-						v1beta1constants.OperationRotateServiceAccountKeyStartWithoutWorkersRollout, v1beta1constants.OperationRotateETCDEncryptionKey, v1beta1constants.OperationRotateETCDEncryptionKeyStart,
+					fmt.Sprintf("%s;%s;%s;%s;%s;%s;%s", v1beta1constants.OperationRotateCredentialsStartWithoutWorkersRollout, v1beta1constants.OperationRotateCAStartWithoutWorkersRollout,
+						v1beta1constants.OperationRotateServiceAccountKeyStartWithoutWorkersRollout, v1beta1constants.OperationRotateETCDEncryptionKey,
 						v1beta1constants.OperationRotateObservabilityCredentials, v1beta1constants.ShootOperationRotateSSHKeypair, v1beta1constants.OperationRotateCAStart),
 					nil,
 					true,
@@ -682,8 +670,8 @@ var _ = Describe("Strategy", func() {
 				),
 
 				Entry("remove operations covered by rotate-credentials-complete",
-					fmt.Sprintf("%s;%s;%s;%s;%s", v1beta1constants.OperationRotateCredentialsComplete, v1beta1constants.OperationRotateCAComplete, v1beta1constants.OperationRotateServiceAccountKeyComplete,
-						v1beta1constants.OperationRotateETCDEncryptionKeyComplete, v1beta1constants.ShootOperationRotateSSHKeypair),
+					fmt.Sprintf("%s;%s;%s;%s", v1beta1constants.OperationRotateCredentialsComplete, v1beta1constants.OperationRotateCAComplete, v1beta1constants.OperationRotateServiceAccountKeyComplete,
+						v1beta1constants.ShootOperationRotateSSHKeypair),
 					nil,
 					true,
 					[]string{v1beta1constants.OperationRotateCredentialsComplete},
@@ -1041,12 +1029,11 @@ var _ = Describe("Strategy", func() {
 
 				Entry("rotation status is nil", nil, nil, false),
 				Entry("rotation phase is empty", nil, &core.ETCDEncryptionKeyRotation{}, false),
-				Entry("rotation phase is prepared", nil, &core.ETCDEncryptionKeyRotation{Phase: core.RotationPrepared, AutoCompleteAfterPrepared: new(true)}, true),
-				Entry("rotation phase is prepared and is not single operation", nil, &core.ETCDEncryptionKeyRotation{Phase: core.RotationPrepared, AutoCompleteAfterPrepared: new(false)}, false),
+				Entry("rotation phase is prepared", nil, &core.ETCDEncryptionKeyRotation{Phase: core.RotationPrepared}, true),
 				Entry("rotation phase has not been updated",
-					&core.ETCDEncryptionKeyRotation{Phase: core.RotationPrepared, AutoCompleteAfterPrepared: new(true)},
-					&core.ETCDEncryptionKeyRotation{Phase: core.RotationPrepared, AutoCompleteAfterPrepared: new(true)}, false),
-				Entry("rotation phase is not prepared", nil, &core.ETCDEncryptionKeyRotation{Phase: core.RotationCompleting, AutoCompleteAfterPrepared: new(true)}, false),
+					&core.ETCDEncryptionKeyRotation{Phase: core.RotationPrepared},
+					&core.ETCDEncryptionKeyRotation{Phase: core.RotationPrepared}, false),
+				Entry("rotation phase is not prepared", nil, &core.ETCDEncryptionKeyRotation{Phase: core.RotationCompleting}, false),
 			)
 		})
 

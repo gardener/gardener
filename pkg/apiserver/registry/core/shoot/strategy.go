@@ -159,8 +159,6 @@ func mustIncreaseGeneration(oldShoot, newShoot *core.Shoot) bool {
 					v1beta1constants.OperationRotateServiceAccountKeyStartWithoutWorkersRollout,
 					v1beta1constants.OperationRotateServiceAccountKeyComplete,
 					v1beta1constants.OperationRotateETCDEncryptionKey,
-					v1beta1constants.OperationRotateETCDEncryptionKeyStart,
-					v1beta1constants.OperationRotateETCDEncryptionKeyComplete,
 					v1beta1constants.OperationRotateObservabilityCredentials,
 					v1beta1constants.SeedOperationRenewGardenAccessSecrets,
 					v1beta1constants.SeedOperationRenewWorkloadIdentityTokens:
@@ -173,7 +171,6 @@ func mustIncreaseGeneration(oldShoot, newShoot *core.Shoot) bool {
 					updatedOperations = v1beta1helper.RemoveOperation(updatedOperations, v1beta1constants.OperationRotateCAStart,
 						v1beta1constants.OperationRotateServiceAccountKeyStart,
 						v1beta1constants.OperationRotateETCDEncryptionKey,
-						v1beta1constants.OperationRotateETCDEncryptionKeyStart,
 						v1beta1constants.OperationRotateObservabilityCredentials,
 						v1beta1constants.ShootOperationRotateSSHKeypair,
 						v1beta1constants.OperationRotateSSHKeypairStart,
@@ -184,7 +181,6 @@ func mustIncreaseGeneration(oldShoot, newShoot *core.Shoot) bool {
 					updatedOperations = v1beta1helper.RemoveOperation(updatedOperations, v1beta1constants.OperationRotateCAStartWithoutWorkersRollout,
 						v1beta1constants.OperationRotateServiceAccountKeyStartWithoutWorkersRollout,
 						v1beta1constants.OperationRotateETCDEncryptionKey,
-						v1beta1constants.OperationRotateETCDEncryptionKeyStart,
 						v1beta1constants.OperationRotateObservabilityCredentials,
 						v1beta1constants.ShootOperationRotateSSHKeypair,
 						v1beta1constants.OperationRotateSSHKeypairStart,
@@ -194,7 +190,6 @@ func mustIncreaseGeneration(oldShoot, newShoot *core.Shoot) bool {
 					mustIncrease = true
 					updatedOperations = v1beta1helper.RemoveOperation(updatedOperations, v1beta1constants.OperationRotateCAComplete,
 						v1beta1constants.OperationRotateServiceAccountKeyComplete,
-						v1beta1constants.OperationRotateETCDEncryptionKeyComplete,
 						v1beta1constants.OperationRotateSSHKeypairComplete,
 						v1beta1constants.ShootOperationRotateSSHKeypair,
 					)
@@ -400,8 +395,7 @@ func (shootStatusStrategy) PrepareForUpdate(_ context.Context, obj, old runtime.
 	oldETCDEncryptionKeyRotationPhase := gardencorehelper.GetShootETCDEncryptionKeyRotationPhase(oldShoot.Status.Credentials)
 	newETCDEncryptionKeyRotationPhase := gardencorehelper.GetShootETCDEncryptionKeyRotationPhase(newShoot.Status.Credentials)
 	if oldETCDEncryptionKeyRotationPhase != newETCDEncryptionKeyRotationPhase &&
-		newETCDEncryptionKeyRotationPhase == core.RotationPrepared &&
-		gardencorehelper.ShouldETCDEncryptionKeyRotationBeAutoCompleteAfterPrepared(newShoot.Status.Credentials) {
+		newETCDEncryptionKeyRotationPhase == core.RotationPrepared {
 		newShoot.Generation = oldShoot.Generation + 1
 	}
 
