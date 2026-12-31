@@ -5,6 +5,7 @@
 package gardener
 
 import (
+	"encoding/json"
 	"os"
 	"time"
 
@@ -56,6 +57,10 @@ func baseShoot(name string) *gardencorev1beta1.Shoot {
 
 // DefaultShoot returns a Shoot object with default values for the e2e tests.
 func DefaultShoot(name string) *gardencorev1beta1.Shoot {
+	return defaultShoot(name, true)
+}
+
+func defaultShoot(name string, overlay bool) *gardencorev1beta1.Shoot {
 	shoot := baseShoot(name)
 
 	metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, v1beta1constants.AnnotationShootCloudConfigExecutionMaxDelaySeconds, "0")
@@ -71,20 +76,23 @@ func DefaultShoot(name string) *gardencorev1beta1.Shoot {
 		Type: new("calico"),
 		// Must be within 10.0.0.0/16 (subnet of kind pod CIDR 10.0.0.0/15, but disjoint with seed pod CIDR 10.1.0.0/16).
 		Nodes: new("10.0.0.0/16"),
-		// Disable calico-typha: during data plane rolls (e.g. HA zone updates, control plane migration) Typha's
-		// watcher cache can block resync for 30m after a transient kube-apiserver outage, leaving newly rolled pods
-		// with unprogrammed network interfaces. Without Typha, Felix watches the kube-apiserver directly.
-		ProviderConfig: &runtime.RawExtension{Raw: []byte(`{"typha":{"enabled":false}}`)},
 	}
 	shoot.Spec.Provider.Workers = append(shoot.Spec.Provider.Workers, DefaultWorker("local", nil))
 	shoot.Spec.Extensions = append(shoot.Spec.Extensions, gardencorev1beta1.Extension{Type: "local-ext-shoot-after-worker"})
 
-	if os.Getenv("IPFAMILY") == "ipv6" {
+	isIPv6 := os.Getenv("IPFAMILY") == "ipv6"
+	if isIPv6 {
 		shoot.Spec.Networking.IPFamilies = []gardencorev1beta1.IPFamily{gardencorev1beta1.IPFamilyIPv6}
 		// Must be within fd00:10:1:100::/56 (subnet of kind pod CIDR fd00:10:1::/48, but disjoint with seed pod CIDR fd00:10:1::/56).
 		shoot.Spec.Networking.Nodes = new("fd00:10:1:100::/56")
-		shoot.Spec.Networking.ProviderConfig = &runtime.RawExtension{Raw: []byte(`{"typha":{"enabled":false},"ipv6":{"sourceNATEnabled":true}}`)}
 	}
+
+	calicoCfg := calicoConfig(isIPv6, overlay)
+	raw, err := json.Marshal(calicoCfg)
+	if err != nil {
+		panic(err)
+	}
+	shoot.Spec.Networking.ProviderConfig = &runtime.RawExtension{Raw: raw}
 
 	return shoot
 }
@@ -110,6 +118,11 @@ func DefaultOverlappingShoot(name string) *gardencorev1beta1.Shoot {
 	shoot.Spec.Networking.Services = new("10.2.0.0/16")
 
 	return shoot
+}
+
+// DefaultNativeRoutingShoot returns a Shoot object with native networking enabled (overlay disabled).
+func DefaultNativeRoutingShoot(name string) *gardencorev1beta1.Shoot {
+	return defaultShoot(name, false)
 }
 
 // DefaultWorker returns a Worker object with default values for the e2e tests.
@@ -186,4 +199,44 @@ func getDelayedShootMaintenance() *gardencorev1beta1.Maintenance {
 		Begin: timewindow.NewMaintenanceTime(hour, 0, 0).Formatted(),
 		End:   timewindow.NewMaintenanceTime((hour+1)%24, 0, 0).Formatted(),
 	}}
+}
+
+// calicoNetworkConfig redefines some config options from calico's NetworkConfig to avoid importing calico extension
+type calicoNetworkConfig struct {
+	Typha   *calicoNetworkConfigTypha   `json:"typha,omitempty"`
+	IPv6    *calicoNetworkConfigIPv6    `json:"ipv6,omitempty"`
+	Overlay *calicoNetworkConfigOverlay `json:"overlay,omitempty"`
+}
+
+type calicoNetworkConfigIPv6 struct {
+	SourceNATEnabled bool `json:"sourceNATEnabled"`
+}
+
+type calicoNetworkConfigOverlay struct {
+	Enabled bool `json:"enabled"`
+}
+
+type calicoNetworkConfigTypha struct {
+	Enabled bool `json:"enabled"`
+}
+
+func calicoConfig(ipv6, overlay bool) calicoNetworkConfig {
+	calicoCfg := calicoNetworkConfig{
+		// Disable calico-typha: during data plane rolls (e.g. HA zone updates, control plane migration) Typha's
+		// watcher cache can block resync for 30m after a transient kube-apiserver outage, leaving newly rolled pods
+		// with unprogrammed network interfaces. Without Typha, Felix watches the kube-apiserver directly.
+		Typha: &calicoNetworkConfigTypha{
+			Enabled: false,
+		},
+		Overlay: &calicoNetworkConfigOverlay{
+			Enabled: overlay,
+		},
+	}
+	if ipv6 {
+		calicoCfg.IPv6 = &calicoNetworkConfigIPv6{
+			SourceNATEnabled: true,
+		}
+	}
+
+	return calicoCfg
 }
