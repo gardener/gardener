@@ -1700,9 +1700,9 @@ func (r *Reconciler) newPerses(garden *operatorv1alpha1.Garden, secretsManager s
 			Replicas:    1,
 			// TODO(rickardsjp): Set PriorityClassNameGardenSystem100 on the Perses pods once perses-operator supports
 			// configuring a pod priority class on the Perses resource (see github.com/perses/perses-operator/pull/456).
-			IsGardenCluster:     true,
-			VPAEnabled:          vpaEnabled(garden.Spec.RuntimeCluster.Settings),
-			VictoriaLogsEnabled: isVictoriaLogsEnabled(r.Config.Logging),
+			IsGardenCluster:      true,
+			IncludeVPADashboards: vpaEnabled(garden.Spec.RuntimeCluster.Settings),
+			VictoriaLogsEnabled:  isVictoriaLogsEnabled(r.Config.Logging),
 			// The garden runtime cluster runs istio, so include its dashboards.
 			IncludeIstioDashboards: true,
 			ExternalExposure: &perses.ExposureValues{

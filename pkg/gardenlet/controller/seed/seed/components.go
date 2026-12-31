@@ -1014,7 +1014,7 @@ func (r *Reconciler) newPerses(seed *seedpkg.Seed, secretsManager secretsmanager
 		Replicas:    1,
 		// TODO(rickardsjp): Set PriorityClassNameSeedSystem600 on the Perses pods once perses-operator supports
 		// configuring a pod priority class on the Perses resource (see github.com/perses/perses-operator/pull/456).
-		VPAEnabled:                         v1beta1helper.SeedSettingVerticalPodAutoscalerEnabled(seed.GetInfo().Spec.Settings),
+		IncludeVPADashboards:               v1beta1helper.SeedSettingVerticalPodAutoscalerEnabled(seed.GetInfo().Spec.Settings),
 		VictoriaLogsEnabled:                gardenlethelper.IsVictoriaLogsEnabled(&r.Config),
 		IncludeIstioDashboards:             true,
 		OnlyDeployDatasourcesAndDashboards: seedIsGarden,
