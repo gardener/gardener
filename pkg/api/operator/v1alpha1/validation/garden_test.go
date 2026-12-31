@@ -379,24 +379,6 @@ var _ = Describe("Validation Tests", func() {
 						},
 					},
 				}),
-				Entry("etcd key rotation phase is preparing", false, operatorv1alpha1.GardenStatus{
-					Credentials: &operatorv1alpha1.Credentials{
-						Rotation: &operatorv1alpha1.CredentialsRotation{
-							CertificateAuthorities: &gardencorev1beta1.CARotation{
-								Phase: gardencorev1beta1.RotationPrepared,
-							},
-							ServiceAccountKey: &gardencorev1beta1.ServiceAccountKeyRotation{
-								Phase: gardencorev1beta1.RotationPrepared,
-							},
-							ETCDEncryptionKey: &gardencorev1beta1.ETCDEncryptionKeyRotation{
-								Phase: gardencorev1beta1.RotationPreparing,
-							},
-							WorkloadIdentityKey: &operatorv1alpha1.WorkloadIdentityKeyRotation{
-								Phase: gardencorev1beta1.RotationPrepared,
-							},
-						},
-					},
-				}),
 				Entry("workload identity key rotation phase is preparing", false, operatorv1alpha1.GardenStatus{
 					Credentials: &operatorv1alpha1.Credentials{
 						Rotation: &operatorv1alpha1.CredentialsRotation{
@@ -469,24 +451,6 @@ var _ = Describe("Validation Tests", func() {
 						},
 					},
 				}),
-				Entry("etcd key rotation phase is completing", false, operatorv1alpha1.GardenStatus{
-					Credentials: &operatorv1alpha1.Credentials{
-						Rotation: &operatorv1alpha1.CredentialsRotation{
-							CertificateAuthorities: &gardencorev1beta1.CARotation{
-								Phase: gardencorev1beta1.RotationPrepared,
-							},
-							ServiceAccountKey: &gardencorev1beta1.ServiceAccountKeyRotation{
-								Phase: gardencorev1beta1.RotationPrepared,
-							},
-							ETCDEncryptionKey: &gardencorev1beta1.ETCDEncryptionKeyRotation{
-								Phase: gardencorev1beta1.RotationCompleting,
-							},
-							WorkloadIdentityKey: &operatorv1alpha1.WorkloadIdentityKeyRotation{
-								Phase: gardencorev1beta1.RotationPrepared,
-							},
-						},
-					},
-				}),
 				Entry("workload identity key rotation phase is completing", false, operatorv1alpha1.GardenStatus{
 					Credentials: &operatorv1alpha1.Credentials{
 						Rotation: &operatorv1alpha1.CredentialsRotation{
@@ -534,24 +498,6 @@ var _ = Describe("Validation Tests", func() {
 							},
 							ETCDEncryptionKey: &gardencorev1beta1.ETCDEncryptionKeyRotation{
 								Phase: gardencorev1beta1.RotationPrepared,
-							},
-							WorkloadIdentityKey: &operatorv1alpha1.WorkloadIdentityKeyRotation{
-								Phase: gardencorev1beta1.RotationPrepared,
-							},
-						},
-					},
-				}),
-				Entry("etcd key rotation phase is completed", false, operatorv1alpha1.GardenStatus{
-					Credentials: &operatorv1alpha1.Credentials{
-						Rotation: &operatorv1alpha1.CredentialsRotation{
-							CertificateAuthorities: &gardencorev1beta1.CARotation{
-								Phase: gardencorev1beta1.RotationPrepared,
-							},
-							ServiceAccountKey: &gardencorev1beta1.ServiceAccountKeyRotation{
-								Phase: gardencorev1beta1.RotationPrepared,
-							},
-							ETCDEncryptionKey: &gardencorev1beta1.ETCDEncryptionKeyRotation{
-								Phase: gardencorev1beta1.RotationCompleted,
 							},
 							WorkloadIdentityKey: &operatorv1alpha1.WorkloadIdentityKeyRotation{
 								Phase: gardencorev1beta1.RotationPrepared,
@@ -794,7 +740,7 @@ var _ = Describe("Validation Tests", func() {
 				}),
 			)
 
-			It("should allow to complete credentials rotation when etcd rotation is not prepared and k8s version is >= 1.34", func() {
+			It("should allow to complete credentials rotation when etcd rotation is not prepared", func() {
 				garden.Spec.VirtualCluster.Kubernetes.Version = "1.34.0"
 				metav1.SetMetaDataAnnotation(&garden.ObjectMeta, "gardener.cloud/operation", "rotate-credentials-complete")
 				garden.Status = operatorv1alpha1.GardenStatus{
@@ -817,26 +763,6 @@ var _ = Describe("Validation Tests", func() {
 				}
 
 				Expect(ValidateGarden(garden, extensions)).To(BeEmpty())
-			})
-
-			It("should forbid setting rotate-etcd-encryption-key-start annotation when k8s version is >= v1.34", func() {
-				garden.Spec.VirtualCluster.Kubernetes.Version = "1.34.0"
-				metav1.SetMetaDataAnnotation(&garden.ObjectMeta, "gardener.cloud/operation", "rotate-etcd-encryption-key-start")
-				Expect(ValidateGarden(garden, extensions)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
-					"Type":   Equal(field.ErrorTypeForbidden),
-					"Field":  Equal("metadata.annotations[gardener.cloud/operation]"),
-					"Detail": Equal("for Kubernetes versions >= 1.34, operation 'rotate-etcd-encryption-key-start' is no longer supported, please use 'rotate-etcd-encryption-key' instead, which performs a complete etcd encryption key rotation"),
-				}))))
-			})
-
-			It("should forbid setting rotate-etcd-encryption-key-complete annotation when k8s version is >= v1.34", func() {
-				garden.Spec.VirtualCluster.Kubernetes.Version = "1.34.0"
-				metav1.SetMetaDataAnnotation(&garden.ObjectMeta, "gardener.cloud/operation", "rotate-etcd-encryption-key-complete")
-				Expect(ValidateGarden(garden, extensions)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
-					"Type":   Equal(field.ErrorTypeForbidden),
-					"Field":  Equal("metadata.annotations[gardener.cloud/operation]"),
-					"Detail": Equal("for Kubernetes versions >= 1.34, operation 'rotate-etcd-encryption-key-complete' is no longer supported, please use 'rotate-etcd-encryption-key' instead, which performs a complete etcd encryption key rotation"),
-				}))))
 			})
 
 			DescribeTable("starting ETCD encryption key rotation with automatic completion",
@@ -928,151 +854,6 @@ var _ = Describe("Validation Tests", func() {
 					&gardencorev1beta1.EncryptionConfig{Resources: []string{"daemonsets.apps", "configmaps"}},
 					&gardencorev1beta1.EncryptionConfig{Resources: []string{"shoots.core.gardener.cloud", "projects.core.gardener.cloud"}},
 				),
-			)
-
-			DescribeTable("starting ETCD encryption key rotation",
-				func(allowed bool, status operatorv1alpha1.GardenStatus, kubeAPIEncryptionConfig, gardenerEncryptionConfig *gardencorev1beta1.EncryptionConfig, extraMatchers ...gomegatypes.GomegaMatcher) {
-					metav1.SetMetaDataAnnotation(&garden.ObjectMeta, "gardener.cloud/operation", "rotate-etcd-encryption-key-start")
-
-					garden.Spec.VirtualCluster.Kubernetes.KubeAPIServer = &operatorv1alpha1.KubeAPIServerConfig{
-						KubeAPIServerConfig: &gardencorev1beta1.KubeAPIServerConfig{
-							EncryptionConfig: kubeAPIEncryptionConfig,
-						},
-					}
-					garden.Spec.VirtualCluster.Gardener.APIServer = &operatorv1alpha1.GardenerAPIServerConfig{
-						EncryptionConfig: gardenerEncryptionConfig,
-					}
-
-					garden.Status = status
-
-					matcher := BeEmpty()
-					if !allowed {
-						matcher = ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
-							"Type":  Equal(field.ErrorTypeForbidden),
-							"Field": Equal("metadata.annotations[gardener.cloud/operation]"),
-						})))
-					}
-
-					Expect(ValidateGarden(garden, extensions)).To(And(matcher, SatisfyAll(extraMatchers...)))
-				},
-
-				Entry("rotation phase is prepare", false, operatorv1alpha1.GardenStatus{
-					Credentials: &operatorv1alpha1.Credentials{
-						Rotation: &operatorv1alpha1.CredentialsRotation{
-							ETCDEncryptionKey: &gardencorev1beta1.ETCDEncryptionKeyRotation{
-								Phase: gardencorev1beta1.RotationPreparing,
-							},
-						},
-					},
-				}, nil, nil),
-				Entry("rotation phase is prepared", false, operatorv1alpha1.GardenStatus{
-					Credentials: &operatorv1alpha1.Credentials{
-						Rotation: &operatorv1alpha1.CredentialsRotation{
-							ETCDEncryptionKey: &gardencorev1beta1.ETCDEncryptionKeyRotation{
-								Phase: gardencorev1beta1.RotationPrepared,
-							},
-						},
-					},
-				}, nil, nil),
-				Entry("rotation phase is complete", false, operatorv1alpha1.GardenStatus{
-					Credentials: &operatorv1alpha1.Credentials{
-						Rotation: &operatorv1alpha1.CredentialsRotation{
-							ETCDEncryptionKey: &gardencorev1beta1.ETCDEncryptionKeyRotation{
-								Phase: gardencorev1beta1.RotationCompleting,
-							},
-						},
-					},
-				}, nil, nil),
-				Entry("rotation phase is completed", true, operatorv1alpha1.GardenStatus{
-					Credentials: &operatorv1alpha1.Credentials{
-						Rotation: &operatorv1alpha1.CredentialsRotation{
-							ETCDEncryptionKey: &gardencorev1beta1.ETCDEncryptionKeyRotation{
-								Phase: gardencorev1beta1.RotationCompleted,
-							},
-						},
-					},
-				}, nil, nil),
-				Entry("when spec encrypted resources and status encrypted resources are not equal", false,
-					operatorv1alpha1.GardenStatus{
-						Credentials: &operatorv1alpha1.Credentials{
-							EncryptionAtRest: &operatorv1alpha1.EncryptionAtRest{
-								Resources: []string{"configmaps", "projects.core.gardener.cloud"},
-							},
-						},
-					},
-					&gardencorev1beta1.EncryptionConfig{Resources: []string{"deployments.apps"}},
-					&gardencorev1beta1.EncryptionConfig{Resources: []string{"shoots.core.gardener.cloud"}},
-					ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
-						"Type":   Equal(field.ErrorTypeForbidden),
-						"Field":  Equal("metadata.annotations[gardener.cloud/operation]"),
-						"Detail": Equal("cannot start ETCD encryption key rotation because a previous encryption configuration change is currently being rolled out"),
-					}))),
-				),
-				Entry("when spec encrypted resources and status encrypted resources are equal", true,
-					operatorv1alpha1.GardenStatus{
-						Credentials: &operatorv1alpha1.Credentials{
-							EncryptionAtRest: &operatorv1alpha1.EncryptionAtRest{
-								Resources: []string{"configmaps.", "daemonsets.apps", "projects.core.gardener.cloud", "shoots.core.gardener.cloud"},
-							},
-						},
-					},
-					&gardencorev1beta1.EncryptionConfig{Resources: []string{"daemonsets.apps", "configmaps"}},
-					&gardencorev1beta1.EncryptionConfig{Resources: []string{"shoots.core.gardener.cloud", "projects.core.gardener.cloud"}},
-				),
-			)
-
-			DescribeTable("completing ETCD encryption key rotation",
-				func(allowed bool, status operatorv1alpha1.GardenStatus) {
-					metav1.SetMetaDataAnnotation(&garden.ObjectMeta, "gardener.cloud/operation", "rotate-etcd-encryption-key-complete")
-					garden.Status = status
-
-					matcher := BeEmpty()
-					if !allowed {
-						matcher = ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
-							"Type":  Equal(field.ErrorTypeForbidden),
-							"Field": Equal("metadata.annotations[gardener.cloud/operation]"),
-						})))
-					}
-
-					Expect(ValidateGarden(garden, extensions)).To(matcher)
-				},
-
-				Entry("rotation phase is prepare", false, operatorv1alpha1.GardenStatus{
-					Credentials: &operatorv1alpha1.Credentials{
-						Rotation: &operatorv1alpha1.CredentialsRotation{
-							ETCDEncryptionKey: &gardencorev1beta1.ETCDEncryptionKeyRotation{
-								Phase: gardencorev1beta1.RotationPreparing,
-							},
-						},
-					},
-				}),
-				Entry("rotation phase is prepared", true, operatorv1alpha1.GardenStatus{
-					Credentials: &operatorv1alpha1.Credentials{
-						Rotation: &operatorv1alpha1.CredentialsRotation{
-							ETCDEncryptionKey: &gardencorev1beta1.ETCDEncryptionKeyRotation{
-								Phase: gardencorev1beta1.RotationPrepared,
-							},
-						},
-					},
-				}),
-				Entry("rotation phase is complete", false, operatorv1alpha1.GardenStatus{
-					Credentials: &operatorv1alpha1.Credentials{
-						Rotation: &operatorv1alpha1.CredentialsRotation{
-							ETCDEncryptionKey: &gardencorev1beta1.ETCDEncryptionKeyRotation{
-								Phase: gardencorev1beta1.RotationCompleting,
-							},
-						},
-					},
-				}),
-				Entry("rotation phase is completed", false, operatorv1alpha1.GardenStatus{
-					Credentials: &operatorv1alpha1.Credentials{
-						Rotation: &operatorv1alpha1.CredentialsRotation{
-							ETCDEncryptionKey: &gardencorev1beta1.ETCDEncryptionKeyRotation{
-								Phase: gardencorev1beta1.RotationCompleted,
-							},
-						},
-					},
-				}),
 			)
 
 			DescribeTable("starting workload identity key rotation",
@@ -1199,18 +980,6 @@ var _ = Describe("Validation Tests", func() {
 				})))),
 			)
 
-			DescribeTable("should reject operations not allowed to run in parallel",
-				func(operation, expectedOperation string) {
-					metav1.SetMetaDataAnnotation(&garden.ObjectMeta, "gardener.cloud/operation", operation)
-					Expect(ValidateGarden(garden, extensions)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
-						"Type":   Equal(field.ErrorTypeForbidden),
-						"Field":  Equal("metadata.annotations[gardener.cloud/operation]"),
-						"Detail": ContainSubstring(fmt.Sprintf("operation '%s' is not permitted to be run together with", expectedOperation)),
-					}))))
-				},
-
-				Entry("rotate-etcd-encryption-key and rotate-etcd-encryption-key-start", "rotate-etcd-encryption-key;rotate-etcd-encryption-key-start", "rotate-etcd-encryption-key"),
-			)
 		})
 
 		Context("extensions", func() {

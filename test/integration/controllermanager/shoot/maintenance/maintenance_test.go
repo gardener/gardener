@@ -1866,11 +1866,6 @@ var _ = DescribeTableSubtree("Shoot Maintenance controller tests", func(isCapabi
 					RotationPeriod: new(metav1.Duration{Duration: time.Hour}),
 				},
 			}, "", "Credentials \"rotate-etcd-encryption-key\": ETCD Encryption key rotation started", "rotate-etcd-encryption-key"),
-			Entry("etcd encryption key when encryption key rotation start maintenance operation is set", gardencorev1beta1.MaintenanceCredentialsAutoRotation{
-				ETCDEncryptionKey: &gardencorev1beta1.MaintenanceRotationConfig{
-					RotationPeriod: new(metav1.Duration{Duration: time.Hour}),
-				},
-			}, "rotate-etcd-encryption-key-start", "Credentials \"rotate-etcd-encryption-key\": ETCD Encryption key rotation started", "rotate-etcd-encryption-key-start"),
 		)
 
 		DescribeTable("should complete prepared SSH rotation during maintenance",

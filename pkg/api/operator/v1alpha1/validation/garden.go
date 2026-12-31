@@ -44,22 +44,12 @@ import (
 	cidrvalidation "github.com/gardener/gardener/pkg/utils/validation/cidr"
 	featuresvalidation "github.com/gardener/gardener/pkg/utils/validation/features"
 	"github.com/gardener/gardener/pkg/utils/validation/kubernetesversion"
-	versionutils "github.com/gardener/gardener/pkg/utils/version"
 	plugin "github.com/gardener/gardener/plugin/pkg"
 )
 
 var (
 	gardenCoreScheme                 *runtime.Scheme
-	incompatibleOperationAnnotations = map[string]sets.Set[string]{
-		v1beta1constants.OperationRotateETCDEncryptionKey: sets.New(
-			v1beta1constants.OperationRotateETCDEncryptionKeyStart,
-		),
-	}
-	// TODO(AleksandarSavchev): Remove this variable and the associated validation after support for Kubernetes v1.33 is dropped.
-	forbiddenETCDEncryptionKeyOperationsWithK8s134 = sets.New(
-		v1beta1constants.OperationRotateETCDEncryptionKeyStart,
-		v1beta1constants.OperationRotateETCDEncryptionKeyComplete,
-	)
+	incompatibleOperationAnnotations = map[string]sets.Set[string]{}
 )
 
 func init() {
@@ -766,9 +756,8 @@ func validateGardenerDiscoveryServerConfig(dns *operatorv1alpha1.DNSManagement, 
 
 func validateOperation(operations []string, garden *operatorv1alpha1.Garden, fldPath *field.Path) field.ErrorList {
 	var (
-		allErrs    = field.ErrorList{}
-		fldPathOp  = fldPath.Key(v1beta1constants.GardenerOperation)
-		k8sLess134 = versionutils.ConstraintK8sLess134.CheckVersion(garden.Spec.VirtualCluster.Kubernetes.Version)
+		allErrs   = field.ErrorList{}
+		fldPathOp = fldPath.Key(v1beta1constants.GardenerOperation)
 	)
 
 	if len(operations) == 0 {
@@ -779,9 +768,6 @@ func validateOperation(operations []string, garden *operatorv1alpha1.Garden, fld
 	operations = sets.New(operations...).UnsortedList()
 
 	for _, operation := range operations {
-		if forbiddenETCDEncryptionKeyOperationsWithK8s134.Has(operation) && !k8sLess134 {
-			allErrs = append(allErrs, field.Forbidden(fldPathOp, fmt.Sprintf("for Kubernetes versions >= 1.34, operation '%s' is no longer supported, please use 'rotate-etcd-encryption-key' instead, which performs a complete etcd encryption key rotation", operation)))
-		}
 		if !operatorv1alpha1.AvailableOperationAnnotations.Has(operation) {
 			allErrs = append(allErrs, field.NotSupported(fldPathOp, operation, sets.List(operatorv1alpha1.AvailableOperationAnnotations)))
 		}
@@ -802,7 +788,6 @@ func validateOperationContext(operations []string, garden *operatorv1alpha1.Gard
 		resourcesToEncrypt       = sets.New[schema.GroupResource]()
 		encryptionConfig         *gardencorev1beta1.EncryptionConfig
 		gardenerEncryptionConfig *gardencorev1beta1.EncryptionConfig
-		k8sLess134               = versionutils.ConstraintK8sLess134.CheckVersion(garden.Spec.VirtualCluster.Kubernetes.Version)
 	)
 
 	if garden.Spec.VirtualCluster.Kubernetes.KubeAPIServer != nil && garden.Spec.VirtualCluster.Kubernetes.KubeAPIServer.KubeAPIServerConfig != nil {
@@ -849,9 +834,6 @@ func validateOperationContext(operations []string, garden *operatorv1alpha1.Gard
 			if helper.GetServiceAccountKeyRotationPhase(garden.Status.Credentials) != gardencorev1beta1.RotationPrepared {
 				allErrs = append(allErrs, field.Forbidden(fldPath, "cannot complete rotation of all credentials if .status.credentials.rotation.serviceAccountKey.phase is not 'Prepared'"))
 			}
-			if k8sLess134 && helper.GetETCDEncryptionKeyRotationPhase(garden.Status.Credentials) != gardencorev1beta1.RotationPrepared {
-				allErrs = append(allErrs, field.Forbidden(fldPath, "cannot complete rotation of all credentials if .status.credentials.rotation.etcdEncryptionKey.phase is not 'Prepared'"))
-			}
 			if helper.GetWorkloadIdentityKeyRotationPhase(garden.Status.Credentials) != gardencorev1beta1.RotationPrepared {
 				allErrs = append(allErrs, field.Forbidden(fldPath, "cannot complete rotation of all credentials if .status.credentials.rotation.workloadIdentityKey.phase is not 'Prepared'"))
 			}
@@ -886,7 +868,7 @@ func validateOperationContext(operations []string, garden *operatorv1alpha1.Gard
 				allErrs = append(allErrs, field.Forbidden(fldPath, "cannot complete service account key rotation if .status.credentials.rotation.serviceAccountKey.phase is not 'Prepared'"))
 			}
 
-		case v1beta1constants.OperationRotateETCDEncryptionKeyStart, v1beta1constants.OperationRotateETCDEncryptionKey:
+		case v1beta1constants.OperationRotateETCDEncryptionKey:
 			if garden.DeletionTimestamp != nil {
 				allErrs = append(allErrs, field.Forbidden(fldPath, "cannot start ETCD encryption key rotation if garden has deletion timestamp"))
 			}
@@ -895,13 +877,6 @@ func validateOperationContext(operations []string, garden *operatorv1alpha1.Gard
 			}
 			if !resourcesToEncrypt.Equal(encryptedResources) {
 				allErrs = append(allErrs, field.Forbidden(fldPath, "cannot start ETCD encryption key rotation because a previous encryption configuration change is currently being rolled out"))
-			}
-		case v1beta1constants.OperationRotateETCDEncryptionKeyComplete:
-			if garden.DeletionTimestamp != nil {
-				allErrs = append(allErrs, field.Forbidden(fldPath, "cannot complete ETCD encryption key rotation if garden has deletion timestamp"))
-			}
-			if helper.GetETCDEncryptionKeyRotationPhase(garden.Status.Credentials) != gardencorev1beta1.RotationPrepared {
-				allErrs = append(allErrs, field.Forbidden(fldPath, "cannot complete ETCD encryption key rotation if .status.credentials.rotation.etcdEncryptionKey.phase is not 'Prepared'"))
 			}
 
 		case v1beta1constants.OperationRotateObservabilityCredentials:
