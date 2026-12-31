@@ -5,6 +5,8 @@
 package maintenance
 
 import (
+	"fmt"
+
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/utils/clock"
 	"k8s.io/utils/ptr"
@@ -16,6 +18,7 @@ import (
 
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	"github.com/gardener/gardener/pkg/controllerutils"
+	celutils "github.com/gardener/gardener/pkg/utils/cel"
 )
 
 // ControllerName is the name of this controller.
@@ -31,6 +34,13 @@ func (r *Reconciler) AddToManager(mgr manager.Manager) error {
 	}
 	if r.Recorder == nil {
 		r.Recorder = mgr.GetEventRecorder(ControllerName + "-controller")
+	}
+	if r.CELCompiler == nil {
+		compiler, err := celutils.NewCompiler()
+		if err != nil {
+			return fmt.Errorf("failed creating CEL compiler: %w", err)
+		}
+		r.CELCompiler = compiler
 	}
 
 	return builder.

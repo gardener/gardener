@@ -674,6 +674,7 @@ build:
             - pkg/controllermanager/controller/credentialsbinding
             - pkg/controllermanager/controller/event
             - pkg/controllermanager/controller/exposureclass
+            - pkg/controllermanager/controller/extensionprofile
             - pkg/controllermanager/controller/gardenlet
             - pkg/controllermanager/controller/gardenletlifecycle
             - pkg/controllermanager/controller/managedseedset
@@ -715,6 +716,7 @@ build:
             - pkg/operator/client
             - pkg/resourcemanager/controller/garbagecollector/references
             - pkg/utils
+            - pkg/utils/cel
             - pkg/utils/chart
             - pkg/utils/context
             - pkg/utils/errors

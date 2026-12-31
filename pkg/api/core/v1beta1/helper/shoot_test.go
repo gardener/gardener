@@ -28,6 +28,15 @@ var _ = Describe("Helper", func() {
 		falseVar = false
 	)
 
+	DescribeTable("#ExtensionPinsAnyComponentVersion",
+		func(components []gardencorev1beta1.ShootExtensionComponent, expected bool) {
+			Expect(ExtensionPinsAnyComponentVersion(gardencorev1beta1.Extension{Components: components})).To(Equal(expected))
+		},
+		Entry("no components", nil, false),
+		Entry("no pinned version", []gardencorev1beta1.ShootExtensionComponent{{Name: "foo", AutoUpdate: &gardencorev1beta1.ExtensionAutoUpdate{}}}, false),
+		Entry("pinned version", []gardencorev1beta1.ShootExtensionComponent{{Name: "foo"}, {Name: "bar", Version: new("1.0.0")}}, true),
+	)
+
 	DescribeTable("#HibernationIsEnabled",
 		func(shoot *gardencorev1beta1.Shoot, hibernated bool) {
 			Expect(HibernationIsEnabled(shoot)).To(Equal(hibernated))
