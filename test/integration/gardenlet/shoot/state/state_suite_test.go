@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/rest"
@@ -28,6 +29,8 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	gardenletconfigv1alpha1 "github.com/gardener/gardener/pkg/apis/config/gardenlet/v1alpha1"
+	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
+	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	"github.com/gardener/gardener/pkg/client/kubernetes"
 	"github.com/gardener/gardener/pkg/gardenlet/controller/shoot/state"
 	"github.com/gardener/gardener/pkg/logger"
@@ -55,6 +58,7 @@ var (
 
 	projectNamespace *corev1.Namespace
 	seedNamespace    *corev1.Namespace
+	seed             *gardencorev1beta1.Seed
 	testRunID        string
 	seedName         string
 
@@ -94,7 +98,7 @@ var _ = BeforeSuite(func() {
 		},
 		GardenerAPIServer: &gardenerenvtest.GardenerAPIServer{
 			Args: []string{
-				"--disable-admission-plugins=DeletionConfirmation,ResourceReferenceManager,ExtensionValidator,ShootDNS,ShootQuotaValidator,ShootTolerationRestriction,ShootValidator,ShootMutator",
+				"--disable-admission-plugins=DeletionConfirmation,ResourceReferenceManager,ExtensionValidator,SeedValidator,ShootDNS,ShootQuotaValidator,ShootTolerationRestriction,ShootValidator,ShootMutator",
 			},
 		},
 	}
@@ -122,6 +126,29 @@ var _ = BeforeSuite(func() {
 
 	testRunID = utils.ComputeSHA256Hex([]byte(uuid.New().String()))[:8]
 	seedName = "seed-" + testRunID
+	seed = &gardencorev1beta1.Seed{
+		ObjectMeta: metav1.ObjectMeta{Name: seedName},
+		Spec: gardencorev1beta1.SeedSpec{
+			Provider: gardencorev1beta1.SeedProvider{Type: "local", Region: "local"},
+			Ingress:  &gardencorev1beta1.Ingress{Domain: "seed.example.com"},
+			DNS: gardencorev1beta1.SeedDNS{
+				Provider: &gardencorev1beta1.SeedDNSProvider{Type: "local", CredentialsRef: &corev1.ObjectReference{
+					APIVersion: "v1", Kind: "Secret", Name: "dns", Namespace: "garden",
+				}},
+				Internal: &gardencorev1beta1.SeedDNSProviderConfig{Type: "local", Domain: "internal.example.com", CredentialsRef: corev1.ObjectReference{
+					APIVersion: "v1", Kind: "Secret", Name: "dns", Namespace: "garden",
+				}},
+			},
+			Networks: gardencorev1beta1.SeedNetworks{Pods: "10.0.0.0/16", Services: "10.1.0.0/16"},
+		},
+	}
+	Expect(testClient.Create(ctx, seed)).To(Succeed())
+	DeferCleanup(func() {
+		Expect(testClient.Delete(ctx, seed)).To(Or(Succeed(), BeNotFoundError()))
+	})
+
+	By("Ensure garden Namespace exists")
+	Expect(testClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: v1beta1constants.GardenNamespace}})).To(Or(Succeed(), MatchError(apierrors.IsAlreadyExists, "already exists")))
 
 	By("Create project Namespace")
 	projectNamespace = &corev1.Namespace{
@@ -178,6 +205,16 @@ var _ = BeforeSuite(func() {
 		},
 		Clock:    fakeClock,
 		SeedName: seedName,
+	}).AddToManager(mgr, mgr, mgr)).To(Succeed())
+
+	By("Register controller for self-hosted shoots")
+	Expect((&state.Reconciler{
+		Config: gardenletconfigv1alpha1.ShootStateControllerConfiguration{
+			ConcurrentSyncs: new(int32(5)),
+			SyncPeriod:      &metav1.Duration{Duration: syncPeriod},
+		},
+		Clock:    fakeClock,
+		SeedName: "",
 	}).AddToManager(mgr, mgr, mgr)).To(Succeed())
 
 	By("Start manager")

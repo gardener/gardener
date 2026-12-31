@@ -18,6 +18,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/gardener/gardener/pkg/api/indexer"
@@ -255,6 +256,37 @@ var _ = Describe("Add", func() {
 				))
 			})
 		})
+	})
+
+	Describe("#RestoreAnnotationClearedPredicate", func() {
+		It("should ignore non-update events and missing objects", func() {
+			p := RestoreAnnotationClearedPredicate()
+			Expect(p.Create(event.CreateEvent{})).To(BeFalse())
+			Expect(p.Delete(event.DeleteEvent{})).To(BeFalse())
+			Expect(p.Generic(event.GenericEvent{})).To(BeFalse())
+			Expect(p.Update(event.UpdateEvent{})).To(BeFalse())
+			Expect(p.Update(event.UpdateEvent{ObjectOld: &extensionsv1alpha1.BackupEntry{}})).To(BeFalse())
+			Expect(p.Update(event.UpdateEvent{ObjectNew: &extensionsv1alpha1.BackupEntry{}})).To(BeFalse())
+		})
+
+		DescribeTable("operation annotation transitions", func(oldOperation, newOperation string, expected bool) {
+			oldEntry := &extensionsv1alpha1.BackupEntry{}
+			newEntry := &extensionsv1alpha1.BackupEntry{}
+			if oldOperation != "" {
+				oldEntry.Annotations = map[string]string{v1beta1constants.GardenerOperation: oldOperation}
+			}
+			if newOperation != "" {
+				newEntry.Annotations = map[string]string{v1beta1constants.GardenerOperation: newOperation}
+			}
+			Expect(RestoreAnnotationClearedPredicate().Update(event.UpdateEvent{ObjectOld: oldEntry, ObjectNew: newEntry})).To(Equal(expected))
+		},
+			Entry("restore cleared without a lastOperation change", "restore", "", true),
+			Entry("restore unchanged", "restore", "restore", false),
+			Entry("restore replaced with reconcile", "restore", "reconcile", false),
+			Entry("reconcile cleared", "reconcile", "", false),
+			Entry("restore requested", "", "restore", false),
+			Entry("no annotations", "", "", false),
+		)
 	})
 
 	Describe("#BackupEntryPredicate", func() {

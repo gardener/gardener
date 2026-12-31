@@ -51,15 +51,16 @@ case "$COMMAND" in
       local ca_line=""
       if [[ -n "$CA_CRT" ]]; then
         docker cp "$CA_CRT" "${NODE}:${REGISTRY_DIR}/ca.crt"
-        ca_line="  ca = \"${REGISTRY_DIR}/ca.crt\""
+        ca_line="ca = \"${REGISTRY_DIR}/ca.crt\""
       fi
 
       cat <<EOF | docker exec -i "${NODE}" cp /dev/stdin "${REGISTRY_DIR}/hosts.toml"
 server = "${UPSTREAM_SERVER}"
+${ca_line}
 
 [host."${MIRROR_HOST}"]
   capabilities = ["pull", "resolve"]
-${ca_line}
+  ${ca_line}
 EOF
     }
 

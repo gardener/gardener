@@ -12,11 +12,14 @@ import (
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
+	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	"github.com/gardener/gardener/pkg/controllerutils"
+	"github.com/gardener/gardener/pkg/features"
 	"github.com/gardener/gardener/pkg/gardenlet/controller/shoot/state"
 	"github.com/gardener/gardener/pkg/utils/gardener/shootstate"
 	"github.com/gardener/gardener/pkg/utils/test"
@@ -30,6 +33,7 @@ var _ = Describe("Shoot State controller tests", func() {
 		secret     *corev1.Secret
 
 		lastOperation *gardencorev1beta1.LastOperation
+		technicalID   string
 	)
 
 	BeforeEach(func() {
@@ -37,6 +41,8 @@ var _ = Describe("Shoot State controller tests", func() {
 			&state.RequeueWhenShootIsNotReadyForBackup, 100*time.Millisecond,
 			&state.JitterDuration, time.Duration(0),
 		))
+
+		technicalID = seedNamespace.Name
 
 		shoot = &gardencorev1beta1.Shoot{
 			ObjectMeta: metav1.ObjectMeta{
@@ -93,7 +99,8 @@ var _ = Describe("Shoot State controller tests", func() {
 
 		By("Patch shoot status")
 		patch := client.MergeFrom(shoot.DeepCopy())
-		shoot.Status.TechnicalID = seedNamespace.Name
+		shoot.Status.TechnicalID = technicalID
+		shoot.Status.SeedName = shoot.Spec.SeedName
 		shoot.Status.LastOperation = lastOperation
 		Expect(testClient.Status().Patch(ctx, shoot, patch)).To(Succeed())
 
@@ -300,6 +307,288 @@ var _ = Describe("Shoot State controller tests", func() {
 				)
 				g.Expect(json.Unmarshal(secretEntry.Data.Raw, &secretState)).To(Succeed())
 				g.Expect(secretState.Data).To(HaveKeyWithValue("key", []byte("updated-value")))
+			}).Should(Succeed())
+		})
+
+		It("should preserve ShootState while Seed emergency stop is set and resume after it is lifted", func() {
+			secret.Data = map[string][]byte{"key": []byte("initial-value")}
+			createPersistableSecret()
+
+			By("Step clock to trigger first backup")
+			fakeClock.Step(2 * syncPeriod)
+
+			By("Ensure ShootState is created with initial secret data")
+			Eventually(func(g Gomega) {
+				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(shootState), shootState)).To(Succeed())
+				g.Expect(shootState.Spec.Gardener).To(HaveLen(1))
+			}).Should(Succeed())
+
+			lastBackup := shootState.Annotations[v1beta1constants.GardenerTimestamp]
+
+			By("Set emergency stop annotation on Seed")
+			patch := client.MergeFrom(seed.DeepCopy())
+			metav1.SetMetaDataAnnotation(&seed.ObjectMeta, v1beta1constants.AnnotationEmergencyStopShootReconciliations, "true")
+			Expect(testClient.Patch(ctx, seed, patch)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(testClient.Get(ctx, client.ObjectKeyFromObject(seed), seed)).To(Succeed())
+				patch := client.MergeFrom(seed.DeepCopy())
+				delete(seed.Annotations, v1beta1constants.AnnotationEmergencyStopShootReconciliations)
+				Expect(testClient.Patch(ctx, seed, patch)).To(Succeed())
+				Eventually(func(g Gomega) {
+					g.Expect(mgrClient.Get(ctx, client.ObjectKeyFromObject(seed), seed)).To(Succeed())
+					g.Expect(seed.Annotations).NotTo(HaveKey(v1beta1constants.AnnotationEmergencyStopShootReconciliations))
+				}).Should(Succeed())
+			})
+
+			By("Ensure manager has observed emergency stop annotation on Seed")
+			Eventually(func(g Gomega) {
+				g.Expect(mgrClient.Get(ctx, client.ObjectKeyFromObject(seed), seed)).To(Succeed())
+				g.Expect(seed.Annotations).To(HaveKeyWithValue(v1beta1constants.AnnotationEmergencyStopShootReconciliations, "true"))
+			}).Should(Succeed())
+
+			By("Update secret data")
+			secretPatch := client.MergeFrom(secret.DeepCopy())
+			secret.Data = map[string][]byte{"key": []byte("updated-value")}
+			Expect(testClient.Patch(ctx, secret, secretPatch)).To(Succeed())
+
+			By("Step clock while emergency stop is active")
+			fakeClock.Step(2 * syncPeriod)
+
+			By("Ensure ShootState is not overwritten")
+			Consistently(func(g Gomega) {
+				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(shootState), shootState)).To(Succeed())
+				g.Expect(shootState.Annotations).To(HaveKeyWithValue(v1beta1constants.GardenerTimestamp, lastBackup))
+				g.Expect(shootState.Spec.Gardener).To(HaveLen(1))
+			}).Should(Succeed())
+
+			By("Remove emergency stop annotation from Seed")
+			patch = client.MergeFrom(seed.DeepCopy())
+			delete(seed.Annotations, v1beta1constants.AnnotationEmergencyStopShootReconciliations)
+			Expect(testClient.Patch(ctx, seed, patch)).To(Succeed())
+
+			By("Ensure ShootState gets updated after emergency stop is lifted")
+			Eventually(func(g Gomega) {
+				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(shootState), shootState)).To(Succeed())
+				g.Expect(shootState.Annotations).To(HaveKeyWithValue(v1beta1constants.GardenerTimestamp, Not(Equal(lastBackup))))
+				g.Expect(shootState.Spec.Gardener).To(HaveLen(1))
+
+				var secretState shootstate.SecretState
+				g.Expect(json.Unmarshal(shootState.Spec.Gardener[0].Data.Raw, &secretState)).To(Succeed())
+				g.Expect(secretState.Data).To(HaveKeyWithValue("key", []byte("updated-value")))
+			}).Should(Succeed())
+		})
+
+		It("should preserve ShootState while force-restore annotation is set and resume after it is removed", func() {
+			secret.Data = map[string][]byte{"key": []byte("initial-value")}
+			createPersistableSecret()
+
+			By("Step clock to trigger first backup")
+			fakeClock.Step(2 * syncPeriod)
+
+			By("Ensure ShootState is created with initial secret data")
+			Eventually(func(g Gomega) {
+				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(shootState), shootState)).To(Succeed())
+				g.Expect(shootState.Spec.Gardener).To(HaveLen(1))
+			}).Should(Succeed())
+
+			lastBackup := shootState.Annotations[v1beta1constants.GardenerTimestamp]
+
+			By("Set force-restore annotation on Shoot")
+			patch := client.MergeFrom(shoot.DeepCopy())
+			metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, v1beta1constants.GardenerOperation, v1beta1constants.GardenerOperationForceRestore)
+			Expect(testClient.Patch(ctx, shoot, patch)).To(Succeed())
+
+			By("Ensure manager has observed force-restore annotation")
+			Eventually(func(g Gomega) {
+				g.Expect(mgrClient.Get(ctx, client.ObjectKeyFromObject(shoot), shoot)).To(Succeed())
+				g.Expect(shoot.Annotations).To(HaveKeyWithValue(v1beta1constants.GardenerOperation, v1beta1constants.GardenerOperationForceRestore))
+			}).Should(Succeed())
+
+			By("Update secret data")
+			secretPatch := client.MergeFrom(secret.DeepCopy())
+			secret.Data = map[string][]byte{"key": []byte("updated-value")}
+			Expect(testClient.Patch(ctx, secret, secretPatch)).To(Succeed())
+
+			By("Step clock while force-restore is requested")
+			fakeClock.Step(2 * syncPeriod)
+
+			By("Ensure ShootState is not overwritten")
+			Consistently(func(g Gomega) {
+				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(shootState), shootState)).To(Succeed())
+				g.Expect(shootState.Annotations).To(HaveKeyWithValue(v1beta1constants.GardenerTimestamp, lastBackup))
+				g.Expect(shootState.Spec.Gardener).To(HaveLen(1))
+			}).Should(Succeed())
+
+			By("Remove force-restore annotation from Shoot")
+			patch = client.MergeFrom(shoot.DeepCopy())
+			delete(shoot.Annotations, v1beta1constants.GardenerOperation)
+			Expect(testClient.Patch(ctx, shoot, patch)).To(Succeed())
+
+			By("Ensure ShootState gets updated after annotation is removed")
+			Eventually(func(g Gomega) {
+				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(shootState), shootState)).To(Succeed())
+				g.Expect(shootState.Annotations).To(HaveKeyWithValue(v1beta1constants.GardenerTimestamp, Not(Equal(lastBackup))))
+				g.Expect(shootState.Spec.Gardener).To(HaveLen(1))
+
+				var secretState shootstate.SecretState
+				g.Expect(json.Unmarshal(shootState.Spec.Gardener[0].Data.Raw, &secretState)).To(Succeed())
+				g.Expect(secretState.Data).To(HaveKeyWithValue("key", []byte("updated-value")))
+			}).Should(Succeed())
+		})
+
+		Context("when the control plane namespace is missing", func() {
+			BeforeEach(func() {
+				technicalID = "shoot--missing-" + testRunID
+				shoot.GenerateName = ""
+				shoot.Name = "shoot-missing-ns-" + testRunID
+
+				existingState := &gardencorev1beta1.ShootState{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      shoot.Name,
+						Namespace: shoot.Namespace,
+						Annotations: map[string]string{
+							v1beta1constants.GardenerTimestamp: fakeClock.Now().Add(-2 * syncPeriod).UTC().Format(time.RFC3339),
+						},
+					},
+					Spec: gardencorev1beta1.ShootStateSpec{
+						Gardener: []gardencorev1beta1.GardenerResourceData{{
+							Name: "saved-secret",
+							Type: v1beta1constants.DataTypeSecret,
+							Data: runtime.RawExtension{Raw: []byte(`{"data":{"key":"c2F2ZWQ="}}`)},
+						}},
+					},
+				}
+				Expect(testClient.Create(ctx, existingState)).To(Succeed())
+				DeferCleanup(func() {
+					Expect(testClient.Delete(ctx, existingState)).To(Or(Succeed(), BeNotFoundError()))
+				})
+			})
+
+			It("should preserve ShootState instead of overwriting it with an empty snapshot", func() {
+				Expect(testClient.Get(ctx, client.ObjectKeyFromObject(shootState), shootState)).To(Succeed())
+				lastBackup := shootState.Annotations[v1beta1constants.GardenerTimestamp]
+
+				By("Step clock while control plane namespace is missing")
+				fakeClock.Step(2 * syncPeriod)
+
+				By("Ensure ShootState is not overwritten")
+				Consistently(func(g Gomega) {
+					g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(shootState), shootState)).To(Succeed())
+					g.Expect(shootState.Annotations).To(HaveKeyWithValue(v1beta1constants.GardenerTimestamp, lastBackup))
+					g.Expect(shootState.Spec.Gardener).To(HaveLen(1))
+					g.Expect(shootState.Spec.Gardener[0].Name).To(Equal("saved-secret"))
+				}).Should(Succeed())
+			})
+		})
+
+		Context("when the control plane namespace is terminating", func() {
+			var terminatingNamespace *corev1.Namespace
+
+			BeforeEach(func() {
+				terminatingNamespace = &corev1.Namespace{
+					ObjectMeta: metav1.ObjectMeta{
+						GenerateName: "shoot--terminating-",
+						Finalizers:   []string{"test.gardener.cloud/keep"},
+					},
+				}
+				Expect(testClient.Create(ctx, terminatingNamespace)).To(Succeed())
+				DeferCleanup(func() {
+					Expect(controllerutils.RemoveAllFinalizers(ctx, testClient, terminatingNamespace)).To(Or(Succeed(), BeNotFoundError()))
+				})
+
+				technicalID = terminatingNamespace.Name
+				secret.Namespace = terminatingNamespace.Name
+			})
+
+			It("should preserve ShootState", func() {
+				secret.Data = map[string][]byte{"key": []byte("initial-value")}
+				createPersistableSecret()
+
+				By("Step clock to trigger first backup")
+				fakeClock.Step(2 * syncPeriod)
+
+				By("Ensure ShootState is created with initial secret data")
+				Eventually(func(g Gomega) {
+					g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(shootState), shootState)).To(Succeed())
+					g.Expect(shootState.Spec.Gardener).To(HaveLen(1))
+				}).Should(Succeed())
+
+				lastBackup := shootState.Annotations[v1beta1constants.GardenerTimestamp]
+
+				By("Mark control plane namespace as terminating")
+				Expect(testClient.Delete(ctx, terminatingNamespace)).To(Succeed())
+				Eventually(func(g Gomega) *metav1.Time {
+					g.Expect(mgrClient.Get(ctx, client.ObjectKeyFromObject(terminatingNamespace), terminatingNamespace)).To(Succeed())
+					return terminatingNamespace.DeletionTimestamp
+				}).ShouldNot(BeNil())
+
+				By("Step clock while control plane namespace is terminating")
+				fakeClock.Step(2 * syncPeriod)
+
+				By("Ensure ShootState is not overwritten")
+				Consistently(func(g Gomega) {
+					g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(shootState), shootState)).To(Succeed())
+					g.Expect(shootState.Annotations).To(HaveKeyWithValue(v1beta1constants.GardenerTimestamp, lastBackup))
+					g.Expect(shootState.Spec.Gardener).To(HaveLen(1))
+				}).Should(Succeed())
+			})
+		})
+	})
+
+	Context("when shoot is self-hosted", func() {
+		BeforeEach(func() {
+			DeferCleanup(test.WithFeatureGate(features.DefaultFeatureGate, features.InPlaceNodeUpdates, true))
+
+			shoot.Namespace = v1beta1constants.GardenNamespace
+			shoot.Spec.SeedName = nil
+			shoot.Spec.Networking = &gardencorev1beta1.Networking{Type: new("calico")}
+			shoot.Spec.Provider.Workers = []gardencorev1beta1.Worker{
+				{
+					Name:           "control-plane",
+					ControlPlane:   &gardencorev1beta1.WorkerControlPlane{},
+					UpdateStrategy: new(gardencorev1beta1.AutoInPlaceUpdate),
+					Machine: gardencorev1beta1.Machine{
+						Type: "local",
+						Image: &gardencorev1beta1.ShootMachineImage{
+							Name:    "gardenlinux",
+							Version: new("1.0.0"),
+						},
+					},
+					Minimum: 1,
+					Maximum: 1,
+				},
+				{
+					Name: "worker",
+					Machine: gardencorev1beta1.Machine{
+						Type: "local",
+						Image: &gardencorev1beta1.ShootMachineImage{
+							Name:    "gardenlinux",
+							Version: new("1.0.0"),
+						},
+					},
+					Minimum: 1,
+					Maximum: 1,
+				},
+			}
+			secret.Namespace = metav1.NamespaceSystem
+		})
+
+		It("should back up ShootState from kube-system without a Seed resource", func() {
+			secret.Data = map[string][]byte{"key": []byte("self-hosted")}
+			createPersistableSecret()
+
+			By("Step clock to trigger backup")
+			fakeClock.Step(2 * syncPeriod)
+
+			By("Ensure ShootState is created with secret from kube-system")
+			Eventually(func(g Gomega) {
+				g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(shootState), shootState)).To(Succeed())
+				g.Expect(shootState.Spec.Gardener).To(HaveLen(1))
+				g.Expect(shootState.Spec.Gardener[0].Name).To(Equal(secret.Name))
+
+				var secretState shootstate.SecretState
+				g.Expect(json.Unmarshal(shootState.Spec.Gardener[0].Data.Raw, &secretState)).To(Succeed())
+				g.Expect(secretState.Data).To(HaveKeyWithValue("key", []byte("self-hosted")))
 			}).Should(Succeed())
 		})
 	})

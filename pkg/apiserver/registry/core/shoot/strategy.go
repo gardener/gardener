@@ -139,6 +139,12 @@ func mustIncreaseGeneration(oldShoot, newShoot *core.Shoot) bool {
 			updatedOperations             = slices.Clone(operations)
 		)
 
+		if slices.Contains(operations, v1beta1constants.GardenerOperationForceRestore) {
+			// Gardenlet removes force-restore once ETCD is ready. Preserve all operations here so
+			// validation can reject combinations, rather than silently removing e.g. reconcile first.
+			return true
+		}
+
 		switch lastOperation.State {
 		case core.LastOperationStateFailed:
 			if val, ok := newShoot.Annotations[v1beta1constants.GardenerOperation]; ok && val == v1beta1constants.ShootOperationRetry {

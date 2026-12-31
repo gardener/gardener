@@ -37,6 +37,14 @@ There are four ways a failed shoot is reconciled again: a new Gardener version i
 kubectl -n garden-<project-name> annotate shoot <shoot-name> gardener.cloud/operation=retry
 ```
 
+## Restore a Control Plane on the Same Seed
+
+Operators can use `gardener.cloud/operation=force-restore` to recover a Shoot control plane after a Seed loses its ETCD data. The operation reuses the existing backup bucket without copying backups and is not supported for self-hosted Shoots.
+
+This requires permission to update the Shoot and the custom `force-restore` verb on `shoots`, a pre-disaster `ShootState` resource in the garden cluster, and an absent control plane namespace. Do not combine it with other immediate or maintenance operations.
+
+Follow the [Seed disaster recovery procedure](../../operations/disaster_recovery_seed.md), including stopping Shoot reconciliations before bringing the recovered gardenlet online. Do not use this operation for routine reconciliation or migration to another Seed.
+
 ## Force-update a worker pool with InPlace update strategy
 
 Annotate the shoot with `gardener.cloud/operation=force-in-place-update` to force an update for worker pools using the update strategy `AutoInPlaceUpdate` or `ManualInPlaceUpdate`. Without this annotation, any subsequent updates to the same worker pool are denied until the `Shoot` has been successfully reconciled following the current in-place update.
