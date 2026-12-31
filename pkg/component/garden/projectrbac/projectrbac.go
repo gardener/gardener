@@ -121,7 +121,7 @@ func (p *projectRBAC) Deploy(ctx context.Context) error {
 						APIGroups:     []string{gardencorev1beta1.SchemeGroupVersion.Group},
 						Resources:     []string{"projects"},
 						ResourceNames: []string{p.project.Name},
-						Verbs:         []string{"get", "patch", "manage-members", "update", "delete"},
+						Verbs:         []string{"get", "patch", "manage-members", "update", "delete", "modify-self"},
 					},
 				},
 			)
@@ -174,7 +174,7 @@ func (p *projectRBAC) Deploy(ctx context.Context) error {
 						APIGroups:     []string{gardencorev1beta1.SchemeGroupVersion.Group},
 						Resources:     []string{"projects"},
 						ResourceNames: []string{p.project.Name},
-						Verbs:         []string{"get", "patch", "update", "delete"},
+						Verbs:         []string{"get", "patch", "update", "delete", "modify-self"},
 					},
 				},
 			)

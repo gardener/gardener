@@ -91,7 +91,9 @@ For `Project`s created before Gardener v1.8, all admins were allowed to manage o
 Beginning with v1.8, the new `uam` role is being introduced.
 It is backed by the `manage-members` custom RBAC verb which allows to add/modify/remove human users or groups to/from the project member list.
 Human users are subjects with `kind=User` and `name!=system:serviceaccount:*`, and groups are subjects with `kind=Group`.
-The management of service account subjects (`kind=ServiceAccount` or `name=system:serviceaccount:*`) is not controlled via the `uam` custom verb but with the standard `update`/`patch` verbs for projects.
+The management of service account subjects (`kind=ServiceAccount` or `name=system:serviceaccount:*`) only requires the standard `update`/`patch` verbs for projects, as long as no roles are added which the requesting user does not have themselves (`admin`s can additionally add the `viewer` role).
+Adding any other role to a service account requires the `manage-members` verb. Removing roles or service account members does not.
+Deleting a project requires the `manage-members` verb in addition to the standard `delete` verb, so only the `owner` or members with both the `admin` and `uam` roles can delete it (neither `admin` nor `uam` alone suffices; otherwise, an `admin` could become `owner` by deleting and recreating the project).
 
 All newly created projects will only bind the owner to the `uam` role.
 The owner can still grant the `uam` role to other members if desired.

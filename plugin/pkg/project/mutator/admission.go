@@ -15,7 +15,6 @@ import (
 
 	gardencore "github.com/gardener/gardener/pkg/apis/core"
 	plugin "github.com/gardener/gardener/plugin/pkg"
-	"github.com/gardener/gardener/plugin/pkg/utils"
 )
 
 // Register registers a plugin.
@@ -32,7 +31,7 @@ type handler struct {
 // New creates a new handler admission plugin.
 func New() *handler {
 	return &handler{
-		Handler: admission.NewHandler(admission.Create, admission.Update),
+		Handler: admission.NewHandler(admission.Create),
 	}
 }
 
@@ -49,21 +48,17 @@ func (v *handler) Admit(_ context.Context, a admission.Attributes, _ admission.O
 		return nil
 	}
 
+	if a.GetOperation() != admission.Create {
+		return nil
+	}
+
 	// Convert object to Project
 	project, ok := a.GetObject().(*gardencore.Project)
 	if !ok {
 		return apierrors.NewBadRequest("could not convert object to Project")
 	}
 
-	if utils.SkipVerification(a.GetOperation(), project.ObjectMeta) {
-		return nil
-	}
-
-	if a.GetOperation() == admission.Create {
-		ensureProjectOwner(project, a.GetUserInfo().GetName())
-	}
-
-	ensureOwnerIsMember(project)
+	ensureProjectOwner(project, a.GetUserInfo().GetName())
 
 	return nil
 }
@@ -85,25 +80,5 @@ func ensureProjectOwner(project *gardencore.Project, userName string) {
 			}
 			return project.Spec.CreatedBy
 		}()
-	}
-}
-
-func ensureOwnerIsMember(project *gardencore.Project) {
-	if project.Spec.Owner == nil {
-		return
-	}
-
-	ownerIsMember := slices.ContainsFunc(project.Spec.Members, func(member gardencore.ProjectMember) bool {
-		return member.Subject == *project.Spec.Owner
-	})
-
-	if !ownerIsMember {
-		project.Spec.Members = append(project.Spec.Members, gardencore.ProjectMember{
-			Subject: *project.Spec.Owner,
-			Roles: []string{
-				gardencore.ProjectMemberAdmin,
-				gardencore.ProjectMemberOwner,
-			},
-		})
 	}
 }

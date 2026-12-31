@@ -36,6 +36,11 @@ const (
 	// groups subjects in the `.spec.members` field in `Project` resources.
 	CustomVerbProjectManageMembers = "manage-members"
 
+	// CustomVerbProjectSelfModify is a constant for the custom verb that allows changing roles assigned to the requesting user,
+	// their groups, or their ServiceAccount in .spec.members, or making them owner via .spec.owner.
+	// Other authorization checks still apply, especially manage-members.
+	CustomVerbProjectSelfModify = "modify-self"
+
 	// CustomVerbNamespacedCloudProfileModifyKubernetes is a constant for the custom verb that allows modifying the
 	// `.spec.kubernetes` field in `NamespacedCloudProfile` resources.
 	CustomVerbNamespacedCloudProfileModifyKubernetes = "modify-spec-kubernetes"
@@ -78,7 +83,7 @@ var (
 // New creates a new CustomVerbAuthorizer admission plugin.
 func New() *CustomVerbAuthorizer {
 	return &CustomVerbAuthorizer{
-		Handler: admission.NewHandler(admission.Create, admission.Update),
+		Handler: admission.NewHandler(admission.Create, admission.Update, admission.Delete),
 	}
 }
 
@@ -124,6 +129,13 @@ func (c *CustomVerbAuthorizer) Validate(ctx context.Context, a admission.Attribu
 		return admission.NewForbidden(a, errors.New("not yet ready to handle request"))
 	}
 
+	if a.GetOperation() == admission.Delete {
+		// Without this check, project admins could become owner by deleting and recreating the project.
+		if a.GetKind().GroupKind() == core.Kind("Project") && a.GetSubresource() == "" {
+			return c.authorize(ctx, a, CustomVerbProjectManageMembers, "delete the project (requires permission to manage members)")
+		}
+		return nil
+	}
 	switch a.GetKind().GroupKind() {
 	case core.Kind("NamespacedCloudProfile"):
 		return c.admitNamespacedCloudProfiles(ctx, a)
@@ -137,10 +149,17 @@ func (c *CustomVerbAuthorizer) Validate(ctx context.Context, a admission.Attribu
 }
 
 func (c *CustomVerbAuthorizer) admitProjects(ctx context.Context, a admission.Attributes) error {
+	// Ignore updates to status or other subresources
+	if a.GetSubresource() != "" {
+		return nil
+	}
+
 	var (
-		oldObj = &core.Project{}
-		obj    *core.Project
-		ok     bool
+		oldObjRef               = &core.Project{}
+		oldObj                  = &core.Project{}
+		obj                     *core.Project
+		ok                      bool
+		manageMembersAuthorized = false
 	)
 
 	obj, ok = a.GetObject().(*core.Project)
@@ -149,10 +168,13 @@ func (c *CustomVerbAuthorizer) admitProjects(ctx context.Context, a admission.At
 	}
 
 	if a.GetOperation() == admission.Update {
-		oldObj, ok = a.GetOldObject().(*core.Project)
+		oldObjRef, ok = a.GetOldObject().(*core.Project)
 		if !ok {
 			return apierrors.NewBadRequest("could not convert old resource into Project object")
 		}
+		oldObj = oldObjRef.DeepCopy()
+		// TODO(jan-meis): remove this normalization once the project controller has ensured the owner invariant for all existing projects (see ensureOwner)
+		helper.NormalizeProjectOwner(oldObj)
 	}
 
 	if mustCheckProjectTolerationsWhitelist(oldObj.Spec.Tolerations, obj.Spec.Tolerations) {
@@ -161,19 +183,142 @@ func (c *CustomVerbAuthorizer) admitProjects(ctx context.Context, a admission.At
 		}
 	}
 
-	if mustCheckProjectMembers(oldObj.Spec.Members, obj.Spec.Members, obj.Spec.Owner, a.GetUserInfo()) {
+	if a.GetOperation() == admission.Create {
+		return nil
+	}
+
+	if mustCheckProjectOwner(oldObj.Spec.Owner, obj.Spec.Owner) {
+		if err := c.authorize(ctx, a, CustomVerbProjectManageMembers, "manage owner in .spec.owner"); err != nil {
+			return err
+		}
+		manageMembersAuthorized = true
+	}
+
+	if !manageMembersAuthorized && mustCheckProjectMembers(oldObj.Spec.Members, obj.Spec.Members) {
 		if err := c.authorize(ctx, a, CustomVerbProjectManageMembers, "manage human users or groups in .spec.members"); err != nil {
+			return err
+		}
+		manageMembersAuthorized = true
+	}
+
+	if !manageMembersAuthorized && mustCheckAddedRoles(oldObj.Spec.Members, obj.Spec.Members, a.GetUserInfo()) {
+		if err := c.authorize(ctx, a, CustomVerbProjectManageMembers, "add roles beyond their own assigned ones in .spec.members"); err != nil {
 			return err
 		}
 	}
 
-	if mustCheckProjectOwner(oldObj.Spec.Owner, obj.Spec.Owner, a.GetUserInfo()) {
-		if err := c.authorize(ctx, a, CustomVerbProjectManageMembers, "manage owner in .spec.owner"); err != nil {
+	if mustCheckOwnRoleChange(oldObj.Spec.Members, obj.Spec.Members, oldObj.Spec.Owner, obj.Spec.Owner, a.GetUserInfo()) {
+		if err := c.authorize(ctx, a, CustomVerbProjectSelfModify, "change their own roles"); err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+func memberSliceToMap(members []core.ProjectMember) map[rbacv1.Subject]sets.Set[string] {
+	membersMap := make(map[rbacv1.Subject]sets.Set[string], len(members))
+	for _, member := range members {
+		membersMap[helper.CanonicalizeSubject(member.Subject)] = sets.New(member.Roles...)
+	}
+	return membersMap
+}
+
+func mustCheckAddedRoles(oldMembers, newMembers []core.ProjectMember, userInfo user.Info) bool {
+	if apiequality.Semantic.DeepEqual(oldMembers, newMembers) {
+		return false
+	}
+
+	oldMembersMap := memberSliceToMap(oldMembers)
+	newMembersMap := memberSliceToMap(newMembers)
+	requesterRoles := sets.New[string]()
+	for oldMemberKey, oldMemberRoles := range oldMembersMap {
+		if subjectMatchesUser(oldMemberKey, userInfo) {
+			requesterRoles = requesterRoles.Union(oldMemberRoles)
+		}
+	}
+
+	// admins are allowed to assign viewer to ServiceAccounts
+	if requesterRoles.Has(core.ProjectMemberAdmin) {
+		requesterRoles.Insert(core.ProjectMemberViewer)
+	}
+
+	for oldMemberKey, oldMemberRoles := range oldMembersMap {
+		newMemberRoles, found := newMembersMap[oldMemberKey]
+		if !found {
+			continue
+		}
+		addedRolesWhichTheRequesterDoesNotHave := newMemberRoles.Difference(oldMemberRoles).Difference(requesterRoles)
+		if len(addedRolesWhichTheRequesterDoesNotHave) > 0 {
+			return true
+		}
+	}
+
+	for newMemberKey, newMemberRoles := range newMembersMap {
+		_, found := oldMembersMap[newMemberKey]
+		if found {
+			continue
+		}
+		addedRolesWhichTheRequesterDoesNotHave := newMemberRoles.Difference(requesterRoles)
+		if len(addedRolesWhichTheRequesterDoesNotHave) > 0 {
+			return true
+		}
+	}
+
+	return false
+}
+
+func mustCheckOwnRoleChange(oldMembers, newMembers []core.ProjectMember, oldOwner, newOwner *rbacv1.Subject, userInfo user.Info) bool {
+	if newOwner != nil && (oldOwner == nil || !helper.SubjectsEqual(*oldOwner, *newOwner)) && subjectMatchesUser(*newOwner, userInfo) {
+		return true
+	}
+
+	if apiequality.Semantic.DeepEqual(oldMembers, newMembers) {
+		return false
+	}
+
+	oldMembersMap := memberSliceToMap(oldMembers)
+	newMembersMap := memberSliceToMap(newMembers)
+
+	for oldMemberKey, oldMemberRoles := range oldMembersMap {
+		var changedRoles sets.Set[string]
+		newMemberRoles, found := newMembersMap[oldMemberKey]
+		if !found {
+			changedRoles = oldMemberRoles
+		} else {
+			changedRoles = oldMemberRoles.SymmetricDifference(newMemberRoles)
+		}
+		if len(changedRoles) > 0 {
+			if subjectMatchesUser(oldMemberKey, userInfo) {
+				return true
+			}
+		}
+	}
+
+	for newMemberKey, newMemberRoles := range newMembersMap {
+		_, found := oldMembersMap[newMemberKey]
+		if found || len(newMemberRoles) == 0 {
+			continue
+		}
+		if subjectMatchesUser(newMemberKey, userInfo) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func subjectMatchesUser(subject rbacv1.Subject, userInfo user.Info) bool {
+	switch subject.Kind {
+	case rbacv1.UserKind:
+		return subject.Name == userInfo.GetName()
+	case rbacv1.GroupKind:
+		return sets.New(userInfo.GetGroups()...).Has(subject.Name)
+	case rbacv1.ServiceAccountKind:
+		return serviceaccount.MatchesUsername(subject.Namespace, subject.Name, userInfo.GetName())
+	default:
+		return false
+	}
 }
 
 func (c *CustomVerbAuthorizer) admitNamespacedCloudProfiles(ctx context.Context, a admission.Attributes) error {
@@ -285,40 +430,16 @@ func mustCheckProjectTolerationsWhitelist(oldTolerations, tolerations *core.Proj
 	return !apiequality.Semantic.DeepEqual(oldTolerations.Whitelist, tolerations.Whitelist)
 }
 
-func mustCheckProjectOwner(oldOwner *rbacv1.Subject, owner *rbacv1.Subject, userInfo user.Info) bool {
-	// allow to set owner initially
-	if oldOwner == nil && owner != nil {
-		return false
-	}
-
-	// allow owner to change owner
-	if userIsOwner(userInfo, oldOwner) {
-		return false
-	}
-
+func mustCheckProjectOwner(oldOwner *rbacv1.Subject, owner *rbacv1.Subject) bool {
 	return !apiequality.Semantic.DeepEqual(oldOwner, owner)
 }
 
-func mustCheckProjectMembers(oldMembers, members []core.ProjectMember, owner *rbacv1.Subject, userInfo user.Info) bool {
+func mustCheckProjectMembers(oldMembers, members []core.ProjectMember) bool {
 	if apiequality.Semantic.DeepEqual(oldMembers, members) {
 		return false
 	}
 
-	// If the user submitting this admission request is the owner then it will be/is bound to the `manage-members`
-	// custom verb anyway, so let's allow him to add/remove human users.
-	if userIsOwner(userInfo, owner) {
-		return false
-	}
-
-	var oldNonServiceAccounts, newNonServiceAccounts = findNonServiceAccountsWithRoles(oldMembers), findNonServiceAccountsWithRoles(members)
-	// Remove owner subject from `members` list to always allow it to be added
-	if owner != nil && !isServiceAccountSubject(*owner) {
-		ownerKey := memberSubjectKey(*owner)
-		removeEntriesWithMember(oldNonServiceAccounts, ownerKey)
-		removeEntriesWithMember(newNonServiceAccounts, ownerKey)
-	}
-
-	return !oldNonServiceAccounts.Equal(newNonServiceAccounts)
+	return !findNonServiceAccountsWithRoles(oldMembers).Equal(findNonServiceAccountsWithRoles(members))
 }
 
 // membership is a data structure representing project member with one of its roles.
@@ -364,37 +485,6 @@ func isServiceAccountSubject(subject rbacv1.Subject) bool {
 
 func memberSubjectKey(subject rbacv1.Subject) string {
 	return subject.Kind + subject.Name
-}
-
-func removeEntriesWithMember(set sets.Set[membership], member string) {
-	for membership := range set {
-		if membership.member == member {
-			set.Delete(membership)
-		}
-	}
-}
-
-func userIsOwner(userInfo user.Info, owner *rbacv1.Subject) bool {
-	if owner == nil { // no explicit owner is set, i.e., the creator will be defaulted to the owner
-		return true
-	}
-
-	switch owner.Kind {
-	case rbacv1.ServiceAccountKind:
-		namespace, name, err := serviceaccount.SplitUsername(userInfo.GetName())
-		if err != nil {
-			return false
-		}
-		return owner.Name == name && owner.Namespace == namespace
-
-	case rbacv1.UserKind:
-		return owner.Name == userInfo.GetName()
-
-	case rbacv1.GroupKind:
-		return sets.New(userInfo.GetGroups()...).Has(owner.Name)
-	}
-
-	return false
 }
 
 func mustCheckKubernetes(oldKubernetes, kubernetes *core.KubernetesSettings) bool {
