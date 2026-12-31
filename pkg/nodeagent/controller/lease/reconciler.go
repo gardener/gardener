@@ -45,7 +45,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 		},
 	}
 
-	op, err := controllerutils.CreateOrGetAndMergePatch(ctx, r.Client, lease, func() error {
+	op, err := controllerutils.GetAndCreateOrMergePatch(ctx, r.Client, lease, func() error {
 		if err := controllerutil.SetControllerReference(node, lease, r.Client.Scheme()); err != nil {
 			log.Error(err, "Unable to set controller reference for Lease", "lease", client.ObjectKeyFromObject(lease))
 		}

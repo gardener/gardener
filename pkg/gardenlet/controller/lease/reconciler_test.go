@@ -199,7 +199,7 @@ var _ = Describe("LeaseReconciler", func() {
 			expectedCondition = nil
 		})
 
-		It("should set health status to false if updating lease fails", func() {
+		It("should set health status to false if patching lease fails", func() {
 			_, err := reconciler.Reconcile(ctx, request)
 			Expect(err).To(HaveOccurred())
 			Expect(healthManager.Get()).To(BeFalse())
@@ -243,11 +243,11 @@ func (c failingLeaseClient) Create(ctx context.Context, obj client.Object, opts 
 	return c.Client.Create(ctx, obj, opts...)
 }
 
-func (c failingLeaseClient) Update(ctx context.Context, obj client.Object, opts ...client.UpdateOption) error {
+func (c failingLeaseClient) Patch(ctx context.Context, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
 	if _, ok := obj.(*coordinationv1.Lease); ok {
 		return errors.New("fake")
 	}
-	return c.Client.Update(ctx, obj, opts...)
+	return c.Client.Patch(ctx, obj, patch, opts...)
 }
 
 func gardenletReadyCondition(clock clock.Clock) *gardencorev1beta1.Condition {
