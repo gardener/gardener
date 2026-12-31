@@ -53,6 +53,10 @@ import (
 )
 
 var (
+	availableLoadBalancingModes = sets.New(
+		string(core.LoadBalancingL4),
+		string(core.LoadBalancingL7),
+	)
 	availableProxyModes = sets.New(
 		string(core.ProxyModeIPTables),
 		string(core.ProxyModeNFTables),
@@ -445,6 +449,30 @@ func ValidateShootSpec(shoot *core.Shoot, opts shootValidationOptions, fldPath *
 	}
 
 	allErrs = append(allErrs, validateControlPlaneZones(shoot.Spec.ControlPlane, fldPath.Child("controlPlane"))...)
+
+	if shoot.Spec.ControlPlane != nil {
+		allErrs = append(allErrs, validateControlPlaneExposure(shoot.Spec.ControlPlane.Exposure, shoot.Spec.Provider.Workers, fldPath.Child("controlPlane", "exposure"))...)
+	}
+
+	// TODO(oliver-goetz): Remove this validation after the legacy annotation has been removed.
+	if value, ok := shoot.Annotations[v1beta1constants.ShootDisableIstioTLSTermination]; ok {
+		if shoot.Spec.ControlPlane != nil && shoot.Spec.ControlPlane.Exposure != nil && shoot.Spec.ControlPlane.Exposure.LoadBalancingMode != nil {
+			loadBalancingMode := *shoot.Spec.ControlPlane.Exposure.LoadBalancingMode
+			tlsTerminationDisabled, _ := strconv.ParseBool(value)
+
+			appendError := false
+			switch {
+			case loadBalancingMode == core.LoadBalancingL4 && !tlsTerminationDisabled:
+				appendError = true
+			case loadBalancingMode == core.LoadBalancingL7 && tlsTerminationDisabled:
+				appendError = true
+			}
+
+			if appendError {
+				allErrs = append(allErrs, field.Invalid(fldPath.Child("controlPlane", "exposure", "loadBalancingMode"), loadBalancingMode, fmt.Sprintf("annotation %q must not be set to %q when loadBalancingMode is %q", v1beta1constants.ShootDisableIstioTLSTermination, value, loadBalancingMode)))
+			}
+		}
+	}
 
 	return allErrs
 }
@@ -4132,6 +4160,23 @@ func validateCredentialAutoRotationPeriod(rotationPeriod *metav1.Duration, fldPa
 
 	if rotationPeriod != nil && rotationPeriod.Duration != 0 && (rotationPeriod.Duration < 30*time.Minute || rotationPeriod.Duration > 90*24*time.Hour) {
 		allErrs = append(allErrs, field.Invalid(fldPath.Child("rotationPeriod"), rotationPeriod.Duration.String(), "value must be either 0 to disable rotation or between 30m and 90d"))
+	}
+
+	return allErrs
+}
+
+func validateControlPlaneExposure(exposure *core.ControlPlaneExposure, workers []core.Worker, fldPath *field.Path) field.ErrorList {
+	allErrs := field.ErrorList{}
+
+	if exposure == nil || exposure.LoadBalancingMode == nil {
+		return allErrs
+	}
+
+	mode := *exposure.LoadBalancingMode
+	if !availableLoadBalancingModes.Has(string(mode)) {
+		allErrs = append(allErrs, field.NotSupported(fldPath.Child("loadBalancingMode"), mode, sets.List(availableLoadBalancingModes)))
+	} else if helper.IsShootSelfHosted(workers) && mode == core.LoadBalancingL7 {
+		allErrs = append(allErrs, field.Invalid(fldPath.Child("loadBalancingMode"), mode, "self-hosted shoots support L4 load-balancing only"))
 	}
 
 	return allErrs

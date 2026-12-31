@@ -15,7 +15,6 @@ import (
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	"github.com/gardener/gardener/pkg/component"
 	kubeapiserverexposure "github.com/gardener/gardener/pkg/component/kubernetes/apiserverexposure"
-	"github.com/gardener/gardener/pkg/features"
 )
 
 // DefaultKubeAPIServerService returns a deployer for the kube-apiserver service.
@@ -41,7 +40,7 @@ func (b *Botanist) kubeAPIServerServices(register, retainIstioIngressNamespaces 
 	deployer := []component.Deployer{
 		b.defaultKubeAPIServerServiceWithSuffix("", register, retainIstioIngressNamespaces),
 	}
-	if b.ShootUsesIstioTLSTermination() {
+	if b.ShootUsesL7LoadBalancing() {
 		deployer = append(deployer,
 			b.defaultKubeAPIServerServiceWithSuffix(kubeapiserverexposure.MutualTLSServiceNameSuffix, false, retainIstioIngressNamespaces),
 			b.defaultKubeAPIServerServiceWithSuffix(kubeapiserverexposure.ConnectionUpgradeServiceNameSuffix, false, retainIstioIngressNamespaces),
@@ -66,7 +65,7 @@ func (b *Botanist) defaultKubeAPIServerServiceWithSuffix(suffix string, register
 		b.SeedClientSet.Client(),
 		b.Shoot.ControlPlaneNamespace,
 		&kubeapiserverexposure.ServiceValues{
-			TopologyAwareRoutingEnabled:  b.Shoot.TopologyAwareRoutingEnabled && !b.ShootUsesIstioTLSTermination(),
+			TopologyAwareRoutingEnabled:  b.Shoot.TopologyAwareRoutingEnabled && !b.ShootUsesL7LoadBalancing(),
 			RuntimeKubernetesVersion:     b.Shoot.RuntimeKubernetesVersion,
 			NameSuffix:                   suffix,
 			RetainIstioIngressNamespaces: retainIstioIngressNamespaces,
@@ -92,9 +91,16 @@ func (b *Botanist) ShootUsesDNS() bool {
 	return b.NeedsInternalDNS() && b.NeedsExternalDNS()
 }
 
-// ShootUsesIstioTLSTermination returns true if the shoot uses Istio TLS termination aka L7 load-balancing.
-func (b *Botanist) ShootUsesIstioTLSTermination() bool {
-	return features.DefaultFeatureGate.Enabled(features.IstioTLSTermination) && v1beta1helper.IsShootIstioTLSTerminationEnabled(b.Shoot.GetInfo())
+// ShootUsesL7LoadBalancing returns true if the shoot uses L7 load-balancing.
+func (b *Botanist) ShootUsesL7LoadBalancing() bool {
+	controlPlane := b.Shoot.GetInfo().Spec.ControlPlane
+
+	// TODO(oliver-goetz): remove this migration when Gardener v1.170 has been released
+	if controlPlane == nil || controlPlane.Exposure == nil {
+		return v1beta1helper.IsShootIstioTLSTerminationEnabled(b.Shoot.GetInfo())
+	}
+
+	return controlPlane.Exposure.LoadBalancingMode != nil && *controlPlane.Exposure.LoadBalancingMode == gardencorev1beta1.LoadBalancingL7
 }
 
 // CleanupKubeAPIServerLoadBalancingServices destroys the MutualTLS and ConnectionUpgrade services.
@@ -137,7 +143,7 @@ func (b *Botanist) DefaultKubeAPIServerSNI() component.DeployWaiter {
 					Namespace: b.IstioNamespace(),
 					Labels:    b.IstioLabels(),
 				},
-				IstioTLSTermination:   b.ShootUsesIstioTLSTermination(),
+				L7LoadBalancing:       b.ShootUsesL7LoadBalancing(),
 				WildcardConfiguration: wildcardConfiguration,
 				TLSMinVersion:         b.shootKubeAPIServerTLSMinVersion(),
 			}
@@ -204,7 +210,7 @@ func (b *Botanist) setAPIServerServiceClusterIPs(clusterIPs []string) {
 					Namespace: b.IstioNamespace(),
 					Labels:    b.IstioLabels(),
 				},
-				IstioTLSTermination:   b.ShootUsesIstioTLSTermination(),
+				L7LoadBalancing:       b.ShootUsesL7LoadBalancing(),
 				WildcardConfiguration: wildcardConfiguration,
 				TLSMinVersion:         b.shootKubeAPIServerTLSMinVersion(),
 			}
@@ -248,6 +254,6 @@ func (b *Botanist) ReconcileIstioInternalLoadBalancingConfigMap(ctx context.Cont
 		[]string{
 			v1beta1helper.GetAPIServerDomain(*b.Shoot.InternalClusterDomain),
 		},
-		b.ShootUsesIstioTLSTermination(),
+		b.ShootUsesL7LoadBalancing(),
 	)
 }

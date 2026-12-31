@@ -668,7 +668,7 @@ func deleteSourceKubeAPIServerTaskGroup(b *botanistpkg.Botanist) flow.TaskGroup 
 		Fn:           b.Shoot.Components.ControlPlane.KubeAPIServer.WaitCleanup,
 		Dependencies: flow.NewTaskIDs(deleteKubeAPIServer),
 	})
-	// With IstioTLSTermination (the default for all shoots), istio terminates TLS between GNA and the
+	// With L7 load balancing (the default for shoots), istio terminates TLS between GNA and the
 	// ingress gateway. When the kube-apiserver pod is deleted, envoy returns HTTP/2 503 on existing
 	// streams but keeps the client TCP connection alive — no TCP FIN is propagated, so GNA never
 	// re-dials. Destroying the SNI gateway+virtual service removes the route from envoy, which sends

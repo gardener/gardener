@@ -891,6 +891,7 @@ func IsUpdateStrategyManualInPlace(updateStrategy *gardencorev1beta1.MachineUpda
 }
 
 // IsShootIstioTLSTerminationEnabled returns true if the Istio TLS termination for the shoot kube-apiserver is enabled.
+// TODO(oliver-goetz): remove this function when Gardener v1.170 has been released
 func IsShootIstioTLSTerminationEnabled(shoot *gardencorev1beta1.Shoot) bool {
 	if IsShootSelfHosted(shoot.Spec.Provider.Workers) {
 		return false

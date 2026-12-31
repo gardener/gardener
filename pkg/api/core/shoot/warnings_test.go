@@ -284,6 +284,16 @@ var _ = Describe("Warnings", func() {
 			Expect(GetWarnings(ctx, shoot, nil, credentialsRotationInterval, nil)).To(ContainElement(Equal("you are setting the operation annotation to rotate-etcd-encryption-key-complete. This annotation has been deprecated and is forbidden to be set starting from Kubernetes 1.34. Instead, use the rotate-etcd-encryption-key annotation, which performs a full rotation of the ETCD encryption key.")))
 		})
 
+		DescribeTable("deprecated disable-istio-tls-termination annotation",
+			func(value string) {
+				shoot.Annotations = map[string]string{"shoot.gardener.cloud/disable-istio-tls-termination": value}
+				Expect(GetWarnings(ctx, shoot, nil, credentialsRotationInterval, nil)).To(ConsistOf(Equal(`you are setting the "shoot.gardener.cloud/disable-istio-tls-termination" annotation. It will be removed in a future release. Use spec.controlPlane.exposure.loadBalancingMode field instead.`)))
+			},
+
+			Entry("annotation set to true", "true"),
+			Entry("annotation set to false", "false"),
+		)
+
 		DescribeTable("spec.secretBindingName",
 			func(secretBindingName *string, matcher gomegatypes.GomegaMatcher) {
 				shoot.Spec.SecretBindingName = secretBindingName

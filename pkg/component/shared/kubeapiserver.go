@@ -82,7 +82,7 @@ func NewKubeAPIServer(
 	priorityClassName string,
 	isWorkerless bool,
 	runsAsStaticPod bool,
-	istioTLSTerminationEnabled bool,
+	l7LoadBalancingEnabled bool,
 	auditWebhookConfig *apiserver.AuditWebhook,
 	authenticationWebhookConfig *kubeapiserver.AuthenticationWebhook,
 	authorizationWebhookConfigs []kubeapiserver.AuthorizationWebhook,
@@ -161,13 +161,13 @@ func NewKubeAPIServer(
 		enableAnonymousAuthentication = apiServerConfig.EnableAnonymousAuthentication
 	}
 
-	// UnauthenticatedHTTP2DOSMitigation feature gate must be disabled when IstioTLSTermination is enabled.
+	// UnauthenticatedHTTP2DOSMitigation feature gate must be disabled when L7 load-balancing is enabled.
 	// The mitigation which is implemented in kube-apiserver does not affect the connection from client but only between
 	// istio ingress gateway and kube-apiserver. Therefore, it does not provide any protection but can cause quite some
 	// issues like dropped connections. It is not recommended to have this when using L7 load-balancing.
 	// More details: https://github.com/kubernetes/kubernetes/pull/121120
-	// With IstioTLSTermination enabled, HTTP/2 "Rapid Reset" DoS Vulnerability is mitigated by Envoy measurements.
-	if istioTLSTerminationEnabled {
+	// With L7 load-balancing enabled, HTTP/2 "Rapid Reset" DoS Vulnerability is mitigated by Envoy measurements.
+	if l7LoadBalancingEnabled {
 		if featureGates == nil {
 			featureGates = make(map[string]bool)
 		}

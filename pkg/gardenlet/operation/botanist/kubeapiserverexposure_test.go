@@ -185,4 +185,64 @@ var _ = Describe("KubeAPIServerExposure", func() {
 			Expect(botanist.Shoot.Components.ControlPlane.KubeAPIServerSNI.Deploy(context.TODO())).To(Succeed())
 		})
 	})
+
+	Describe("#ShootUsesL7LoadBalancing", func() {
+		var shoot *gardencorev1beta1.Shoot
+
+		BeforeEach(func() {
+			shoot = botanist.Shoot.GetInfo()
+		})
+
+		Context("when the load-balancing mode is set", func() {
+			It("should return true for mode L7", func() {
+				shoot.Spec.ControlPlane = &gardencorev1beta1.ControlPlane{Exposure: &gardencorev1beta1.ControlPlaneExposure{LoadBalancingMode: new(gardencorev1beta1.LoadBalancingL7)}}
+				botanist.Shoot.SetInfo(shoot)
+
+				Expect(botanist.ShootUsesL7LoadBalancing()).To(BeTrue())
+			})
+
+			It("should return false for mode L4", func() {
+				shoot.Spec.ControlPlane = &gardencorev1beta1.ControlPlane{Exposure: &gardencorev1beta1.ControlPlaneExposure{LoadBalancingMode: new(gardencorev1beta1.LoadBalancingL4)}}
+				botanist.Shoot.SetInfo(shoot)
+
+				Expect(botanist.ShootUsesL7LoadBalancing()).To(BeFalse())
+			})
+		})
+
+		Context("when the control plane exposure is not set yet (migration path)", func() {
+			It("should return true for a regular shoot", func() {
+				botanist.Shoot.SetInfo(shoot)
+
+				Expect(botanist.ShootUsesL7LoadBalancing()).To(BeTrue())
+			})
+
+			It("should return true for a regular shoot with control plane but without exposure", func() {
+				shoot.Spec.ControlPlane = &gardencorev1beta1.ControlPlane{}
+				botanist.Shoot.SetInfo(shoot)
+
+				Expect(botanist.ShootUsesL7LoadBalancing()).To(BeTrue())
+			})
+
+			It("should return false when the disable-istio-tls-termination annotation is true", func() {
+				metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, v1beta1constants.ShootDisableIstioTLSTermination, "true")
+				botanist.Shoot.SetInfo(shoot)
+
+				Expect(botanist.ShootUsesL7LoadBalancing()).To(BeFalse())
+			})
+
+			It("should return true when the disable-istio-tls-termination annotation is false", func() {
+				metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, v1beta1constants.ShootDisableIstioTLSTermination, "false")
+				botanist.Shoot.SetInfo(shoot)
+
+				Expect(botanist.ShootUsesL7LoadBalancing()).To(BeTrue())
+			})
+
+			It("should return false for a self-hosted shoot", func() {
+				shoot.Spec.Provider.Workers = []gardencorev1beta1.Worker{{ControlPlane: &gardencorev1beta1.WorkerControlPlane{}}}
+				botanist.Shoot.SetInfo(shoot)
+
+				Expect(botanist.ShootUsesL7LoadBalancing()).To(BeFalse())
+			})
+		})
+	})
 })

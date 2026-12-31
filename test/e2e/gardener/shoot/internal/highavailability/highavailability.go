@@ -122,18 +122,17 @@ func verifyEnvoyFilters(ctx context.Context, seedClient client.Client, shootTech
 			return !shootFilterNames.Has(envoyFilter.Name)
 		})
 
-		// TODO(oliver-goetz): Change or remove this once the feature gate "IstioTLSTermination" is removed.
-		// We can have the following scenarios:
-		// - Feature Gate "IstioTLSTermination" enabled = 2 envoy filters
-		// - Feature Gate "IstioTLSTermination" disabled = 0 envoy filters
+		// The expected number of envoy filters depends on the load-balancing mode of the shoot:
+		// - L7 load balancing = 2 envoy filters
+		// - L4 load balancing = 0 envoy filters
 
-		// assume that "IstioTLSTermination" is enabled, default expected envoy filters to 2
+		// assume that L7 load balancing is used, default expected envoy filters to 2
 		expectedEnvoyFilters := 2
 
-		// Istio TLS termination is considered to be active when `kube-apiserver-mtls` service exists in the shoot namespace.
+		// L7 load balancing is considered to be active when `kube-apiserver-mtls` service exists in the shoot namespace.
 		err := seedClient.Get(ctx, client.ObjectKey{Name: "kube-apiserver-mtls", Namespace: shootTechnicalID}, &corev1.Service{})
 		if apierrors.IsNotFound(err) {
-			// Istio TLS termination is disabled
+			// L4 load balancing is used
 			expectedEnvoyFilters = 0
 		} else {
 			g.Expect(err).NotTo(HaveOccurred())

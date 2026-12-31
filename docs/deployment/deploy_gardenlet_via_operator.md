@@ -168,7 +168,5 @@ You could also specify the `gardenClusterAddress` in the `Gardenlet` resource ma
 
 If `GardenClusterAddress` is unset `gardener-operator` will determine the address automatically based on the `Garden` resource.
 It is set to `"api." + garden.spec.virtualCluster.dns.domains[0]` which should cover most use cases since this is the immutable address of the garden cluster.
-If the runtime cluster is used as a seed cluster and `IstioTLSTermination` feature is not active, `gardenlet` overwrites the address with the internal service address of the garden cluster at runtime.
-This happens for this single seed cluster only, so any managed seed running on this seed cluster will still use the default address of the garden cluster.
 
 If a seed managed by a `Gardenlet` resource loses permanent access to the garden cluster for some reason, you can re-establish the connection by using the [Forceful Re-Deployment](#forceful-re-deployment) feature.

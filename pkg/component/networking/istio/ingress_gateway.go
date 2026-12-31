@@ -22,7 +22,6 @@ import (
 	kubeapiserverconstants "github.com/gardener/gardener/pkg/component/kubernetes/apiserver/constants"
 	"github.com/gardener/gardener/pkg/component/kubernetes/apiserverexposure"
 	vpnseedserver "github.com/gardener/gardener/pkg/component/networking/vpn/seedserver"
-	"github.com/gardener/gardener/pkg/features"
 )
 
 var (
@@ -64,61 +63,35 @@ func (i *istiod) generateIstioIngressGatewayChart(ctx context.Context) (*chartre
 	renderedChart := &chartrenderer.RenderedChart{}
 
 	for _, istioIngressGateway := range i.values.IngressGateway {
-		enableAPIServerTLSTermination := features.DefaultFeatureGate.Enabled(features.IstioTLSTermination)
-		// Keep the seed server components for istio tls termination until no shoot is using the feature to not break
-		// control plane communication when deactivating the feature gate.
-		if !enableAPIServerTLSTermination {
-			var envoyFilters networkingv1alpha3.EnvoyFilterList
-			if err := i.client.List(ctx, &envoyFilters, client.InNamespace(istioIngressGateway.Namespace)); err != nil {
-				return nil, fmt.Errorf("unable to list EnvoyFilters in namespace %s: %w", istioIngressGateway.Namespace, err)
-			}
-
-			for _, envoyFilter := range envoyFilters.Items {
-				if strings.HasSuffix(envoyFilter.Name, apiserverexposure.IstioTLSTerminationEnvoyFilterSuffix) {
-					enableAPIServerTLSTermination = true
-					break
-				}
-			}
-		}
-
 		// TODO(oliver-goetz): Remove this migration code when gardener v1.159 has been released.
 		luaFilterNotMigrated := false
-		if enableAPIServerTLSTermination {
-			var envoyFilters networkingv1alpha3.EnvoyFilterList
-			if err := i.client.List(ctx, &envoyFilters, client.InNamespace(istioIngressGateway.Namespace)); err != nil {
-				return nil, fmt.Errorf("unable to list EnvoyFilters in namespace %s: %w", istioIngressGateway.Namespace, err)
-			}
+		var envoyFilters networkingv1alpha3.EnvoyFilterList
+		if err := i.client.List(ctx, &envoyFilters, client.InNamespace(istioIngressGateway.Namespace)); err != nil {
+			return nil, fmt.Errorf("unable to list EnvoyFilters in namespace %s: %w", istioIngressGateway.Namespace, err)
+		}
 
-			for _, envoyFilter := range envoyFilters.Items {
-				if !strings.HasSuffix(envoyFilter.Name, apiserverexposure.IstioTLSTerminationEnvoyFilterSuffix) {
+		for _, envoyFilter := range envoyFilters.Items {
+			if !strings.HasSuffix(envoyFilter.Name, apiserverexposure.IstioTLSTerminationEnvoyFilterSuffix) {
+				continue
+			}
+			luaFilterFound := false
+			for _, configPatch := range envoyFilter.Spec.ConfigPatches {
+				if configPatch.ApplyTo != apinetworkingv1alpha3.EnvoyFilter_HTTP_FILTER {
 					continue
 				}
-				luaFilterFound := false
-				for _, configPatch := range envoyFilter.Spec.ConfigPatches {
-					if configPatch.ApplyTo != apinetworkingv1alpha3.EnvoyFilter_HTTP_FILTER {
-						continue
-					}
-					if configPatch.Patch == nil || configPatch.Patch.Value == nil || configPatch.Patch.Value.Fields["name"] == nil {
-						continue
-					}
-					name, ok := configPatch.Patch.Value.Fields["name"].AsInterface().(string)
-					if ok && name == "envoy.filters.http.lua" {
-						luaFilterFound = true
-						break
-					}
+				if configPatch.Patch == nil || configPatch.Patch.Value == nil || configPatch.Patch.Value.Fields["name"] == nil {
+					continue
 				}
-				if !luaFilterFound {
-					luaFilterNotMigrated = true
+				name, ok := configPatch.Patch.Value.Fields["name"].AsInterface().(string)
+				if ok && name == "envoy.filters.http.lua" {
+					luaFilterFound = true
 					break
 				}
 			}
-		}
-
-		cpuRequests := "300m"
-		hpaCPUAverageValue := "2"
-		if enableAPIServerTLSTermination {
-			cpuRequests = "1"
-			hpaCPUAverageValue = "4"
+			if !luaFilterFound {
+				luaFilterNotMigrated = true
+				break
+			}
 		}
 
 		httpProxy := map[string]any{
@@ -154,7 +127,6 @@ func (i *istiod) generateIstioIngressGatewayChart(ctx context.Context) (*chartre
 			"serviceName":                        v1beta1constants.DefaultSNIIngressServiceName,
 			"internalServiceName":                v1beta1constants.InternalSNIIngressServiceName,
 			"terminateLoadBalancerProxyProtocol": istioIngressGateway.TerminateLoadBalancerProxyProtocol,
-			"terminateAPIServerTLS":              enableAPIServerTLSTermination,
 			"httpProxy":                          httpProxy,
 			"etcdPorts":                          etcdPorts,
 			"enforceSpreadAcrossHosts":           istioIngressGateway.EnforceSpreadAcrossHosts,
@@ -163,8 +135,8 @@ func (i *istiod) generateIstioIngressGatewayChart(ctx context.Context) (*chartre
 			"apiServerRequestHeaderUid":          kubeapiserverconstants.RequestHeaderUID,
 			"apiServerRequestHeaderPrefixExtra":  kubeapiserverconstants.RequestHeaderPrefixExtra,
 			"apiServerAuthenticationDynamicMetadataKey": apiserverexposure.AuthenticationDynamicMetadataKey,
-			"cpuRequests":          cpuRequests,
-			"hpaCPUAverageValue":   hpaCPUAverageValue,
+			"cpuRequests":          "1",
+			"hpaCPUAverageValue":   "4",
 			"kubernetesVersion":    istioIngressGateway.KubernetesVersion,
 			"luaFilterNotMigrated": luaFilterNotMigrated,
 		}

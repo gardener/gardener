@@ -266,16 +266,6 @@ var _ = Describe("Istio", func() {
 			})
 		})
 
-		Context("with IstioTLSTermination enabled", func() {
-			BeforeEach(func() {
-				DeferCleanup(test.WithFeatureGate(features.DefaultFeatureGate, features.IstioTLSTermination, true))
-			})
-
-			It("should successfully create a new Istio deployer", func() {
-				checkIstio(istioDeploy, testValues)
-			})
-		})
-
 		Context("with proxy protocol termination", func() {
 			BeforeEach(func() {
 				proxyProtocolLB = true

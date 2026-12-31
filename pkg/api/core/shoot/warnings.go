@@ -51,6 +51,11 @@ func GetWarnings(_ context.Context, shoot, oldShoot *core.Shoot, credentialsRota
 		warnings = append(warnings, fmt.Sprintf("you are setting the operation annotation to %s. This annotation has been deprecated and is forbidden to be set starting from Kubernetes 1.34. Instead, use the %s annotation, which performs a full rotation of the ETCD encryption key.", shoot.Annotations[v1beta1constants.GardenerOperation], v1beta1constants.OperationRotateETCDEncryptionKey))
 	}
 
+	// TODO(oliver-goetz): remove this annotation and the warning when Gardener v1.170 has been released
+	if _, ok := shoot.Annotations[v1beta1constants.ShootDisableIstioTLSTermination]; ok {
+		warnings = append(warnings, fmt.Sprintf("you are setting the %q annotation. It will be removed in a future release. Use spec.controlPlane.exposure.loadBalancingMode field instead.", v1beta1constants.ShootDisableIstioTLSTermination))
+	}
+
 	kubernetesVersion, err := semver.NewVersion(shoot.Spec.Kubernetes.Version)
 	if ptr.Deref(shoot.Spec.CloudProfileName, "") != "" {
 		warnings = append(warnings, "you are setting the spec.cloudProfileName field. The field is deprecated and will be forcefully set empty starting with Kubernetes 1.34. Use the new spec.cloudProfile.name field instead.")
