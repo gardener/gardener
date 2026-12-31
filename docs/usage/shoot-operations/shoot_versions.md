@@ -220,7 +220,7 @@ The force and auto update path for Kubernetes and machine image versions differ 
 
 **Update rules for both Kubernetes and machine image versions**
 - Both auto and force update first try to update to the latest patch version of the same minor.
-- An auto update prefers supported versions over deprecated versions. If there is a lower supported version and a higher deprecated version, auto update will pick the supported version. If all qualifying versions are deprecated, update to the latest deprecated version.
+- An auto update prefers supported versions over deprecated versions. If there is a lower supported version and a higher deprecated version, auto update will pick the supported version. If no supported update target qualifies, a supported or preview current version is retained. Otherwise, update to the latest qualifying deprecated version, if available.
 - An auto update never updates to an expired version.
 - A force update prefers to update to not-expired versions. If all qualifying versions are expired, update to the latest expired version.  Please note that therefore **multiple consecutive version upgrades** are possible. In this case, the version is again upgraded in the **next** maintenance time.
 

@@ -333,6 +333,7 @@ func GetOverallLatestVersionForAutoUpdate(versions []gardencorev1beta1.Expirable
 // getVersionForAutoUpdate finds the latest eligible version higher than a given <currentVersion> from a slice of versions.
 // Versions <= the current version, preview and expired versions do not qualify for patch updates.
 // First tries to find a non-deprecated version.
+// Staying on a supported or preview current version takes precedence over deprecated targets.
 // In case no newer patch version is found, returns false and an empty string. Otherwise, returns true and the found version.
 func getVersionForAutoUpdate(versions []gardencorev1beta1.ExpirableVersion, currentSemVerVersion *semver.Version, predicates []VersionPredicate) (bool, string, error) {
 	versionPredicates := append([]VersionPredicate{FilterExpiredVersion(), FilterSameVersion(*currentSemVerVersion), FilterLowerVersion(*currentSemVerVersion)}, predicates...)
@@ -346,6 +347,11 @@ func getVersionForAutoUpdate(versions []gardencorev1beta1.ExpirableVersion, curr
 		return true, latestNonDeprecatedImageVersion.Version, nil
 	}
 
+	// Otherwise, stay on a supported or explicitly selected preview version.
+	if currentVersionIsSupportedOrPreview(versions, currentSemVerVersion) {
+		return false, "", nil
+	}
+
 	// otherwise, also consider deprecated versions
 	qualifyingVersionFound, latestVersion, err := GetLatestQualifyingVersion(versions, versionPredicates...)
 	if err != nil {
@@ -357,6 +363,22 @@ func getVersionForAutoUpdate(versions []gardencorev1beta1.ExpirableVersion, curr
 	}
 
 	return true, latestVersion.Version, nil
+}
+
+func currentVersionIsSupportedOrPreview(versions []gardencorev1beta1.ExpirableVersion, currentVersion *semver.Version) bool {
+	for _, candidate := range versions {
+		version, err := semver.NewVersion(candidate.Version)
+		if err != nil || !version.Equal(currentVersion) {
+			continue
+		}
+
+		switch CurrentLifecycleClassification(candidate) {
+		case gardencorev1beta1.ClassificationSupported, gardencorev1beta1.ClassificationPreview:
+			return true
+		}
+	}
+
+	return false
 }
 
 // GetVersionForForcefulUpdateToConsecutiveMinor finds a version from a slice of expirable versions that qualifies for a minor level update given a <currentVersion>.
