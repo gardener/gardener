@@ -10,11 +10,13 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/apiserver/pkg/storage/names"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
 
 	"github.com/gardener/gardener/pkg/api"
 	gardencorehelper "github.com/gardener/gardener/pkg/api/core/helper"
 	"github.com/gardener/gardener/pkg/api/core/validation"
 	"github.com/gardener/gardener/pkg/apis/core"
+	"github.com/gardener/gardener/pkg/features"
 	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
 )
 
@@ -34,7 +36,7 @@ func (cloudProfileStrategy) PrepareForCreate(_ context.Context, obj runtime.Obje
 	cloudProfile := obj.(*core.CloudProfile)
 	cloudProfile.Status = core.CloudProfileStatus{}
 
-	dropInactiveVersions(cloudProfile)
+	dropExpiredVersions(cloudProfile)
 }
 
 func (cloudProfileStrategy) Validate(_ context.Context, obj runtime.Object) field.ErrorList {
@@ -96,11 +98,13 @@ func (cloudProfileStatusStrategy) ValidateUpdate(_ context.Context, newObj, oldO
 	return validation.ValidateCloudProfileStatusUpdate(&oldCloudProfile.Status, &newCloudProfile.Status)
 }
 
-func dropInactiveVersions(cloudProfile *core.CloudProfile) {
+func dropExpiredVersions(cloudProfile *core.CloudProfile) {
+	lifecycleEnabled := utilfeature.DefaultFeatureGate.Enabled(features.VersionClassificationLifecycle)
+
 	var validKubernetesVersions []core.ExpirableVersion
 
 	for _, version := range cloudProfile.Spec.Kubernetes.Versions {
-		if !gardencorehelper.VersionIsActive(version) {
+		if (len(version.Lifecycle) == 0 || lifecycleEnabled) && gardencorehelper.VersionIsExpired(version) {
 			continue
 		}
 		validKubernetesVersions = append(validKubernetesVersions, version)
@@ -112,7 +116,7 @@ func dropInactiveVersions(cloudProfile *core.CloudProfile) {
 		var validMachineImageVersions []core.MachineImageVersion
 
 		for _, version := range machineImage.Versions {
-			if gardencorehelper.VersionIsExpired(version.ExpirableVersion) {
+			if (len(version.Lifecycle) == 0 || lifecycleEnabled) && gardencorehelper.VersionIsExpired(version.ExpirableVersion) {
 				continue
 			}
 			validMachineImageVersions = append(validMachineImageVersions, version)

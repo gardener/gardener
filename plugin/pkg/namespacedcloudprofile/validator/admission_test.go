@@ -12,6 +12,7 @@ import (
 	. "github.com/onsi/gomega"
 	. "github.com/onsi/gomega/gstruct"
 	"github.com/onsi/gomega/types"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation/field"
@@ -23,6 +24,7 @@ import (
 	gardencoreinformers "github.com/gardener/gardener/pkg/client/core/informers/externalversions"
 	"github.com/gardener/gardener/pkg/features"
 	"github.com/gardener/gardener/pkg/utils/test"
+	. "github.com/gardener/gardener/pkg/utils/test/matchers"
 	. "github.com/gardener/gardener/plugin/pkg/namespacedcloudprofile/validator"
 )
 
@@ -362,11 +364,13 @@ var _ = Describe("Admission", func() {
 						}
 
 						attrs := admission.NewAttributesRecord(namespacedCloudProfile, nil, gardencorev1beta1.Kind("NamespacedCloudProfile").WithVersion("version"), "", namespacedCloudProfile.Name, gardencorev1beta1.Resource("namespacedcloudprofile").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, nil)
-						Expect(admissionHandler.Validate(ctx, attrs, nil)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
-							"Type":   Equal(field.ErrorTypeForbidden),
-							"Field":  Equal("spec.machineImages[0].versions[0].capabilityFlavors"),
-							"Detail": ContainSubstring("must not provide capabilities to an extended machine image in NamespacedCloudProfile"),
-						}))))
+						err := admissionHandler.Validate(ctx, attrs, nil)
+						Expect(err).To(BeInvalidError())
+						Expect(err.(*apierrors.StatusError).ErrStatus.Details.Causes).To(ConsistOf(MatchFields(IgnoreExtras, Fields{
+							"Type":    Equal(metav1.CauseType(field.ErrorTypeForbidden)),
+							"Field":   Equal("spec.machineImages[0].versions[0].capabilityFlavors"),
+							"Message": ContainSubstring("must not provide capabilities to an extended machine image in NamespacedCloudProfile"),
+						})))
 					})
 				})
 			})
@@ -404,7 +408,9 @@ var _ = Describe("Admission", func() {
 
 				attrs := admission.NewAttributesRecord(namespacedCloudProfile, nil, gardencorev1beta1.Kind("NamespacedCloudProfile").WithVersion("version"), "", namespacedCloudProfile.Name, gardencorev1beta1.Resource("namespacedcloudprofile").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, nil)
 
-				Expect(admissionHandler.Validate(ctx, attrs, nil)).To(MatchError(ContainSubstring("expiration date of latest kubernetes version ('1.32.0') must not be set")))
+				err := admissionHandler.Validate(ctx, attrs, nil)
+				Expect(err).To(BeForbiddenError())
+				Expect(err).To(MatchError(ContainSubstring("expiration date of latest kubernetes version ('1.32.0') must not be set")))
 			})
 
 			It("should allow creating a NamespacedCloudProfile that specifies a Kubernetes version from the parent CloudProfile and extends the expiration date", func() {
@@ -440,7 +446,9 @@ var _ = Describe("Admission", func() {
 
 				attrs := admission.NewAttributesRecord(namespacedCloudProfile, nil, gardencorev1beta1.Kind("NamespacedCloudProfile").WithVersion("version"), "", namespacedCloudProfile.Name, gardencorev1beta1.Resource("namespacedcloudprofile").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, nil)
 
-				Expect(admissionHandler.Validate(ctx, attrs, nil)).To(MatchError(ContainSubstring("specified version '1.31.0' does not set expiration date")))
+				err := admissionHandler.Validate(ctx, attrs, nil)
+				Expect(err).To(BeForbiddenError())
+				Expect(err).To(MatchError(ContainSubstring("specified version '1.31.0' does not set expiration date")))
 			})
 
 			It("should allow creation with past expiration dates", func() {
@@ -1092,7 +1100,40 @@ var _ = Describe("Admission", func() {
 
 				attrs := admission.NewAttributesRecord(namespacedCloudProfile, nil, gardencorev1beta1.Kind("NamespacedCloudProfile").WithVersion("version"), "", namespacedCloudProfile.Name, gardencorev1beta1.Resource("namespacedcloudprofile").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, nil)
 
-				Expect(admissionHandler.Validate(ctx, attrs, nil)).To(MatchError(ContainSubstring("expiration date for version \"1.0.0\" must be set")))
+				err := admissionHandler.Validate(ctx, attrs, nil)
+				Expect(err).To(BeInvalidError())
+				Expect(err).To(MatchError(ContainSubstring("expiration date for version \"1.0.0\" must be set")))
+			})
+
+			It("should fail for updating a NamespacedCloudProfile machine image override to clear its lifecycle without setting an expiration date", func() {
+				DeferCleanup(test.WithFeatureGate(features.DefaultFeatureGate, features.VersionClassificationLifecycle, true))
+				parentCloudProfile.Spec.MachineImages = []gardencorev1beta1.MachineImage{
+					{Name: "test-image", Versions: []gardencorev1beta1.MachineImageVersion{
+						{ExpirableVersion: gardencorev1beta1.ExpirableVersion{Version: "1.0.0"}, CRI: []gardencorev1beta1.CRI{{Name: "containerd"}}},
+					}},
+				}
+				Expect(coreInformerFactory.Core().V1beta1().CloudProfiles().Informer().GetStore().Add(parentCloudProfile)).To(Succeed())
+
+				oldNamespacedCloudProfile := namespacedCloudProfile.DeepCopy()
+				oldNamespacedCloudProfile.Spec.MachineImages = []gardencore.MachineImage{
+					{Name: "test-image", Versions: []gardencore.MachineImageVersion{{
+						ExpirableVersion: gardencore.ExpirableVersion{
+							Version:   "1.0.0",
+							Lifecycle: []gardencore.LifecycleStage{{Classification: gardencore.ClassificationSupported}},
+						},
+					}}},
+				}
+				namespacedCloudProfile.Spec.MachineImages = []gardencore.MachineImage{
+					{Name: "test-image", Versions: []gardencore.MachineImageVersion{{
+						ExpirableVersion: gardencore.ExpirableVersion{Version: "1.0.0"},
+					}}},
+				}
+
+				attrs := admission.NewAttributesRecord(namespacedCloudProfile, oldNamespacedCloudProfile, gardencorev1beta1.Kind("NamespacedCloudProfile").WithVersion("version"), "", namespacedCloudProfile.Name, gardencorev1beta1.Resource("namespacedcloudprofile").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
+
+				err := admissionHandler.Validate(ctx, attrs, nil)
+				Expect(err).To(BeInvalidError())
+				Expect(err).To(MatchError(ContainSubstring("expiration date for version \"1.0.0\" must be set")))
 			})
 
 			It("should succeed for creating a NamespacedCloudProfile that overrides an existing MachineImage version specifying lifecycle", func() {
@@ -1154,11 +1195,11 @@ var _ = Describe("Admission", func() {
 						Values: []string{"amd64", "arm64"},
 					}}
 					// capabilityFlavors will be deleted on transform in transformation to parent format
-					additionalMatcher = PointTo(MatchFields(IgnoreExtras, Fields{
-						"Type":   Equal(field.ErrorTypeForbidden),
-						"Field":  Equal("spec.machineImages[0].versions[0].capabilityFlavors"),
-						"Detail": ContainSubstring("must not provide capabilities to an extended machine image in NamespacedCloudProfile"),
-					}))
+					additionalMatcher = MatchFields(IgnoreExtras, Fields{
+						"Type":    Equal(metav1.CauseType(field.ErrorTypeForbidden)),
+						"Field":   Equal("spec.machineImages[0].versions[0].capabilityFlavors"),
+						"Message": ContainSubstring("must not provide capabilities to an extended machine image in NamespacedCloudProfile"),
+					})
 				}
 				parentCloudProfile.Spec.MachineImages = []gardencorev1beta1.MachineImage{
 					{Name: "test-image", Versions: []gardencorev1beta1.MachineImageVersion{
@@ -1184,32 +1225,34 @@ var _ = Describe("Admission", func() {
 
 				attrs := admission.NewAttributesRecord(namespacedCloudProfile, nil, gardencorev1beta1.Kind("NamespacedCloudProfile").WithVersion("version"), "", namespacedCloudProfile.Name, gardencorev1beta1.Resource("namespacedcloudprofile").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, nil)
 
-				matchers := []types.GomegaMatcher{PointTo(MatchFields(IgnoreExtras, Fields{
-					"Type":   Equal(field.ErrorTypeForbidden),
-					"Field":  Equal("spec.machineImages[0].versions[0].cri"),
-					"Detail": ContainSubstring("must not provide a cri to an extended machine image in NamespacedCloudProfile"),
-				})), PointTo(MatchFields(IgnoreExtras, Fields{
-					"Type":   Equal(field.ErrorTypeForbidden),
-					"Field":  Equal("spec.machineImages[0].versions[0].classification"),
-					"Detail": ContainSubstring("must not provide a classification to an extended machine image in NamespacedCloudProfile"),
-				})), PointTo(MatchFields(IgnoreExtras, Fields{
-					"Type":   Equal(field.ErrorTypeForbidden),
-					"Field":  Equal("spec.machineImages[0].versions[0].kubeletVersionConstraint"),
-					"Detail": ContainSubstring("must not provide a kubelet version constraint to an extended machine image in NamespacedCloudProfile"),
-				})), PointTo(MatchFields(IgnoreExtras, Fields{
-					"Type":   Equal(field.ErrorTypeForbidden),
-					"Field":  Equal("spec.machineImages[0].versions[0].inPlaceUpdates"),
-					"Detail": ContainSubstring("must not provide inPlaceUpdates to an extended machine image in NamespacedCloudProfile"),
-				})), PointTo(MatchFields(IgnoreExtras, Fields{
-					"Type":   Equal(field.ErrorTypeForbidden),
-					"Field":  Equal("spec.machineImages[0].versions[0].architectures"),
-					"Detail": ContainSubstring("must not provide an architecture to an extended machine image in NamespacedCloudProfile"),
-				}))}
+				matchers := []types.GomegaMatcher{MatchFields(IgnoreExtras, Fields{
+					"Type":    Equal(metav1.CauseType(field.ErrorTypeForbidden)),
+					"Field":   Equal("spec.machineImages[0].versions[0].cri"),
+					"Message": ContainSubstring("must not provide a cri to an extended machine image in NamespacedCloudProfile"),
+				}), MatchFields(IgnoreExtras, Fields{
+					"Type":    Equal(metav1.CauseType(field.ErrorTypeForbidden)),
+					"Field":   Equal("spec.machineImages[0].versions[0].classification"),
+					"Message": ContainSubstring("must not provide a classification to an extended machine image in NamespacedCloudProfile"),
+				}), MatchFields(IgnoreExtras, Fields{
+					"Type":    Equal(metav1.CauseType(field.ErrorTypeForbidden)),
+					"Field":   Equal("spec.machineImages[0].versions[0].kubeletVersionConstraint"),
+					"Message": ContainSubstring("must not provide a kubelet version constraint to an extended machine image in NamespacedCloudProfile"),
+				}), MatchFields(IgnoreExtras, Fields{
+					"Type":    Equal(metav1.CauseType(field.ErrorTypeForbidden)),
+					"Field":   Equal("spec.machineImages[0].versions[0].inPlaceUpdates"),
+					"Message": ContainSubstring("must not provide inPlaceUpdates to an extended machine image in NamespacedCloudProfile"),
+				}), MatchFields(IgnoreExtras, Fields{
+					"Type":    Equal(metav1.CauseType(field.ErrorTypeForbidden)),
+					"Field":   Equal("spec.machineImages[0].versions[0].architectures"),
+					"Message": ContainSubstring("must not provide an architecture to an extended machine image in NamespacedCloudProfile"),
+				})}
 
 				if parentUsesCapabilities {
 					matchers = append(matchers, additionalMatcher)
 				}
-				Expect(admissionHandler.Validate(ctx, attrs, nil)).To(ConsistOf(matchers))
+				err := admissionHandler.Validate(ctx, attrs, nil)
+				Expect(err).To(BeInvalidError())
+				Expect(err.(*apierrors.StatusError).ErrStatus.Details.Causes).To(ConsistOf(matchers))
 			},
 				Entry("parent without capabilities", false),
 				Entry("parent with capabilities", true),
@@ -1327,15 +1370,17 @@ var _ = Describe("Admission", func() {
 
 				attrs := admission.NewAttributesRecord(namespacedCloudProfile, oldNamespacedCloudProfile, gardencorev1beta1.Kind("NamespacedCloudProfile").WithVersion("version"), "", namespacedCloudProfile.Name, gardencorev1beta1.Resource("namespacedcloudprofile").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, nil)
 
-				Expect(admissionHandler.Validate(ctx, attrs, nil)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
-					"Type":   Equal(field.ErrorTypeForbidden),
-					"Field":  Equal("spec.machineImages[0].updateStrategy"),
-					"Detail": ContainSubstring("cannot update the machine image update strategy of \"test-image\", as this version has been added to the parent CloudProfile by now"),
-				})), PointTo(MatchFields(IgnoreExtras, Fields{
-					"Type":   Equal(field.ErrorTypeForbidden),
-					"Field":  Equal("spec.machineImages[0].versions[0]"),
-					"Detail": ContainSubstring("cannot update the machine image version spec (except for the expiration date or lifecycle) of \"test-image@1.1.0\", as this version has been added to the parent CloudProfile by now"),
-				}))))
+				err := admissionHandler.Validate(ctx, attrs, nil)
+				Expect(err).To(BeInvalidError())
+				Expect(err.(*apierrors.StatusError).ErrStatus.Details.Causes).To(ConsistOf(MatchFields(IgnoreExtras, Fields{
+					"Type":    Equal(metav1.CauseType(field.ErrorTypeForbidden)),
+					"Field":   Equal("spec.machineImages[0].updateStrategy"),
+					"Message": ContainSubstring("cannot update the machine image update strategy of \"test-image\", as this version has been added to the parent CloudProfile by now"),
+				}), MatchFields(IgnoreExtras, Fields{
+					"Type":    Equal(metav1.CauseType(field.ErrorTypeForbidden)),
+					"Field":   Equal("spec.machineImages[0].versions[0]"),
+					"Message": ContainSubstring("cannot update the machine image version spec (except for the expiration date or lifecycle) of \"test-image@1.1.0\", as this version has been added to the parent CloudProfile by now"),
+				})))
 			})
 
 			It("should allow a NamespacedCloudProfile to change only the lifecycle of a MachineImage version, if it has been added to the parent CloudProfile in the meantime", func() {

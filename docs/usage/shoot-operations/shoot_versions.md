@@ -95,8 +95,6 @@ spec:
 
 ## Version Classification Lifecycles (alpha)
 
-> This lifecycle is only available when the `VersionClassificationLifecycle` feature gate is enabled. The feature is Alpha and not fully implemented, enabling it may not provide the expected behavior.
-
 Kubernetes and machine image versions in the `CloudProfile` are classified into individual stages: `unavailable`, `preview`, `supported`, `deprecated`, and `expired`.
 
 Administrators may define a classification lifecycle, promoting versions through these lifecycle stages depending on time. The current classification stage is evaluated by the cloud profile reconciler and patched into the `status` subresource of the `CloudProfile`. If an administrator does not specify a classification lifecycle, the version defaults to `supported`.

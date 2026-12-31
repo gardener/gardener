@@ -270,7 +270,7 @@ func GetDefaultMachineImageFromCloudProfile(profile gardencorev1beta1.CloudProfi
 type VersionPredicate func(expirableVersion gardencorev1beta1.ExpirableVersion, version *semver.Version) (bool, error)
 
 // GetLatestVersionForPatchAutoUpdate finds the latest patch version for a given <currentVersion> for the current minor version from a given slice of versions.
-// The current version, preview and expired versions do not qualify.
+// The current version, unavailable, preview and expired versions do not qualify.
 // In case no newer patch version is found, returns false and an empty string. Otherwise, returns true and the found version.
 func GetLatestVersionForPatchAutoUpdate(versions []gardencorev1beta1.ExpirableVersion, currentVersion string) (bool, string, error) {
 	currentSemVerVersion, err := semver.NewVersion(currentVersion)
@@ -285,7 +285,7 @@ func GetLatestVersionForPatchAutoUpdate(versions []gardencorev1beta1.ExpirableVe
 
 // GetLatestVersionForMinorAutoUpdate finds the latest minor with the latest patch version higher than a given <currentVersion> for the current major version from a given slice of versions.
 // Returns the highest patch version for the current minor in case the current version is not the highest patch version yet.
-// The current version, preview and expired versions do not qualify.
+// The current version, unavailable, preview and expired versions do not qualify.
 // In case no newer version is found, returns false and an empty string. Otherwise, returns true and the found version.
 func GetLatestVersionForMinorAutoUpdate(versions []gardencorev1beta1.ExpirableVersion, currentVersion string) (bool, string, error) {
 	// always first check if there is a higher patch version available
@@ -309,7 +309,7 @@ func GetLatestVersionForMinorAutoUpdate(versions []gardencorev1beta1.ExpirableVe
 
 // GetOverallLatestVersionForAutoUpdate finds the overall latest version higher than a given <currentVersion> for the current major version from a given slice of versions.
 // Returns the highest patch version for the current minor in case the current version is not the highest patch version yet.
-// The current, preview and expired versions do not qualify.
+// The current, unavailable, preview and expired versions do not qualify.
 // In case no newer version is found, returns false and an empty string. Otherwise, returns true and the found version.
 func GetOverallLatestVersionForAutoUpdate(versions []gardencorev1beta1.ExpirableVersion, currentVersion string) (bool, string, error) {
 	// always first check if there is a higher patch version available to update to
@@ -331,7 +331,7 @@ func GetOverallLatestVersionForAutoUpdate(versions []gardencorev1beta1.Expirable
 }
 
 // getVersionForAutoUpdate finds the latest eligible version higher than a given <currentVersion> from a slice of versions.
-// Versions <= the current version, preview and expired versions do not qualify for patch updates.
+// Versions <= the current version, unavailable, preview and expired versions do not qualify for patch updates.
 // First tries to find a non-deprecated version.
 // In case no newer patch version is found, returns false and an empty string. Otherwise, returns true and the found version.
 func getVersionForAutoUpdate(versions []gardencorev1beta1.ExpirableVersion, currentSemVerVersion *semver.Version, predicates []VersionPredicate) (bool, string, error) {
@@ -360,7 +360,7 @@ func getVersionForAutoUpdate(versions []gardencorev1beta1.ExpirableVersion, curr
 }
 
 // GetVersionForForcefulUpdateToConsecutiveMinor finds a version from a slice of expirable versions that qualifies for a minor level update given a <currentVersion>.
-// A qualifying version is a non-preview version having the minor version increased by exactly one version (required for Kubernetes version upgrades).
+// A qualifying version is a non-preview, non-unavailable version having the minor version increased by exactly one version (required for Kubernetes version upgrades).
 // In case the consecutive minor version has only expired versions, picks the latest expired version (will try another update during the next maintenance time).
 // If a version can be found, returns true and the qualifying patch version of the next minor version.
 // In case it does not find a version, it returns false and an empty string.
@@ -393,7 +393,7 @@ func GetVersionForForcefulUpdateToConsecutiveMinor(versions []gardencorev1beta1.
 }
 
 // GetVersionForForcefulUpdateToNextHigherMinor finds a version from a slice of expirable versions that qualifies for a minor level update given a <currentVersion>.
-// A qualifying version is the highest non-preview version with the next higher minor version from the given slice of versions.
+// A qualifying version is the highest non-preview, non-unavailable version with the next higher minor version from the given slice of versions.
 // In case the consecutive minor version has only expired versions, picks the latest expired version (will try another update during the next maintenance time).
 // If a version can be found, returns true and the qualifying version.
 // In case it does not find a version, it returns false and an empty string.
@@ -410,7 +410,7 @@ func GetVersionForForcefulUpdateToNextHigherMinor(versions []gardencorev1beta1.E
 }
 
 // GetVersionForForcefulUpdateToNextHigherMajor finds a version from a slice of expirable versions that qualifies for a major level update given a <currentVersion>.
-// A qualifying version is a non-preview version with the next (as defined in the CloudProfile for the image) higher major version.
+// A qualifying version is a non-preview, non-unavailable version with the next (as defined in the CloudProfile for the image) higher major version.
 // In case the next major version has only expired versions, picks the latest expired version (will try another update during the next maintenance time).
 // If a version can be found, returns true and the qualifying version of the next major version.
 // In case it does not find a version, it returns false and an empty string.
@@ -466,7 +466,7 @@ func getVersionForMachineImageForceUpdate(versions []gardencorev1beta1.Expirable
 }
 
 // GetLatestQualifyingVersion returns the latest expirable version from a set of expirable versions.
-// A version qualifies if its classification is not preview and the optional predicate does not filter out the version.
+// A version qualifies if its classification is neither preview nor unavailable and the optional predicate does not filter out the version.
 // If the predicate returns true, the version is not considered for the latest qualifying version.
 func GetLatestQualifyingVersion(versions []gardencorev1beta1.ExpirableVersion, predicate ...VersionPredicate) (qualifyingVersionFound bool, latest *gardencorev1beta1.ExpirableVersion, err error) {
 	var (
@@ -475,7 +475,7 @@ func GetLatestQualifyingVersion(versions []gardencorev1beta1.ExpirableVersion, p
 	)
 OUTER:
 	for _, v := range versions {
-		if CurrentLifecycleClassification(v) == gardencorev1beta1.ClassificationPreview {
+		if VersionIsPreview(v) || VersionIsUnavailable(v) {
 			continue
 		}
 
@@ -516,7 +516,7 @@ OUTER:
 type GetMajorOrMinor func(v semver.Version) uint64
 
 // GetQualifyingVersionForNextHigher returns the latest expirable version for the next higher {minor/major} (not necessarily consecutive n+1) version from a set of expirable versions.
-// A version qualifies if its classification is not preview and the optional predicate does not filter out the version.
+// A version qualifies if its classification is neither preview nor unavailable and the optional predicate does not filter out the version.
 // If the predicate returns true, the version is not considered for the latest qualifying version.
 func GetQualifyingVersionForNextHigher(versions []gardencorev1beta1.ExpirableVersion, majorOrMinor GetMajorOrMinor, currentSemVerVersion *semver.Version, predicates ...VersionPredicate) (qualifyingVersionFound bool, qualifyingVersion *gardencorev1beta1.ExpirableVersion, nextMinorOrMajor uint64, err error) {
 	// How to find the highest version with the next higher (not necessarily consecutive n+1) minor version (if the next higher minor version has no qualifying version, skip it to avoid consecutive updates)
@@ -550,8 +550,8 @@ OUTER:
 			isNextMajorOrMinorVersionSet = true
 		}
 
-		// never update to preview versions
-		if CurrentLifecycleClassification(v) == gardencorev1beta1.ClassificationPreview {
+		// never update to preview or unavailable versions
+		if VersionIsPreview(v) || VersionIsUnavailable(v) {
 			continue
 		}
 

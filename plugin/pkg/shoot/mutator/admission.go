@@ -551,6 +551,9 @@ func getDefaultMachineImage(
 		for _, mi := range machineImages {
 			machineImage := mi
 			for _, version := range machineImage.Versions {
+				if !v1beta1helper.VersionIsActive(version.ExpirableVersion) {
+					continue
+				}
 				if v1beta1helper.ArchitectureSupportedByImageVersion(version, *arch, capabilityDefinitions) {
 					defaultImage = &machineImage
 					break
@@ -596,6 +599,10 @@ func getDefaultMachineImage(
 	var validVersions []core.MachineImageVersion
 
 	for _, version := range defaultImage.Versions {
+		if !v1beta1helper.VersionIsActive(version.ExpirableVersion) {
+			continue
+		}
+
 		if !v1beta1helper.ArchitectureSupportedByImageVersion(version, *arch, capabilityDefinitions) {
 			continue
 		}

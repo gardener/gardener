@@ -178,12 +178,12 @@ func (v *ValidateNamespacedCloudProfile) Validate(ctx context.Context, a admissi
 	}
 
 	if err := validationContext.validateKubernetesVersionOverrides(a); err != nil {
-		return err
+		return admission.NewForbidden(a, err)
 	}
 	if err := validationContext.validateMachineImageOverrides(ctx, a); err != nil {
 		return err
 	}
-	mergedStatus, err := validationContext.validateSimulatedCloudProfileStatusMergeResult()
+	mergedStatus, err := validationContext.validateSimulatedCloudProfileStatusMergeResult(a)
 	if err != nil {
 		return err
 	}
@@ -417,16 +417,15 @@ func (c *validationContext) validateMachineImageOverrides(ctx context.Context, a
 						}
 					}
 
+					extendedFieldErrs := validateNamespacedCloudProfileExtendedMachineImages(imageVersion, imageVersionIndexPath)
 					if !imageVersionAlreadyInNamespacedCloudProfile {
-						allErrs = append(allErrs, validateNamespacedCloudProfileExtendedMachineImages(imageVersion, imageVersionIndexPath)...)
-
-						if len(imageVersion.Lifecycle) == 0 {
-							// Legacy override: still requires an explicit expiration date.
-							if imageVersion.ExpirationDate == nil {
-								allErrs = append(allErrs, field.Invalid(imageVersionIndexPath.Child("expirationDate"), imageVersion.ExpirationDate, fmt.Sprintf("expiration date for version %q must be set", imageVersion.Version)))
-							}
-						} // else: lifecycle classification override is a full replacement, its validity is checked in
-						// validateSimulatedCloudProfileStatusMergeResult using the same rules as a normal CloudProfile.
+						allErrs = append(allErrs, extendedFieldErrs...)
+					}
+					if (!imageVersionAlreadyInNamespacedCloudProfile || len(extendedFieldErrs) == 0) &&
+						len(imageVersion.Lifecycle) == 0 &&
+						imageVersion.ExpirationDate == nil {
+						// Pure override (new or updated): requires an explicit expiration date or lifecycle.
+						allErrs = append(allErrs, field.Invalid(imageVersionIndexPath.Child("expirationDate"), imageVersion.ExpirationDate, fmt.Sprintf("expiration date for version %q must be set", imageVersion.Version)))
 					}
 
 					if attr.GetOperation() == admission.Update && gardencorehelper.VersionIsExpired(imageVersion.ExpirableVersion) {
@@ -468,7 +467,10 @@ func (c *validationContext) validateMachineImageOverrides(ctx context.Context, a
 			}
 		}
 	}
-	return allErrs.ToAggregate()
+	if len(allErrs) > 0 {
+		return apierrors.NewInvalid(attr.GetKind().GroupKind(), c.namespacedCloudProfile.Name, allErrs)
+	}
+	return nil
 }
 
 func validateNamespacedCloudProfileExtendedMachineImages(machineVersion gardencore.MachineImageVersion, versionsPath *field.Path) field.ErrorList {
@@ -496,14 +498,14 @@ func validateNamespacedCloudProfileExtendedMachineImages(machineVersion gardenco
 	return allErrs
 }
 
-func (c *validationContext) validateSimulatedCloudProfileStatusMergeResult() (*gardencorev1beta1.NamespacedCloudProfileStatus, error) {
+func (c *validationContext) validateSimulatedCloudProfileStatusMergeResult(attr admission.Attributes) (*gardencorev1beta1.NamespacedCloudProfileStatus, error) {
 	namespacedCloudProfile := &gardencorev1beta1.NamespacedCloudProfile{}
 	if err := gardencoreapi.Scheme.Convert(c.namespacedCloudProfile, namespacedCloudProfile, nil); err != nil {
-		return nil, err
+		return nil, apierrors.NewInternalError(err)
 	}
 	resultStatus, errs := ValidateSimulatedNamespacedCloudProfileStatus(c.parentCloudProfile, namespacedCloudProfile)
 	if len(errs) > 0 {
-		return nil, fmt.Errorf("error while validating merged NamespacedCloudProfile: %+v", errs)
+		return nil, admission.NewForbidden(attr, fmt.Errorf("error while validating merged NamespacedCloudProfile: %+v", errs))
 	}
 	return resultStatus, nil
 }

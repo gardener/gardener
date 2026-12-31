@@ -19,9 +19,10 @@ import (
 
 var _ = Describe("CloudProfile Helper", func() {
 	var (
-		trueVar                 = true
-		expirationDateInThePast = metav1.Time{Time: time.Now().AddDate(0, 0, -1)}
-		now                     = time.Now()
+		trueVar                  = true
+		expirationDateInThePast  = metav1.Time{Time: time.Now().AddDate(0, 0, -1)}
+		startTimeDateInTheFuture = metav1.Time{Time: time.Now().AddDate(0, 0, +1)}
+		now                      = time.Now()
 	)
 
 	Context("CurrentLifecycleClassification", func() {
@@ -134,6 +135,7 @@ var _ = Describe("CloudProfile Helper", func() {
 				}
 				Expect(CurrentLifecycleClassification(version)).To(Equal(gardencorev1beta1.ClassificationUnavailable))
 				Expect(VersionIsActive(version)).To(BeFalse())
+				Expect(VersionIsUnavailable(version)).To(BeTrue())
 			})
 
 			It("should return preview when the version is in the preview stage", func() {
@@ -556,9 +558,15 @@ var _ = Describe("CloudProfile Helper", func() {
 		Entry("worker found", []gardencorev1beta1.MachineType{{Name: "foo"}}, "foo", &gardencorev1beta1.MachineType{Name: "foo"}),
 	)
 
-	var previewClassification = gardencorev1beta1.ClassificationPreview
-	var deprecatedClassification = gardencorev1beta1.ClassificationDeprecated
-	var supportedClassification = gardencorev1beta1.ClassificationSupported
+	var (
+		previewClassification    = gardencorev1beta1.ClassificationPreview
+		deprecatedClassification = gardencorev1beta1.ClassificationDeprecated
+		supportedClassification  = gardencorev1beta1.ClassificationSupported
+		unavailableLifecycle     = []gardencorev1beta1.LifecycleStage{{
+			Classification: supportedClassification,
+			StartTime:      &startTimeDateInTheFuture,
+		}}
+	)
 
 	DescribeTable("#GetOverallLatestVersionForAutoUpdate",
 		func(versions []gardencorev1beta1.ExpirableVersion, currentVersion string, foundVersion bool, expectedVersion string, expectError bool) {
@@ -697,6 +705,53 @@ var _ = Describe("CloudProfile Helper", func() {
 			"",
 			false,
 		),
+		Entry("Expect no qualifying version to be found - machine image has only unavailable and expired versions",
+			[]gardencorev1beta1.ExpirableVersion{
+				{
+					Version:   "1.17.1",
+					Lifecycle: unavailableLifecycle,
+				},
+				{
+					Version:   "1.15.0",
+					Lifecycle: unavailableLifecycle,
+				},
+				{
+					Version:        "1.14.3",
+					ExpirationDate: &expirationDateInThePast,
+				},
+				{
+					Version:        "1.13.1",
+					ExpirationDate: &expirationDateInThePast,
+				},
+			},
+			"1.13.1",
+			false,
+			"",
+			false,
+		),
+		Entry("Expect unavailable higher versions to be skipped when selecting latest supported version",
+			[]gardencorev1beta1.ExpirableVersion{
+				{
+					Version:   "3.0.0",
+					Lifecycle: unavailableLifecycle,
+				},
+				{
+					Version:   "1.18.0",
+					Lifecycle: unavailableLifecycle,
+				},
+				{
+					Version:        "1.17.1",
+					Classification: &supportedClassification,
+				},
+				{
+					Version: "1.15.0",
+				},
+			},
+			"1.15.0",
+			true,
+			"1.17.1",
+			false,
+		),
 		Entry("Expect older but supported version to be preferred over newer but deprecated one",
 			[]gardencorev1beta1.ExpirableVersion{
 				{
@@ -727,6 +782,10 @@ var _ = Describe("CloudProfile Helper", func() {
 		),
 		Entry("Expect latest deprecated version to be selected when there is no supported version",
 			[]gardencorev1beta1.ExpirableVersion{
+				{
+					Version:   "1.17.4",
+					Lifecycle: unavailableLifecycle,
+				},
 				{
 					Version:        "1.17.3",
 					Classification: &previewClassification,
@@ -770,8 +829,12 @@ var _ = Describe("CloudProfile Helper", func() {
 			Expect(qualifyingVersionFound).To(Equal(expectVersionToBeFound))
 			Expect(latestVersion).To(Equal(expected))
 		},
-		Entry("Get latest non-preview version",
+		Entry("Get latest non-preview and non-unavailable version",
 			[]gardencorev1beta1.ExpirableVersion{
+				{
+					Version:   "1.18.0",
+					Lifecycle: unavailableLifecycle,
+				},
 				{
 					Version:        "1.17.2",
 					Classification: &previewClassification,
@@ -793,6 +856,21 @@ var _ = Describe("CloudProfile Helper", func() {
 			&gardencorev1beta1.ExpirableVersion{
 				Version: "1.17.1",
 			},
+			false,
+		),
+		Entry("Expect no qualifying version to be found - only unavailable versions available",
+			[]gardencorev1beta1.ExpirableVersion{
+				{
+					Version:   "1.18.0",
+					Lifecycle: unavailableLifecycle,
+				},
+				{
+					Version:   "1.17.2",
+					Lifecycle: unavailableLifecycle,
+				},
+			},
+			false,
+			nil,
 			false,
 		),
 		Entry("Expect no qualifying version to be found - no latest version could be found",
@@ -843,8 +921,12 @@ var _ = Describe("CloudProfile Helper", func() {
 				Expect(qualifyingVersion.Version).To(Equal(*expected))
 			}
 		},
-		Entry("Get latest non-preview version for next higher minor version",
+		Entry("Get latest non-preview and non-unavailable version for next higher minor version",
 			[]gardencorev1beta1.ExpirableVersion{
+				{
+					Version:   "1.3.3",
+					Lifecycle: unavailableLifecycle,
+				},
 				{
 					Version:        "1.3.2",
 					Classification: &previewClassification,
@@ -871,8 +953,12 @@ var _ = Describe("CloudProfile Helper", func() {
 			uint64(3), // next minor version to be found
 			false,
 		),
-		Entry("Get latest non-preview version for next higher major version",
+		Entry("Get latest non-preview and non-unavailable version for next higher major version",
 			[]gardencorev1beta1.ExpirableVersion{
+				{
+					Version:   "4.5.0",
+					Lifecycle: unavailableLifecycle,
+				},
 				{
 					Version:        "4.4.2",
 					Classification: &previewClassification,
@@ -945,6 +1031,76 @@ var _ = Describe("CloudProfile Helper", func() {
 			uint64(3), // next major version to be found
 			false,
 		),
+		Entry("Skip next higher minor version if contains only unavailable versions",
+			[]gardencorev1beta1.ExpirableVersion{
+				{
+					Version: "1.4.2",
+				},
+				{
+					Version:   "1.3.2",
+					Lifecycle: unavailableLifecycle,
+				},
+				{
+					Version: "1.1.1",
+				},
+				{
+					Version: "1.0.0",
+				},
+			},
+			"1.1.0",
+			true, // target minor
+			true,
+			new("1.4.2"),
+			uint64(3), // next minor version to be found
+			false,
+		),
+		Entry("Skip next higher major version if contains only unavailable versions",
+			[]gardencorev1beta1.ExpirableVersion{
+				{
+					Version: "4.4.2",
+				},
+				{
+					Version:   "3.3.2",
+					Lifecycle: unavailableLifecycle,
+				},
+				{
+					Version: "1.1.1",
+				},
+				{
+					Version: "1.0.0",
+				},
+			},
+			"1.1.0",
+			false, // target major
+			true,
+			new("4.4.2"),
+			uint64(3), // next major version to be found
+			false,
+		),
+		Entry("Expect no qualifying version to be found - only unavailable versions in higher minor",
+			[]gardencorev1beta1.ExpirableVersion{
+				{
+					Version:   "1.3.2",
+					Lifecycle: unavailableLifecycle,
+				},
+				{
+					Version:   "1.2.0",
+					Lifecycle: unavailableLifecycle,
+				},
+				{
+					Version: "1.1.1",
+				},
+				{
+					Version: "1.0.0",
+				},
+			},
+			"1.1.0",
+			true, // target minor
+			false,
+			nil,
+			uint64(2), // next minor version to be found
+			false,
+		),
 		Entry("Expect no version to be found: already on highest version in major",
 			[]gardencorev1beta1.ExpirableVersion{
 				{
@@ -1015,12 +1171,16 @@ var _ = Describe("CloudProfile Helper", func() {
 				Expect(ok).To(Equal(qualifyingVersionFound))
 				Expect(newVersion).To(Equal(expectedVersion))
 			},
-			Entry("Do not consider preview versions for patch update.",
+			Entry("Do not consider preview / unavailable versions for patch update.",
 				"1.12.2",
 				[]gardencorev1beta1.ExpirableVersion{
 					{Version: "1.15.1"},
 					{Version: "1.15.0"},
 					{Version: "1.14.4"},
+					{
+						Version:   "1.12.11",
+						Lifecycle: unavailableLifecycle,
+					},
 					{
 						Version:        "1.12.9",
 						Classification: &previewClassification,
@@ -1057,12 +1217,16 @@ var _ = Describe("CloudProfile Helper", func() {
 				"1.12.3",
 				true,
 			),
-			Entry("Should not find qualifying version - no higher version available that is not expired or in preview.",
+			Entry("Should not find qualifying version - no higher version available that is not expired, preview or unavailable.",
 				"1.12.2",
 				[]gardencorev1beta1.ExpirableVersion{
 					{Version: "1.15.1"},
 					{Version: "1.15.0"},
 					{Version: "1.14.4"},
+					{
+						Version:   "1.12.10",
+						Lifecycle: unavailableLifecycle,
+					},
 					{
 						Version:        "1.12.9",
 						ExpirationDate: &expirationDateInThePast,
@@ -1132,10 +1296,14 @@ var _ = Describe("CloudProfile Helper", func() {
 				"0.4.1",
 				true,
 			),
-			Entry("Should find qualifying version - do not consider preview versions for auto updates.",
+			Entry("Should find qualifying version - do not consider preview or unavailable versions for auto updates.",
 				"1.12.2",
 				[]gardencorev1beta1.ExpirableVersion{
 					{Version: "2.0.0"},
+					{
+						Version:   "1.16.0",
+						Lifecycle: unavailableLifecycle,
+					},
 					{
 						Version:        "1.15.2",
 						Classification: &previewClassification,
@@ -1187,9 +1355,13 @@ var _ = Describe("CloudProfile Helper", func() {
 				"1.10.3",
 				true,
 			),
-			Entry("Should not find qualifying version - no higher version available that is not expired or in preview.",
+			Entry("Should not find qualifying version - no higher version available that is not expired, preview or unavailable.",
 				"1.12.2",
 				[]gardencorev1beta1.ExpirableVersion{
+					{
+						Version:   "1.17.1",
+						Lifecycle: unavailableLifecycle,
+					},
 					{
 						Version:        "1.15.1",
 						ExpirationDate: &expirationDateInThePast,
@@ -1242,11 +1414,15 @@ var _ = Describe("CloudProfile Helper", func() {
 				Expect(ok).To(Equal(qualifyingVersionFound))
 				Expect(newVersion).To(Equal(expectedVersion))
 			},
-			Entry("Do not consider preview versions of the consecutive minor version.",
+			Entry("Do not consider preview or unavailable versions of the consecutive minor version.",
 				"1.11.3",
 				[]gardencorev1beta1.ExpirableVersion{
 					{Version: "1.15.1"},
 					{Version: "1.15.0"},
+					{
+						Version:   "1.12.10",
+						Lifecycle: unavailableLifecycle,
+					},
 					{
 						Version:        "1.12.9",
 						Classification: &previewClassification,
@@ -1306,6 +1482,44 @@ var _ = Describe("CloudProfile Helper", func() {
 				"1.12.9",
 				true,
 			),
+			Entry("Should pick latest expired version of the consecutive minor version and skip unavailable versions.",
+				"1.11.3",
+				[]gardencorev1beta1.ExpirableVersion{
+					{Version: "1.15.1"},
+					{
+						Version:   "1.12.10",
+						Lifecycle: unavailableLifecycle,
+					},
+					{
+						Version:        "1.12.9",
+						ExpirationDate: &expirationDateInThePast,
+					},
+					{
+						Version:        "1.12.4",
+						ExpirationDate: &expirationDateInThePast,
+					},
+					{Version: "1.11.3"},
+				},
+				"1.12.9",
+				true,
+			),
+			Entry("Should not find qualifying version - consecutive minor version only has unavailable versions.",
+				"1.11.3",
+				[]gardencorev1beta1.ExpirableVersion{
+					{Version: "1.15.1"},
+					{
+						Version:   "1.12.1",
+						Lifecycle: unavailableLifecycle,
+					},
+					{
+						Version:   "1.12.0",
+						Lifecycle: unavailableLifecycle,
+					},
+					{Version: "1.11.3"},
+				},
+				"",
+				false,
+			),
 			Entry("Should not find qualifying version - there is no consecutive minor version available.",
 				"1.10.3",
 				[]gardencorev1beta1.ExpirableVersion{
@@ -1358,11 +1572,15 @@ var _ = Describe("CloudProfile Helper", func() {
 				Expect(ok).To(Equal(qualifyingVersionFound))
 				Expect(newVersion).To(Equal(expectedVersion))
 			},
-			Entry("Should find qualifying version - but do not consider preview versions of the next minor version.",
+			Entry("Should find qualifying version - but do not consider preview or unavailable versions of the next minor version.",
 				"1.11.3",
 				[]gardencorev1beta1.ExpirableVersion{
 					{Version: "1.15.1"},
 					{Version: "1.15.0"},
+					{
+						Version:   "1.13.10",
+						Lifecycle: unavailableLifecycle,
+					},
 					{
 						Version:        "1.13.9",
 						Classification: &previewClassification,
@@ -1460,6 +1678,28 @@ var _ = Describe("CloudProfile Helper", func() {
 				"1.12.3",
 				true,
 			),
+			Entry("Should pick latest expired version of the next minor version and skip unavailable versions.",
+				"1.11.3",
+				[]gardencorev1beta1.ExpirableVersion{
+					{Version: "1.15.1"},
+					{Version: "1.15.0"},
+					{
+						Version:   "1.13.10",
+						Lifecycle: unavailableLifecycle,
+					},
+					{
+						Version:        "1.13.9",
+						ExpirationDate: &expirationDateInThePast,
+					},
+					{
+						Version:        "1.13.4",
+						ExpirationDate: &expirationDateInThePast,
+					},
+					{Version: "1.11.3"},
+				},
+				"1.13.9",
+				true,
+			),
 			Entry("Should find qualifying version - but skip over next higher minor as it does not contain qualifying versions.",
 				"1.10.3",
 				[]gardencorev1beta1.ExpirableVersion{
@@ -1477,6 +1717,41 @@ var _ = Describe("CloudProfile Helper", func() {
 				},
 				"1.15.1",
 				true,
+			),
+			Entry("Should find qualifying version - skip over next higher minor as it only contains unavailable versions.",
+				"1.10.3",
+				[]gardencorev1beta1.ExpirableVersion{
+					{Version: "1.15.1"},
+					{Version: "1.15.0"},
+					{
+						Version:   "1.12.9",
+						Lifecycle: unavailableLifecycle,
+					},
+					{
+						Version:   "1.12.4",
+						Lifecycle: unavailableLifecycle,
+					},
+					{Version: "1.10.3"},
+				},
+				"1.15.1",
+				true,
+			),
+			Entry("Should not find qualifying version - higher minor versions are only unavailable.",
+				"1.11.3",
+				[]gardencorev1beta1.ExpirableVersion{
+					{Version: "2.0.0"},
+					{
+						Version:   "1.15.1",
+						Lifecycle: unavailableLifecycle,
+					},
+					{
+						Version:   "1.13.0",
+						Lifecycle: unavailableLifecycle,
+					},
+					{Version: "1.11.3"},
+				},
+				"",
+				false,
 			),
 			Entry("Should not find qualifying version - already on latest minor version.",
 				"1.17.1",
@@ -1511,13 +1786,17 @@ var _ = Describe("CloudProfile Helper", func() {
 				Expect(ok).To(Equal(qualifyingVersionFound))
 				Expect(newVersion).To(Equal(expectedVersion))
 			},
-			Entry("Should find qualifying version - but do not consider preview versions of the next major version.",
+			Entry("Should find qualifying version - but do not consider preview or unavailable versions of the next major version.",
 				"534.6.3",
 				[]gardencorev1beta1.ExpirableVersion{
 					{Version: "1096.0.0"},
 					// latest qualifying version for minor version update for version 1.11.3
 					{Version: "1034.1.1"},
 					{Version: "1034.0.0"},
+					{
+						Version:   "1034.2.0",
+						Lifecycle: unavailableLifecycle,
+					},
 					{
 						Version:        "1034.0.9",
 						Classification: &previewClassification,
@@ -1598,6 +1877,28 @@ var _ = Describe("CloudProfile Helper", func() {
 				"1034.1.1",
 				true,
 			),
+			Entry("Should pick latest expired version of the next major version and skip unavailable versions.",
+				"534.0.0",
+				[]gardencorev1beta1.ExpirableVersion{
+					{Version: "1096.0.1"},
+					{Version: "1096.0.0"},
+					{
+						Version:   "1034.2.0",
+						Lifecycle: unavailableLifecycle,
+					},
+					{
+						Version:        "1034.1.1",
+						ExpirationDate: &expirationDateInThePast,
+					},
+					{
+						Version:        "1034.1.0",
+						ExpirationDate: &expirationDateInThePast,
+					},
+					{Version: "534.0.0"},
+				},
+				"1034.1.1",
+				true,
+			),
 			Entry("Should find qualifying version - skip over next higher major as it contains no qualifying version.",
 				"534.0.0",
 				[]gardencorev1beta1.ExpirableVersion{
@@ -1615,6 +1916,40 @@ var _ = Describe("CloudProfile Helper", func() {
 				},
 				"1096.1.0",
 				true,
+			),
+			Entry("Should find qualifying version - skip over next higher major as it only contains unavailable versions.",
+				"534.0.0",
+				[]gardencorev1beta1.ExpirableVersion{
+					{Version: "1096.1.0"},
+					{Version: "1096.0.0"},
+					{
+						Version:   "1034.1.0",
+						Lifecycle: unavailableLifecycle,
+					},
+					{
+						Version:   "1034.0.0",
+						Lifecycle: unavailableLifecycle,
+					},
+					{Version: "534.0.0"},
+				},
+				"1096.1.0",
+				true,
+			),
+			Entry("Should not find qualifying version - higher major versions are only unavailable.",
+				"534.0.0",
+				[]gardencorev1beta1.ExpirableVersion{
+					{
+						Version:   "1096.0.0",
+						Lifecycle: unavailableLifecycle,
+					},
+					{
+						Version:   "1034.0.0",
+						Lifecycle: unavailableLifecycle,
+					},
+					{Version: "534.0.0"},
+				},
+				"",
+				false,
 			),
 			Entry("Should not find qualifying version - already on latest overall version.",
 				"2.1.0",
@@ -1724,6 +2059,15 @@ var _ = Describe("CloudProfile Helper", func() {
 				false,
 				false,
 			),
+			Entry("Should not filter version - version is unavailable",
+				FilterExpiredVersion(),
+				nil,
+				gardencorev1beta1.ExpirableVersion{
+					Lifecycle: unavailableLifecycle,
+				},
+				false,
+				false,
+			),
 			Entry("Should not filter version.",
 				FilterExpiredVersion(),
 				nil,
@@ -1750,6 +2094,13 @@ var _ = Describe("CloudProfile Helper", func() {
 				FilterDeprecatedVersion(),
 				nil,
 				gardencorev1beta1.ExpirableVersion{Classification: &supportedClassification},
+				false,
+				false,
+			),
+			Entry("Should not filter version - version is unavailable",
+				FilterDeprecatedVersion(),
+				nil,
+				gardencorev1beta1.ExpirableVersion{Lifecycle: unavailableLifecycle},
 				false,
 				false,
 			),

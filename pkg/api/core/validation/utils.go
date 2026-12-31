@@ -175,7 +175,10 @@ func ValidateIPFamilies(ipFamilies []core.IPFamily, fldPath *field.Path) field.E
 // k8sVersionCPRegex is used to validate kubernetes versions in a cloud profile.
 var k8sVersionCPRegex = regexp.MustCompile(`^([0-9]+\.){2}[0-9]+$`)
 
-var supportedVersionClassifications = sets.New(string(core.ClassificationPreview), string(core.ClassificationSupported), string(core.ClassificationDeprecated), string(core.ClassificationExpired))
+var (
+	supportedLegacyVersionClassifications    = sets.New(string(core.ClassificationPreview), string(core.ClassificationSupported), string(core.ClassificationDeprecated))
+	supportedLifecycleVersionClassifications = sets.New(string(core.ClassificationPreview), string(core.ClassificationSupported), string(core.ClassificationDeprecated), string(core.ClassificationExpired))
+)
 
 // validateKubernetesVersions validates the given list of ExpirableVersions for valid Kubernetes versions.
 func validateKubernetesVersions(versions []core.ExpirableVersion, fldPath *field.Path) field.ErrorList {
@@ -210,14 +213,9 @@ func validateExpirableVersion(version core.ExpirableVersion, fldPath *field.Path
 		return append(allErrs, field.Forbidden(fldPath.Child("lifecycle"), "lifecycles are not allowed with disabled VersionClassificationLifecycle feature gate"))
 	}
 
-	// Validate for supportedVersionClassifications
-	if version.Classification != nil && !supportedVersionClassifications.Has(string(*version.Classification)) {
-		allErrs = append(allErrs, field.NotSupported(fldPath.Child("classification"), *version.Classification, sets.List(supportedVersionClassifications)))
-	}
-
-	// Forbid setting classification to "expired" if its not a classification lifecycle.
-	if version.Lifecycle == nil && version.Classification != nil && *version.Classification == core.ClassificationExpired {
-		allErrs = append(allErrs, field.Forbidden(fldPath.Child("classification"), "cannot specify `classification` expired"))
+	// Validate for supportedLegacyVersionClassifications
+	if version.Classification != nil && !supportedLegacyVersionClassifications.Has(string(*version.Classification)) {
+		allErrs = append(allErrs, field.NotSupported(fldPath.Child("classification"), *version.Classification, sets.List(supportedLegacyVersionClassifications)))
 	}
 
 	// Forbid using normal classifications with classification lifecycle.
@@ -239,10 +237,10 @@ func validateExpirableVersion(version core.ExpirableVersion, fldPath *field.Path
 func validateLifecycleClassificationsValid(lifecycle []core.LifecycleStage, fldPath *field.Path) field.ErrorList {
 	allErrs := field.ErrorList{}
 
-	validValues := sets.List(supportedVersionClassifications)
+	validValues := sets.List(supportedLifecycleVersionClassifications)
 
 	for i, l := range lifecycle {
-		if !supportedVersionClassifications.Has(string(l.Classification)) {
+		if !supportedLifecycleVersionClassifications.Has(string(l.Classification)) {
 			allErrs = append(allErrs, field.NotSupported(fldPath.Index(i).Child("classification"), l.Classification, validValues))
 		}
 	}

@@ -81,18 +81,11 @@ func ValidateCloudProfileSpecUpdate(newSpec, oldSpec *core.CloudProfileSpec, fld
 			continue
 		}
 
-		var (
-			oldVersions, newVersions []core.ExpirableVersion
-		)
-
-		for _, oldVersion := range oldMachineImage.Versions {
-			oldVersions = append(oldVersions, oldVersion.ExpirableVersion)
-		}
-		for _, newVersion := range newMachineImage.Versions {
-			newVersions = append(newVersions, newVersion.ExpirableVersion)
-		}
-
-		allErrs = append(allErrs, ValidateCloudProfileExpirableVersionsUpdate(newVersions, oldVersions, fldPath.Child("machineImages").Index(i).Child("versions"))...)
+		allErrs = append(allErrs, ValidateCloudProfileExpirableVersionsUpdate(
+			helper.ToExpirableVersions(newMachineImage.Versions),
+			helper.ToExpirableVersions(oldMachineImage.Versions),
+			fldPath.Child("machineImages").Index(i).Child("versions"),
+		)...)
 	}
 
 	return allErrs
@@ -164,11 +157,8 @@ func validateCloudProfileKubernetesSettings(kubernetes core.KubernetesSettings, 
 		allErrs = append(allErrs, field.Invalid(fldPath.Child("versions[]").Child("expirationDate"), latestKubernetesVersion.ExpirationDate, fmt.Sprintf("expiration date of latest kubernetes version ('%s') must not be set", latestKubernetesVersion.Version)))
 	}
 
-	if len(latestKubernetesVersion.Lifecycle) > 0 {
-		lastLifecycle := latestKubernetesVersion.Lifecycle[len(latestKubernetesVersion.Lifecycle)-1].Classification
-		if lastLifecycle == core.ClassificationExpired {
-			allErrs = append(allErrs, field.Invalid(fldPath.Child("versions[]").Child("lifecycle"), latestKubernetesVersion.ExpirationDate, fmt.Sprintf("classification %s of latest kubernetes version ('%s') must not be set", core.ClassificationExpired, latestKubernetesVersion.Version)))
-		}
+	if len(latestKubernetesVersion.Lifecycle) > 0 && helper.FindLifecycleStage(latestKubernetesVersion, core.ClassificationExpired) != nil {
+		allErrs = append(allErrs, field.Invalid(fldPath.Child("versions[]").Child("lifecycle"), latestKubernetesVersion.Lifecycle, fmt.Sprintf("classification %s of latest kubernetes version ('%s') must not be set", core.ClassificationExpired, latestKubernetesVersion.Version)))
 	}
 
 	allErrs = append(allErrs, validateKubernetesVersions(kubernetes.Versions, fldPath)...)

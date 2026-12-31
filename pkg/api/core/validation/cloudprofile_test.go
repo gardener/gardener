@@ -367,8 +367,29 @@ var _ = Describe("CloudProfile Validation Tests ", func() {
 					errorList := ValidateCloudProfile(cloudProfile)
 
 					Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
-						"Type":  Equal(field.ErrorTypeForbidden),
-						"Field": Equal("spec.kubernetes.versions[0].classification"),
+						"Type":     Equal(field.ErrorTypeNotSupported),
+						"Field":    Equal("spec.kubernetes.versions[0].classification"),
+						"BadValue": Equal(expiredClassification),
+						"Detail":   Equal(`supported values: "deprecated", "preview", "supported"`),
+					}))))
+				})
+
+				It("should forbid specifying classification expired with empty lifecycle slice", func() {
+					cloudProfile.Spec.Kubernetes.Versions = []core.ExpirableVersion{
+						{
+							Version:        "1.1.0",
+							Classification: &expiredClassification,
+							Lifecycle:      []core.LifecycleStage{},
+						},
+					}
+
+					errorList := ValidateCloudProfile(cloudProfile)
+
+					Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+						"Type":     Equal(field.ErrorTypeNotSupported),
+						"Field":    Equal("spec.kubernetes.versions[0].classification"),
+						"BadValue": Equal(expiredClassification),
+						"Detail":   Equal(`supported values: "deprecated", "preview", "supported"`),
 					}))))
 				})
 
@@ -420,8 +441,9 @@ var _ = Describe("CloudProfile Validation Tests ", func() {
 						errorList := ValidateCloudProfile(cloudProfile)
 
 						Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
-							"Type":  Equal(field.ErrorTypeInvalid),
-							"Field": Equal("spec.kubernetes.versions[].lifecycle"),
+							"Type":     Equal(field.ErrorTypeInvalid),
+							"Field":    Equal("spec.kubernetes.versions[].lifecycle"),
+							"BadValue": Equal(cloudProfile.Spec.Kubernetes.Versions[1].Lifecycle),
 						}))))
 					})
 
@@ -664,9 +686,11 @@ var _ = Describe("CloudProfile Validation Tests ", func() {
 							"Type":     Equal(field.ErrorTypeNotSupported),
 							"Field":    Equal("spec.kubernetes.versions[0].classification"),
 							"BadValue": Equal(classification),
-							"Detail":   Equal(`supported values: "deprecated", "expired", "preview", "supported"`),
+							"Detail":   Equal(`supported values: "deprecated", "preview", "supported"`),
 						}))))
 					})
+
+
 
 					It("should allow multiple supported versions per minor version with adjacent lifecycle periods", func() {
 						time1 := metav1.Now()
