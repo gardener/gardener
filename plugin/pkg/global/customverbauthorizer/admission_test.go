@@ -10,6 +10,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	gomegatypes "github.com/onsi/gomega/types"
 	"go.uber.org/mock/gomock"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -21,8 +22,10 @@ import (
 
 	"github.com/gardener/gardener/pkg/apis/core"
 	"github.com/gardener/gardener/pkg/apis/core/v1beta1"
+	projectregistry "github.com/gardener/gardener/pkg/apiserver/registry/core/project"
 	gardencoreinformers "github.com/gardener/gardener/pkg/client/core/informers/externalversions"
 	. "github.com/gardener/gardener/plugin/pkg/global/customverbauthorizer"
+	projectmutator "github.com/gardener/gardener/plugin/pkg/project/mutator"
 	mockauthorizer "github.com/gardener/gardener/third_party/mock/apiserver/authorization/authorizer"
 )
 
@@ -39,7 +42,7 @@ var _ = Describe("customverbauthorizer", func() {
 			ctx = context.Background()
 
 			attrs               admission.Attributes
-			admissionHandler    *CustomVerbAuthorizer
+			admissionHandler    *projectMutatingAuthorizer
 			coreInformerFactory gardencoreinformers.SharedInformerFactory
 
 			userInfo            user.Info
@@ -47,7 +50,7 @@ var _ = Describe("customverbauthorizer", func() {
 		)
 
 		BeforeEach(func() {
-			admissionHandler = New()
+			admissionHandler = &projectMutatingAuthorizer{CustomVerbAuthorizer: New()}
 			admissionHandler.SetAuthorizer(auth)
 			admissionHandler.AssignReadyFunc(func() bool { return true })
 			coreInformerFactory = gardencoreinformers.NewSharedInformerFactory(nil, 0)
@@ -80,6 +83,48 @@ var _ = Describe("customverbauthorizer", func() {
 				attrs = admission.NewAttributesRecord(nil, nil, core.Kind("Foo").WithVersion("version"), "", project.Name, core.Resource("foos").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, nil)
 				err := admissionHandler.Validate(ctx, attrs, nil)
 				Expect(err).NotTo(HaveOccurred())
+			})
+
+			DescribeTable("should allow unrelated updates while normalizing legacy ownership without modifying the old object",
+				func(ownerPresent, otherOwnerRole bool) {
+					project.Spec.Owner = &rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "owner"}
+					project.Spec.Members = []core.ProjectMember{{
+						Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: userInfo.GetName()},
+						Roles:   []string{core.ProjectMemberAdmin},
+					}}
+					if ownerPresent {
+						project.Spec.Members = append(project.Spec.Members, core.ProjectMember{Subject: *project.Spec.Owner, Roles: []string{core.ProjectMemberAdmin}})
+					}
+					if otherOwnerRole {
+						project.Spec.Members = append(project.Spec.Members, core.ProjectMember{
+							Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "other"},
+							Roles:   []string{core.ProjectMemberAdmin, core.ProjectMemberOwner},
+						})
+					}
+					oldProject := project.DeepCopy()
+					original := oldProject.DeepCopy()
+					project.Spec.Description = new("updated description")
+					attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
+
+					Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
+					Expect(oldProject).To(Equal(original))
+				},
+				Entry("owner without the owner role", true, false),
+				Entry("missing owner membership", false, false),
+				Entry("owner role assigned to another member", true, true),
+			)
+
+			It("should ignore subresource updates even when legacy ownership is not normalized", func() {
+				project.Spec.Owner = &rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "owner"}
+				project.Spec.Members = []core.ProjectMember{{
+					Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "other"},
+					Roles:   []string{core.ProjectMemberAdmin, core.ProjectMemberOwner},
+				}}
+				oldProject := project.DeepCopy()
+				project.Status.Phase = core.ProjectReady
+				attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "status", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
+
+				Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
 			})
 
 			Context("modify-spec-tolerations-whitelist verb", func() {
@@ -307,57 +352,33 @@ var _ = Describe("customverbauthorizer", func() {
 							Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
 						})
 
-						It("should forbid creating a project with human members if creator!=owner", func() {
+						It("should allow creating a project with human and group members even if creator!=owner", func() {
 							project.Spec.Owner = &owner
 							project.Spec.Members = projectMembersWithHumans
 							attrs = admission.NewAttributesRecord(project, nil, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, userInfo)
-							Expect(admissionHandler.Validate(ctx, attrs, nil)).NotTo(Succeed())
-						})
-
-						It("should forbid creating a project with owner plus additional human members if creator!=owner", func() {
-							project.Spec.Owner = &owner
-							project.Spec.Members = append([]core.ProjectMember{{Subject: owner}}, projectMembersWithHumans...)
-							attrs = admission.NewAttributesRecord(project, nil, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, userInfo)
-							Expect(admissionHandler.Validate(ctx, attrs, nil)).NotTo(Succeed())
-						})
-
-						It("should forbid creating a project with group members if creator!=owner", func() {
-							project.Spec.Owner = &owner
-							project.Spec.Members = []core.ProjectMember{{Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.GroupKind, Name: "baz"}}}
-							attrs = admission.NewAttributesRecord(project, nil, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, userInfo)
-							Expect(admissionHandler.Validate(ctx, attrs, nil)).NotTo(Succeed())
-						})
-
-						It("should forbid creating a project with owner plus additional group members if creator!=owner", func() {
-							project.Spec.Owner = &owner
-							project.Spec.Members = []core.ProjectMember{
-								{Subject: owner},
-								{Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.GroupKind, Name: "baz"}},
-							}
-							attrs = admission.NewAttributesRecord(project, nil, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, userInfo)
-							Expect(admissionHandler.Validate(ctx, attrs, nil)).NotTo(Succeed())
+							Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
 						})
 					})
 
 					Context("UPDATE", func() {
-						It("should allow to add human users (user=owner)", func() {
+						It("should forbid to add human users even when user=owner without manage-members", func() {
 							project.Spec.Owner = &rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: userInfo.GetName()}
 							project.Spec.Members = projectMembersWithoutHumans
 							oldProject := project.DeepCopy()
 							project.Spec.Members = append(projectMembersWithoutHumans, projectMembersWithHumans...)
 
 							attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
-							Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
+							Expect(admissionHandler.Validate(ctx, attrs, nil)).NotTo(Succeed())
 						})
 
-						It("should allow to remove human users (user=owner)", func() {
+						It("should forbid to remove human users even when user=owner without manage-members", func() {
 							project.Spec.Owner = &rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: userInfo.GetName()}
 							project.Spec.Members = projectMembersWithHumans
 							oldProject := project.DeepCopy()
 							project.Spec.Members = projectMembersWithoutHumans
 
 							attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
-							Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
+							Expect(admissionHandler.Validate(ctx, attrs, nil)).NotTo(Succeed())
 						})
 
 						It("should forbid to add human users (user!=owner)", func() {
@@ -419,7 +440,219 @@ var _ = Describe("customverbauthorizer", func() {
 							attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
 							Expect(admissionHandler.Validate(ctx, attrs, nil)).NotTo(Succeed())
 						})
+
+						It("should trigger authorization check when owner member roles are changed", func() {
+							project.Spec.Owner = &owner
+							project.Spec.Members = []core.ProjectMember{{
+								Subject: owner,
+								Roles:   []string{core.ProjectMemberAdmin, core.ProjectMemberOwner, core.ProjectMemberUserAccessManager},
+							}}
+							oldProject := project.DeepCopy()
+							project.Spec.Members[0].Roles = []string{core.ProjectMemberAdmin, core.ProjectMemberOwner}
+
+							attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
+							Expect(admissionHandler.Validate(ctx, attrs, nil)).To(MatchError(ContainSubstring("not allowed to manage human users or groups")))
+						})
 					})
+				})
+			})
+
+			Context("service account role changes", func() {
+				BeforeEach(func() {
+					project.Spec.Owner = &rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "owner"}
+					authorizeAttributes.Verb = CustomVerbProjectManageMembers
+				})
+
+				It("should allow creating a project with owner roles without checking old membership", func() {
+					project.Spec.Owner.Name = userInfo.GetName()
+					project.Spec.Members = []core.ProjectMember{{Subject: *project.Spec.Owner, Roles: []string{"admin", "owner"}}}
+					attrs = admission.NewAttributesRecord(project, nil, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Create, &metav1.CreateOptions{}, false, userInfo)
+					Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
+				})
+
+				It("should allow the existing owner to grant roles absent from their old membership when authorized", func() {
+					project.Spec.Owner.Name = userInfo.GetName()
+					oldProject := project.DeepCopy()
+					project.Spec.Members = []core.ProjectMember{{
+						Subject: rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: "garden-dummy", Name: "robot"},
+						Roles:   []string{"uam"},
+					}}
+					auth.EXPECT().Authorize(ctx, authorizeAttributes).Return(authorizer.DecisionAllow, "", nil)
+					attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
+					Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
+				})
+
+				It("should not exempt the requester when the existing project has no owner", func() {
+					project.Spec.Owner = nil
+					oldProject := project.DeepCopy()
+					project.Spec.Members = []core.ProjectMember{{
+						Subject: rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: "garden-dummy", Name: "robot"},
+						Roles:   []string{"uam"},
+					}}
+					auth.EXPECT().Authorize(ctx, authorizeAttributes).Return(authorizer.DecisionDeny, "", nil)
+					attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
+					Expect(admissionHandler.Validate(ctx, attrs, nil)).To(MatchError(ContainSubstring("add roles beyond their own assigned ones")))
+				})
+
+				It("should require manage-members for adding human members when the existing project has no owner", func() {
+					project.Spec.Owner = nil
+					project.Spec.Members = []core.ProjectMember{{
+						Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: userInfo.GetName()},
+						Roles:   []string{"admin"},
+					}}
+					oldProject := project.DeepCopy()
+					project.Spec.Members = append(project.Spec.Members, core.ProjectMember{
+						Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "other"},
+						Roles:   []string{"admin"},
+					})
+					auth.EXPECT().Authorize(ctx, authorizeAttributes).Return(authorizer.DecisionDeny, "", nil)
+					attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
+					Expect(admissionHandler.Validate(ctx, attrs, nil)).To(MatchError(ContainSubstring("not allowed to manage human users or groups")))
+				})
+
+				DescribeTable("should require manage-members only for added roles the requester does not hold",
+					func(oldRoles, newRoles []string, added, removed, requiresAuthorization, allowed bool) {
+						project.Spec.Members = []core.ProjectMember{{
+							Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: userInfo.GetName()},
+							Roles:   []string{"admin"},
+						}}
+						member := core.ProjectMember{
+							Subject: rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: "garden-dummy", Name: "robot"},
+							Roles:   oldRoles,
+						}
+						if !added {
+							project.Spec.Members = append(project.Spec.Members, member)
+						}
+						oldProject := project.DeepCopy()
+						member.Roles = newRoles
+						if added {
+							project.Spec.Members = append(project.Spec.Members, member)
+						} else if removed {
+							project.Spec.Members = project.Spec.Members[:1]
+						} else {
+							project.Spec.Members[1] = member
+						}
+
+						if requiresAuthorization {
+							decision := authorizer.DecisionDeny
+							if allowed {
+								decision = authorizer.DecisionAllow
+							}
+							auth.EXPECT().Authorize(ctx, authorizeAttributes).Return(decision, "", nil)
+						}
+						attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
+						if requiresAuthorization && !allowed {
+							Expect(admissionHandler.Validate(ctx, attrs, nil)).To(MatchError(ContainSubstring("add roles beyond their own assigned ones")))
+						} else {
+							Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
+						}
+					},
+					Entry("adding a member with an assigned role", nil, []string{"admin"}, true, false, false, false),
+					Entry("adding a viewer member as admin", nil, []string{"viewer"}, true, false, false, false),
+					Entry("adding a member without roles", nil, nil, true, false, false, false),
+					Entry("denying a new member with an unassigned role", nil, []string{"uam"}, true, false, true, false),
+					Entry("denying a new service account manager member as admin", nil, []string{"serviceaccountmanager"}, true, false, true, false),
+					Entry("allowing a new member with an unassigned role when authorized", nil, []string{"uam"}, true, false, true, true),
+					Entry("adding an assigned role", []string{"viewer"}, []string{"viewer", "admin"}, false, false, false, false),
+					Entry("adding viewer to an existing member as admin", []string{"admin"}, []string{"admin", "viewer"}, false, false, false, false),
+					Entry("adding an unassigned role", []string{"admin"}, []string{"admin", "uam"}, false, false, true, false),
+					Entry("removing an assigned role", []string{"viewer", "admin"}, []string{"viewer"}, false, false, false, false),
+					Entry("removing viewer from an existing member as admin", []string{"admin", "viewer"}, []string{"admin"}, false, false, false, false),
+					Entry("removing an unassigned role", []string{"admin", "uam"}, []string{"admin"}, false, false, false, false),
+					Entry("removing a member with assigned roles", []string{"admin"}, nil, false, true, false, false),
+					Entry("removing a viewer member as admin", []string{"viewer"}, nil, false, true, false, false),
+					Entry("removing a member with unassigned roles", []string{"uam"}, nil, false, true, false, false),
+					Entry("replacing an assigned role with an unassigned one", []string{"admin"}, []string{"uam"}, false, false, true, false),
+					Entry("reordering roles", []string{"admin", "uam"}, []string{"uam", "admin"}, false, false, false, false),
+				)
+
+				DescribeTable("should match requester subjects by kind and namespace",
+					func(requester user.Info, subject rbacv1.Subject, requiresAuthorization bool) {
+						userInfo = requester
+						project.Spec.Members = []core.ProjectMember{{Subject: subject, Roles: []string{"admin"}}}
+						oldProject := project.DeepCopy()
+						project.Spec.Members = append(project.Spec.Members, core.ProjectMember{
+							Subject: rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: "garden-dummy", Name: "robot"},
+							Roles:   []string{"admin"},
+						})
+						if requiresAuthorization {
+							authorizeAttributes.User = userInfo
+							auth.EXPECT().Authorize(ctx, authorizeAttributes).Return(authorizer.DecisionDeny, "", nil)
+						}
+						attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
+						if requiresAuthorization {
+							Expect(admissionHandler.Validate(ctx, attrs, nil)).NotTo(Succeed())
+						} else {
+							Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
+						}
+					},
+					Entry("group membership", &user.DefaultInfo{Name: "foo", Groups: []string{"admins"}}, rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.GroupKind, Name: "admins"}, false),
+					Entry("a group sharing the username", &user.DefaultInfo{Name: "foo"}, rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.GroupKind, Name: "foo"}, true),
+					Entry("a user sharing a group name", &user.DefaultInfo{Name: "foo", Groups: []string{"admins"}}, rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "admins"}, true),
+					Entry("service account membership", &user.DefaultInfo{Name: "system:serviceaccount:garden-dummy:requester"}, rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: "garden-dummy", Name: "requester"}, false),
+					Entry("a service account in a different namespace", &user.DefaultInfo{Name: "system:serviceaccount:other:requester"}, rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: "garden-dummy", Name: "requester"}, true),
+				)
+
+				DescribeTable("should treat ServiceAccount and User representations of the same ServiceAccount as equivalent",
+					func(oldSubject, newSubject rbacv1.Subject, oldRoles, newRoles []string, requiresAuthorization bool) {
+						project.Spec.Members = []core.ProjectMember{
+							{
+								Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: userInfo.GetName()},
+								Roles:   []string{"admin"},
+							},
+							{
+								Subject: oldSubject,
+								Roles:   oldRoles,
+							},
+						}
+						oldProject := project.DeepCopy()
+						project.Spec.Members[1] = core.ProjectMember{Subject: newSubject, Roles: newRoles}
+
+						if requiresAuthorization {
+							auth.EXPECT().Authorize(ctx, authorizeAttributes).Return(authorizer.DecisionDeny, "", nil)
+						}
+						attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
+						if requiresAuthorization {
+							Expect(admissionHandler.Validate(ctx, attrs, nil)).To(MatchError(ContainSubstring("add roles beyond their own assigned ones")))
+						} else {
+							Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
+						}
+					},
+					Entry("switching from ServiceAccount to User without changing unassigned roles",
+						rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: "garden-dummy", Name: "robot"},
+						rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "system:serviceaccount:garden-dummy:robot"},
+						[]string{"uam"}, []string{"uam"}, false,
+					),
+					Entry("switching from User to ServiceAccount without changing unassigned roles",
+						rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "system:serviceaccount:garden-dummy:robot"},
+						rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: "garden-dummy", Name: "robot"},
+						[]string{"uam"}, []string{"uam"}, false,
+					),
+					Entry("switching from ServiceAccount to User while adding an unassigned role",
+						rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: "garden-dummy", Name: "robot"},
+						rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "system:serviceaccount:garden-dummy:robot"},
+						[]string{"admin"}, []string{"admin", "uam"}, true,
+					),
+				)
+			})
+
+			Context("DELETE", func() {
+				DescribeTable("should require manage-members",
+					func(decision authorizer.Decision, matcher gomegatypes.GomegaMatcher) {
+						authorizeAttributes.Verb = CustomVerbProjectManageMembers
+						auth.EXPECT().Authorize(ctx, authorizeAttributes).Return(decision, "", nil)
+						attrs = admission.NewAttributesRecord(nil, project, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Delete, &metav1.DeleteOptions{}, false, userInfo)
+
+						// The project mutator does not handle DELETE.
+						Expect(admissionHandler.CustomVerbAuthorizer.Validate(ctx, attrs, nil)).To(matcher)
+					},
+					Entry("allowed", authorizer.DecisionAllow, Succeed()),
+					Entry("denied", authorizer.DecisionDeny, MatchError(ContainSubstring("not allowed to delete the project"))),
+				)
+
+				It("should not check the deletion of other resources", func() {
+					attrs = admission.NewAttributesRecord(nil, &core.Shoot{}, core.Kind("Shoot").WithVersion("version"), "garden-dummy", "shoot", core.Resource("shoots").WithVersion("version"), "", admission.Delete, &metav1.DeleteOptions{}, false, userInfo)
+					Expect(admissionHandler.CustomVerbAuthorizer.Validate(ctx, attrs, nil)).To(Succeed())
 				})
 			})
 
@@ -445,16 +678,7 @@ var _ = Describe("customverbauthorizer", func() {
 						Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
 					})
 
-					It("should allow changing the owner for owner", func() {
-						project.Spec.Owner = &rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: userInfo.GetName()}
-						oldProject := project.DeepCopy()
-						project.Spec.Owner = &rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "new-owner"}
-
-						attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
-						Expect(admissionHandler.Validate(ctx, attrs, nil)).To(Succeed())
-					})
-
-					It("should allow changing the owner for uam user", func() {
+					It("should allow changing the owner when authorized", func() {
 						auth.EXPECT().Authorize(ctx, authorizeAttributes).Return(authorizer.DecisionAllow, "", nil)
 
 						project.Spec.Owner = &rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "old-owner"}
@@ -474,6 +698,43 @@ var _ = Describe("customverbauthorizer", func() {
 
 						attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
 						Expect(admissionHandler.Validate(ctx, attrs, nil)).To(MatchError(ContainSubstring("not allowed to manage owner")))
+					})
+
+					It("should deny setting the owner on an ownerless project", func() {
+						auth.EXPECT().Authorize(ctx, authorizeAttributes).Return(authorizer.DecisionDeny, "", nil)
+
+						project.Spec.Owner = nil
+						project.Spec.Members = []core.ProjectMember{{
+							Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: userInfo.GetName()},
+							Roles:   []string{core.ProjectMemberAdmin, core.ProjectMemberOwner},
+						}}
+						oldProject := project.DeepCopy()
+						project.Spec.Owner = &rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: userInfo.GetName()}
+						project.Spec.Members = append(project.Spec.Members, core.ProjectMember{
+							Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "other"},
+							Roles:   []string{core.ProjectMemberAdmin},
+						})
+
+						attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
+						Expect(admissionHandler.Validate(ctx, attrs, nil)).To(MatchError(ContainSubstring("not allowed to manage owner")))
+					})
+
+					It("should deny adding human members on an ownerless project", func() {
+						auth.EXPECT().Authorize(ctx, authorizeAttributes).Return(authorizer.DecisionDeny, "", nil)
+
+						project.Spec.Owner = nil
+						project.Spec.Members = []core.ProjectMember{{
+							Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: userInfo.GetName()},
+							Roles:   []string{core.ProjectMemberAdmin},
+						}}
+						oldProject := project.DeepCopy()
+						project.Spec.Members = append(project.Spec.Members, core.ProjectMember{
+							Subject: rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "other"},
+							Roles:   []string{core.ProjectMemberAdmin},
+						})
+
+						attrs = admission.NewAttributesRecord(project, oldProject, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
+						Expect(admissionHandler.Validate(ctx, attrs, nil)).To(MatchError(ContainSubstring("not allowed to manage human users or groups")))
 					})
 
 					It("should deny unsetting the owner", func() {
@@ -941,6 +1202,15 @@ var _ = Describe("customverbauthorizer", func() {
 						attrs = admission.NewAttributesRecord(shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
 						Expect(admissionHandler.Validate(ctx, attrs, nil)).NotTo(Succeed())
 					})
+
+					It("should forbid modifying the control plane worker pool via the binding subresource", func() {
+						shoot.Spec.Provider.Workers = append(shoot.Spec.Provider.Workers, core.Worker{Name: "pool-1", ControlPlane: &core.WorkerControlPlane{}})
+						oldShoot := shoot.DeepCopy()
+						shoot.Spec.Provider.Workers[0].Name = "pool-2"
+
+						attrs = admission.NewAttributesRecord(shoot, oldShoot, core.Kind("Shoot").WithVersion("version"), shoot.Namespace, shoot.Name, core.Resource("shoots").WithVersion("version"), "binding", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
+						Expect(admissionHandler.Validate(ctx, attrs, nil)).NotTo(Succeed())
+					})
 				})
 			})
 		})
@@ -967,13 +1237,13 @@ var _ = Describe("customverbauthorizer", func() {
 	})
 
 	Describe("#New", func() {
-		It("should only handle CREATE and UPDATE operations", func() {
+		It("should only handle CREATE, UPDATE, and DELETE operations", func() {
 			dr := New()
 
 			Expect(dr.Handles(admission.Create)).To(BeTrue())
 			Expect(dr.Handles(admission.Update)).To(BeTrue())
 			Expect(dr.Handles(admission.Connect)).NotTo(BeTrue())
-			Expect(dr.Handles(admission.Delete)).NotTo(BeTrue())
+			Expect(dr.Handles(admission.Delete)).To(BeTrue())
 		})
 	})
 
@@ -985,3 +1255,24 @@ var _ = Describe("customverbauthorizer", func() {
 		})
 	})
 })
+
+// projectMutatingAuthorizer models the admission order: ProjectMutator and the
+// Project storage strategy run before CustomVerbAuthorizer validates the normalized new object.
+type projectMutatingAuthorizer struct {
+	*CustomVerbAuthorizer
+}
+
+func (a *projectMutatingAuthorizer) Validate(ctx context.Context, attrs admission.Attributes, interfaces admission.ObjectInterfaces) error {
+	if err := projectmutator.New().Admit(ctx, attrs, interfaces); err != nil {
+		return err
+	}
+	if attrs.GetKind().GroupKind() == core.Kind("Project") && attrs.GetSubresource() == "" {
+		switch attrs.GetOperation() {
+		case admission.Create:
+			projectregistry.Strategy.PrepareForCreate(ctx, attrs.GetObject())
+		case admission.Update:
+			projectregistry.Strategy.PrepareForUpdate(ctx, attrs.GetObject(), attrs.GetOldObject())
+		}
+	}
+	return a.CustomVerbAuthorizer.Validate(ctx, attrs, interfaces)
+}

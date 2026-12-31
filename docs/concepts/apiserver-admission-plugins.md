@@ -77,10 +77,12 @@ This prevents misconfiguration by the Gardener administrator/operator.
 
 **Type**: Validating. **Enabled by default**: Yes.
 
-This admission controller reacts on `CREATE` and `UPDATE` operations for `Project`s and `NamespacedCloudProfile`s.
+This admission controller reacts on `CREATE` and `UPDATE` operations for `Project`s, `NamespacedCloudProfile`s, and `Shoot`s, and on `DELETE` operations for `Project`s.
 
 For `Project`s it validates whether the user is bound to an RBAC role with the `modify-spec-tolerations-whitelist` verb in case the user tries to change the `.spec.tolerations.whitelist` field of the respective `Project` resource.
 Usually, regular project members are not bound to this custom verb, allowing the Gardener administrator to manage certain toleration whitelists on `Project` basis.
+The `manage-members` verb is required to manage human members, to add roles the user does not have themselves, and to delete the `Project`.
+Please see [this document](../usage/project/projects.md#user-access-management) for more information.
 
 For `NamespacedCloudProfile`s, the modification of specific fields also require the user to be bound to an RBAC role with custom verbs.
 Please see [this document](../usage/project/namespaced-cloud-profiles.md#field-modification-restrictions) for more information.
@@ -169,13 +171,11 @@ It primarily validates if the referenced parent `CloudProfile` exists in the sys
 
 **Type**: Mutating. **Enabled by default**: Yes.
 
-This admission controller reacts on `CREATE` and `UPDATE` operations for `Project`s.
+This admission controller reacts on `CREATE` operations for `Project`s.
 
 When the project specification is initialized during creation:
 - `.spec.createdBy` is set to the user creating the project.
-- `.spec.owner` defaults to the value of `.spec.createdBy` if it is not specified.
-
-During subsequent updates, it ensures that the project owner is included in the `.spec.members` list.
+- `.spec.owner` defaults to the member with the `owner` role, or to `.spec.createdBy` if none is specified.
 
 ## `ResourceQuota`
 

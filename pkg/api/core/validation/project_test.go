@@ -57,6 +57,14 @@ var _ = Describe("Project Validation Tests", func() {
 							},
 							Roles: []string{core.ProjectMemberViewer, core.ProjectMemberUserAccessManager},
 						},
+						{
+							Subject: rbacv1.Subject{
+								APIGroup: rbacv1.GroupName,
+								Kind:     rbacv1.UserKind,
+								Name:     "john.doe@example.com",
+							},
+							Roles: []string{core.ProjectMemberAdmin, core.ProjectMemberOwner},
+						},
 					},
 				},
 			}
@@ -293,7 +301,7 @@ var _ = Describe("Project Validation Tests", func() {
 
 			Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
 				"Type":  Equal(field.ErrorTypeInvalid),
-				"Field": Equal("spec.members[2].name"),
+				"Field": Equal("spec.members[3].name"),
 			}))))
 		})
 
@@ -334,11 +342,11 @@ var _ = Describe("Project Validation Tests", func() {
 			Expect(errorList).To(ConsistOf(
 				PointTo(MatchFields(IgnoreExtras, Fields{
 					"Type":  Equal(field.ErrorTypeDuplicate),
-					"Field": Equal("spec.members[3]"),
+					"Field": Equal("spec.members[4]"),
 				})),
 				PointTo(MatchFields(IgnoreExtras, Fields{
 					"Type":  Equal(field.ErrorTypeDuplicate),
-					"Field": Equal("spec.members[5]"),
+					"Field": Equal("spec.members[6]"),
 				})),
 			))
 		})
@@ -396,14 +404,116 @@ var _ = Describe("Project Validation Tests", func() {
 		})
 
 		It("should not allow using the owner role more than once", func() {
+			project.Spec.Members = project.Spec.Members[:2]
+			project.Spec.Owner = project.Spec.Members[0].Subject.DeepCopy()
 			project.Spec.Members[0].Roles = append(project.Spec.Members[0].Roles, core.ProjectMemberOwner)
 			project.Spec.Members[1].Roles = append(project.Spec.Members[1].Roles, core.ProjectMemberOwner)
 
 			errorList := ValidateProject(project)
 
-			Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
-				"Type":  Equal(field.ErrorTypeForbidden),
-				"Field": Equal("spec.members[1].roles[2]"),
+			Expect(errorList).To(ConsistOf(
+				PointTo(MatchFields(IgnoreExtras, Fields{
+					"Type":   Equal(field.ErrorTypeForbidden),
+					"Field":  Equal("spec.members[1].roles[2]"),
+					"Detail": Equal("cannot have more than one member having the owner role"),
+				})),
+				PointTo(MatchFields(IgnoreExtras, Fields{
+					"Type":   Equal(field.ErrorTypeForbidden),
+					"Field":  Equal("spec.members[1].roles[2]"),
+					"Detail": Equal("the owner role may only be assigned to the subject specified in .spec.owner"),
+				})),
+			))
+		})
+
+		It("should require a member with the owner role", func() {
+			project.Spec.Members[2].Roles = []string{core.ProjectMemberAdmin}
+			Expect(ValidateProject(project)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":   Equal(field.ErrorTypeForbidden),
+				"Field":  Equal("spec.members"),
+				"Detail": Equal("must have exactly one member with the owner role"),
+			}))))
+		})
+
+		It("should require the owner member to also have the admin role", func() {
+			project.Spec.Members[2].Roles = []string{core.ProjectMemberOwner}
+			Expect(ValidateProject(project)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":   Equal(field.ErrorTypeForbidden),
+				"Field":  Equal("spec.members[2].roles"),
+				"Detail": Equal("the owner member must also have the admin role"),
+			}))))
+		})
+
+		It("should require the owner role to match spec.owner", func() {
+			project.Spec.Owner = project.Spec.Members[0].Subject.DeepCopy()
+			Expect(ValidateProject(project)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":   Equal(field.ErrorTypeForbidden),
+				"Field":  Equal("spec.members[2].roles[1]"),
+				"Detail": Equal("the owner role may only be assigned to the subject specified in .spec.owner"),
+			}))))
+		})
+
+		DescribeTable("should accept ServiceAccount owner across ServiceAccount and User representations",
+			func(ownerSubject, memberSubject rbacv1.Subject) {
+				project.Spec.Owner = &ownerSubject
+				project.Spec.Members[2] = core.ProjectMember{
+					Subject: memberSubject,
+					Roles:   []string{core.ProjectMemberAdmin, core.ProjectMemberOwner},
+				}
+				Expect(ValidateProject(project)).To(BeEmpty())
+			},
+			Entry("User owner with ServiceAccount member",
+				rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "system:serviceaccount:garden-demo:robot"},
+				rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: "garden-demo", Name: "robot"},
+			),
+			Entry("ServiceAccount owner with User member",
+				rbacv1.Subject{Kind: rbacv1.ServiceAccountKind, Namespace: "garden-demo", Name: "robot"},
+				rbacv1.Subject{APIGroup: rbacv1.GroupName, Kind: rbacv1.UserKind, Name: "system:serviceaccount:garden-demo:robot"},
+			),
+		)
+
+		It("should allow updates of projects which already had no valid owner member", func() {
+			project.Spec.Members[2].Roles = []string{core.ProjectMemberAdmin}
+			newProject := prepareProjectForUpdate(project)
+			newProject.Spec.Members[0].Roles = []string{core.ProjectMemberViewer}
+
+			Expect(ValidateProjectUpdate(newProject, project)).To(BeEmpty())
+		})
+
+		It("should allow updates of projects whose owner member already lacked the admin role", func() {
+			project.Spec.Members[2].Roles = []string{core.ProjectMemberOwner}
+			newProject := prepareProjectForUpdate(project)
+			newProject.Spec.Members[0].Roles = []string{core.ProjectMemberViewer}
+
+			Expect(ValidateProjectUpdate(newProject, project)).To(BeEmpty())
+		})
+
+		It("should allow updates of projects which already had no owner", func() {
+			project.Spec.Owner = nil
+			newProject := prepareProjectForUpdate(project)
+			newProject.Spec.Members[0].Roles = []string{core.ProjectMemberViewer}
+
+			Expect(ValidateProjectUpdate(newProject, project)).To(BeEmpty())
+		})
+
+		It("should forbid updates which remove the owner member of a valid project", func() {
+			newProject := prepareProjectForUpdate(project)
+			newProject.Spec.Members[2].Roles = []string{core.ProjectMemberAdmin}
+
+			Expect(ValidateProjectUpdate(newProject, project)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":   Equal(field.ErrorTypeForbidden),
+				"Field":  Equal("spec.members"),
+				"Detail": Equal("must have exactly one member with the owner role"),
+			}))))
+		})
+
+		It("should forbid updates which remove the admin role from the owner member of a valid project", func() {
+			newProject := prepareProjectForUpdate(project)
+			newProject.Spec.Members[2].Roles = []string{core.ProjectMemberOwner}
+
+			Expect(ValidateProjectUpdate(newProject, project)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":   Equal(field.ErrorTypeForbidden),
+				"Field":  Equal("spec.members[2].roles"),
+				"Detail": Equal("the owner member must also have the admin role"),
 			}))))
 		})
 
@@ -421,7 +531,7 @@ var _ = Describe("Project Validation Tests", func() {
 				project.Spec.Members = []core.ProjectMember{
 					{
 						Subject: subject,
-						Roles:   []string{core.ProjectMemberAdmin},
+						Roles:   []string{core.ProjectMemberAdmin, core.ProjectMemberOwner},
 					},
 				}
 
@@ -674,10 +784,16 @@ var _ = Describe("Project Validation Tests", func() {
 
 			errorList := ValidateProjectUpdate(newProject, project)
 
-			Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
-				"Type":  Equal(field.ErrorTypeInvalid),
-				"Field": Equal("spec.owner"),
-			}))))
+			Expect(errorList).To(ConsistOf(
+				PointTo(MatchFields(IgnoreExtras, Fields{
+					"Type":  Equal(field.ErrorTypeInvalid),
+					"Field": Equal("spec.owner"),
+				})),
+				PointTo(MatchFields(IgnoreExtras, Fields{
+					"Type":  Equal(field.ErrorTypeForbidden),
+					"Field": Equal("spec.members[2].roles[1]"),
+				})),
+			))
 		})
 	})
 })

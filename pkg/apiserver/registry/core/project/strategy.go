@@ -7,7 +7,6 @@ package project
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/fields"
@@ -20,6 +19,7 @@ import (
 	"k8s.io/utils/ptr"
 
 	"github.com/gardener/gardener/pkg/api"
+	"github.com/gardener/gardener/pkg/api/core/helper"
 	"github.com/gardener/gardener/pkg/api/core/validation"
 	"github.com/gardener/gardener/pkg/apis/core"
 )
@@ -42,7 +42,7 @@ func (projectStrategy) PrepareForCreate(_ context.Context, obj runtime.Object) {
 	project.Generation = 1
 	project.Status = core.ProjectStatus{}
 
-	reconcileOwnerRole(project)
+	helper.NormalizeProjectOwner(project)
 }
 
 func (projectStrategy) PrepareForUpdate(_ context.Context, obj, old runtime.Object) {
@@ -50,11 +50,11 @@ func (projectStrategy) PrepareForUpdate(_ context.Context, obj, old runtime.Obje
 	oldProject := old.(*core.Project)
 	newProject.Status = oldProject.Status
 
+	helper.NormalizeProjectOwner(newProject)
+
 	if !apiequality.Semantic.DeepEqual(oldProject.Spec, newProject.Spec) {
 		newProject.Generation = oldProject.Generation + 1
 	}
-
-	reconcileOwnerRole(newProject)
 }
 
 func (projectStrategy) Validate(_ context.Context, obj runtime.Object) field.ErrorList {
@@ -142,26 +142,4 @@ func NamespaceTriggerFunc(obj runtime.Object) string {
 		return ""
 	}
 	return ptr.Deref(project.Spec.Namespace, "")
-}
-
-// reconcileOwnerRole ensures the owner and only the owner as a member has the 'owner' role.
-func reconcileOwnerRole(project *core.Project) {
-	owner := project.Spec.Owner
-
-	if owner == nil {
-		return
-	}
-
-	for i, member := range project.Spec.Members {
-		if member.APIGroup == owner.APIGroup && member.Kind == owner.Kind &&
-			member.Name == owner.Name && member.Namespace == owner.Namespace {
-			if !slices.Contains(member.Roles, core.ProjectMemberOwner) {
-				project.Spec.Members[i].Roles = append(project.Spec.Members[i].Roles, core.ProjectMemberOwner)
-			}
-		} else {
-			project.Spec.Members[i].Roles = slices.DeleteFunc(member.Roles, func(r string) bool {
-				return r == core.ProjectMemberOwner
-			})
-		}
-	}
 }

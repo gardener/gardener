@@ -62,18 +62,22 @@ var _ = Describe("Admission", func() {
 					Kind:     "User",
 					Name:     userInfo.GetName(),
 				}))
+			})
 
-				Expect(project.Spec.Members).To(ConsistOf(core.ProjectMember{
-					Subject: rbacv1.Subject{
-						APIGroup: "rbac.authorization.k8s.io",
-						Kind:     "User",
-						Name:     userInfo.GetName(),
-					},
-					Roles: []string{
-						core.ProjectMemberAdmin,
-						core.ProjectMemberOwner,
-					},
-				}))
+			It("should default project owner to the member with the owner role", func() {
+				memberOwner := rbacv1.Subject{
+					APIGroup: rbacv1.GroupName,
+					Kind:     rbacv1.UserKind,
+					Name:     "bar",
+				}
+				project.Spec.Members = []core.ProjectMember{{
+					Subject: memberOwner,
+					Roles:   []string{core.ProjectMemberOwner},
+				}}
+
+				Expect(admissionHandler.Admit(context.TODO(), attrs, nil)).To(Succeed())
+
+				Expect(project.Spec.Owner).To(Equal(&memberOwner))
 			})
 
 			It("should not overwrite project owner", func() {
@@ -92,65 +96,6 @@ var _ = Describe("Admission", func() {
 				}))
 			})
 		})
-
-		When("project is updated", func() {
-			BeforeEach(func() {
-				attrs = admission.NewAttributesRecord(&project, nil, core.Kind("Project").WithVersion("version"), "", project.Name, core.Resource("projects").WithVersion("version"), "", admission.Update, &metav1.UpdateOptions{}, false, userInfo)
-			})
-
-			It("should add project owner to members", func() {
-				projectOwner := core.ProjectMember{
-					Subject: rbacv1.Subject{
-						APIGroup: "rbac.authorization.k8s.io",
-						Kind:     "User",
-						Name:     "foo",
-					},
-					Roles: []string{
-						core.ProjectMemberAdmin,
-						core.ProjectMemberOwner,
-					},
-				}
-
-				projectMemberBar := core.ProjectMember{
-					Subject: rbacv1.Subject{
-						APIGroup: "rbac.authorization.k8s.io",
-						Kind:     "User",
-						Name:     "bar",
-					},
-					Roles: []string{
-						core.ProjectMemberViewer,
-					},
-				}
-
-				project.Spec.Owner = &projectOwner.Subject
-				project.Spec.Members = []core.ProjectMember{projectMemberBar}
-
-				Expect(admissionHandler.Admit(context.TODO(), attrs, nil)).To(Succeed())
-
-				Expect(project.Spec.Members).To(ConsistOf(projectMemberBar, projectOwner))
-			})
-
-			It("should not re-add owner as member", func() {
-				projectOwner := core.ProjectMember{
-					Subject: rbacv1.Subject{
-						APIGroup: "rbac.authorization.k8s.io",
-						Kind:     "User",
-						Name:     "foo",
-					},
-					Roles: []string{
-						core.ProjectMemberAdmin,
-						core.ProjectMemberOwner,
-					},
-				}
-
-				project.Spec.Owner = &projectOwner.Subject
-				project.Spec.Members = []core.ProjectMember{projectOwner}
-
-				Expect(admissionHandler.Admit(context.TODO(), attrs, nil)).To(Succeed())
-
-				Expect(project.Spec.Members).To(ConsistOf(projectOwner))
-			})
-		})
 	})
 
 	Describe("#Register", func() {
@@ -165,10 +110,10 @@ var _ = Describe("Admission", func() {
 	})
 
 	Describe("#New", func() {
-		It("should handle CREATE and UPDATE operations", func() {
+		It("should handle CREATE operations only", func() {
 			dr := New()
 			Expect(dr.Handles(admission.Create)).To(BeTrue())
-			Expect(dr.Handles(admission.Update)).To(BeTrue())
+			Expect(dr.Handles(admission.Update)).To(BeFalse())
 			Expect(dr.Handles(admission.Connect)).To(BeFalse())
 			Expect(dr.Handles(admission.Delete)).To(BeFalse())
 		})
