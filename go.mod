@@ -35,7 +35,7 @@ require (
 	github.com/elliotchance/orderedmap/v3 v3.3.0
 	github.com/fatih/color v1.19.0
 	github.com/fluent/fluent-operator/v3 v3.11.0
-	github.com/gardener/cert-management/pkg/apis v0.29.0
+	github.com/gardener/cert-management/pkg/apis v0.31.0
 	github.com/gardener/dependency-watchdog v1.9.0
 	github.com/gardener/etcd-druid/api v0.40.1
 	github.com/gardener/gardener/pkg/apis v1.154.0
