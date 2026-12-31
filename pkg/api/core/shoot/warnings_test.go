@@ -428,6 +428,19 @@ var _ = Describe("Warnings", func() {
 			),
 		)
 
+		DescribeTable("spec.hibernation.schedules",
+			func(hibernation *core.Hibernation, matcher gomegatypes.GomegaMatcher) {
+				shoot.Spec.Hibernation = hibernation
+				Expect(GetWarnings(ctx, shoot, nil, credentialsRotationInterval, nil)).To(matcher)
+			},
+
+			Entry("should not return a warning when hibernation is not set", nil, BeEmpty()),
+			Entry("should not return a warning when the schedules fire", &core.Hibernation{Schedules: []core.HibernationSchedule{{Start: new("0 20 * * *"), End: new("0 8 * * *")}}}, BeEmpty()),
+			Entry("should return a warning when a schedule never fires", &core.Hibernation{Schedules: []core.HibernationSchedule{{Start: new("0 20 * * *"), End: new("35 15 30 2 *")}}},
+				ConsistOf(Equal(`the cron spec "35 15 30 2 *" in spec.hibernation.schedules[0].end does not fire within the next five years, so it has no effect. It will be rejected if spec.hibernation.schedules is changed.`)),
+			),
+		)
+
 		DescribeTable("spec.provider.workers",
 			func(kubernetesVersion string, workersCount int, matcher gomegatypes.GomegaMatcher) {
 				shoot.Spec.Kubernetes.Version = kubernetesVersion

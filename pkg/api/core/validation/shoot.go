@@ -197,6 +197,8 @@ type shootValidationOptions struct {
 	KubeAPIServerValidationOptions KubeAPIServerValidationOptions
 	// ProviderValidationOptions are validation options for the Provider fields.
 	ProviderValidationOptions ProviderValidationOptions
+	// HibernationValidationOptions are validation options for the Hibernation fields.
+	HibernationValidationOptions HibernationValidationOptions
 }
 
 // KubeAPIServerValidationOptions are validation options for the KubeAPIServer fields.
@@ -232,6 +234,19 @@ func ShouldAllowInvalidWorkerPoolsCount(newProvider, oldProvider core.Provider, 
 	return len(newProvider.Workers) == len(oldProvider.Workers) && versionutils.ConstraintK8sLess138.CheckVersion(newKubernetesVersion)
 }
 
+// HibernationValidationOptions are validation options for the Hibernation fields.
+type HibernationValidationOptions struct {
+	// AllowNeverFiringSchedules specifies whether hibernation schedules with a cron spec that never fires are allowed.
+	AllowNeverFiringSchedules bool
+}
+
+// ShouldAllowNeverFiringSchedules returns true if hibernation schedules with a cron spec that never fires are allowed
+// for an update of the given old to the given new hibernation (ratcheting validation). This is the case when the
+// schedules are not changed.
+func ShouldAllowNeverFiringSchedules(newHibernation, oldHibernation *core.Hibernation) bool {
+	return newHibernation != nil && oldHibernation != nil && apiequality.Semantic.DeepEqual(newHibernation.Schedules, oldHibernation.Schedules)
+}
+
 // ValidateShoot validates a Shoot object.
 func ValidateShoot(shoot *core.Shoot) field.ErrorList {
 	opts := shootValidationOptions{
@@ -243,6 +258,9 @@ func ValidateShoot(shoot *core.Shoot) field.ErrorList {
 		},
 		ProviderValidationOptions: ProviderValidationOptions{
 			AllowInvalidWorkerPoolsCount: false,
+		},
+		HibernationValidationOptions: HibernationValidationOptions{
+			AllowNeverFiringSchedules: false,
 		},
 	}
 
@@ -276,6 +294,9 @@ func ValidateShootUpdate(newShoot, oldShoot *core.Shoot) field.ErrorList {
 		},
 		ProviderValidationOptions: ProviderValidationOptions{
 			AllowInvalidWorkerPoolsCount: ShouldAllowInvalidWorkerPoolsCount(newShoot.Spec.Provider, oldShoot.Spec.Provider, newShoot.Spec.Kubernetes.Version),
+		},
+		HibernationValidationOptions: HibernationValidationOptions{
+			AllowNeverFiringSchedules: ShouldAllowNeverFiringSchedules(newShoot.Spec.Hibernation, oldShoot.Spec.Hibernation),
 		},
 	}
 
@@ -322,12 +343,13 @@ func ValidateShootUpdate(newShoot, oldShoot *core.Shoot) field.ErrorList {
 }
 
 // ValidateShootTemplate validates a ShootTemplate.
-func ValidateShootTemplate(shootTemplate *core.ShootTemplate, kubeAPIServerOpts KubeAPIServerValidationOptions, providerOpts ProviderValidationOptions, fldPath *field.Path) field.ErrorList {
+func ValidateShootTemplate(shootTemplate *core.ShootTemplate, kubeAPIServerOpts KubeAPIServerValidationOptions, providerOpts ProviderValidationOptions, hibernationOpts HibernationValidationOptions, fldPath *field.Path) field.ErrorList {
 	allErrs := field.ErrorList{}
 
 	shootValidationOptions := shootValidationOptions{
 		KubeAPIServerValidationOptions: kubeAPIServerOpts,
 		ProviderValidationOptions:      providerOpts,
+		HibernationValidationOptions:   hibernationOpts,
 	}
 
 	allErrs = append(allErrs, metav1validation.ValidateLabels(shootTemplate.Labels, fldPath.Child("metadata", "labels"))...)
@@ -373,7 +395,7 @@ func ValidateShootSpec(shoot *core.Shoot, opts shootValidationOptions, fldPath *
 	allErrs = append(allErrs, validateNetworking(shoot.Spec.Networking, workerless, fldPath.Child("networking"))...)
 	allErrs = append(allErrs, validateMaintenance(shoot.Spec.Maintenance, fldPath.Child("maintenance"), workerless)...)
 	allErrs = append(allErrs, validateMonitoring(shoot.Spec.Monitoring, fldPath.Child("monitoring"))...)
-	allErrs = append(allErrs, ValidateHibernation(shoot.Annotations, shoot.Spec.Hibernation, helper.IsShootSelfHosted(shoot.Spec.Provider.Workers), fldPath.Child("hibernation"))...)
+	allErrs = append(allErrs, ValidateHibernation(shoot.Annotations, shoot.Spec.Hibernation, helper.IsShootSelfHosted(shoot.Spec.Provider.Workers), opts.HibernationValidationOptions, fldPath.Child("hibernation"))...)
 
 	if len(shoot.Spec.Region) == 0 {
 		allErrs = append(allErrs, field.Required(fldPath.Child("region"), "must specify a region"))
@@ -3111,7 +3133,7 @@ func ValidateSystemComponentWorkers(workers []core.Worker, fldPath *field.Path) 
 }
 
 // ValidateHibernation validates a Hibernation object.
-func ValidateHibernation(annotations map[string]string, hibernation *core.Hibernation, isSelfHosted bool, fldPath *field.Path) field.ErrorList {
+func ValidateHibernation(annotations map[string]string, hibernation *core.Hibernation, isSelfHosted bool, opts HibernationValidationOptions, fldPath *field.Path) field.ErrorList {
 	allErrs := field.ErrorList{}
 
 	if hibernation == nil {
@@ -3129,6 +3151,35 @@ func ValidateHibernation(annotations map[string]string, hibernation *core.Hibern
 	}
 
 	allErrs = append(allErrs, ValidateHibernationSchedules(hibernation.Schedules, fldPath.Child("schedules"))...)
+	if !opts.AllowNeverFiringSchedules {
+		allErrs = append(allErrs, ValidateHibernationSchedulesFire(hibernation.Schedules, fldPath.Child("schedules"))...)
+	}
+
+	return allErrs
+}
+
+// ValidateHibernationSchedulesFire rejects cron specs that parse but never fire, e.g. on February 30th. Like the
+// hibernation controller, it relies on cron's Next, which only looks five years ahead.
+// Specs that do not parse are already reported by ValidateHibernationCronSpec.
+func ValidateHibernationSchedulesFire(schedules []core.HibernationSchedule, fldPath *field.Path) field.ErrorList {
+	var (
+		allErrs = field.ErrorList{}
+		now     = time.Now().UTC()
+	)
+
+	validate := func(spec *string, path *field.Path) {
+		if spec == nil {
+			return
+		}
+		if schedule, err := cron.ParseStandard(*spec); err == nil && schedule.Next(now).IsZero() {
+			allErrs = append(allErrs, field.Invalid(path, *spec, "cron spec does not fire within the next five years"))
+		}
+	}
+
+	for i, schedule := range schedules {
+		validate(schedule.Start, fldPath.Index(i).Child("start"))
+		validate(schedule.End, fldPath.Index(i).Child("end"))
+	}
 
 	return allErrs
 }

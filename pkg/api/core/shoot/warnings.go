@@ -87,6 +87,12 @@ func GetWarnings(_ context.Context, shoot, oldShoot *core.Shoot, credentialsRota
 
 	warnings = append(warnings, GetProviderWarnings(shoot.Spec.Provider, shoot.Spec.Kubernetes.Version, field.NewPath("spec", "provider"))...)
 
+	if shoot.Spec.Hibernation != nil {
+		for _, err := range validation.ValidateHibernationSchedulesFire(shoot.Spec.Hibernation.Schedules, field.NewPath("spec", "hibernation", "schedules")) {
+			warnings = append(warnings, fmt.Sprintf("the cron spec %q in %s does not fire within the next five years, so it has no effect. It will be rejected if spec.hibernation.schedules is changed.", err.BadValue, err.Field))
+		}
+	}
+
 	return warnings
 }
 
