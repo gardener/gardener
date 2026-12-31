@@ -160,6 +160,18 @@ Manually removing finalizers to delete resources can bring a cluster into a brok
 > [!NOTE]
 > The [`FinalizerRemoval`](apiserver-admission-plugins.md#finalizerremoval) gardener-apiserver admission plugin has a similar purpose but is inadequate for this task, as it only covers `*.gardener.cloud` resources.
 
+### RoleBindingRestriction
+
+This handler restricts `CREATE`, `UPDATE` and `DELETE` requests for `Role`s and `RoleBinding`s in project namespaces.
+The `manage-members` verb on the `Project` is required to:
+- add or remove human users or groups in `RoleBinding`s, including creating or deleting such `RoleBinding`s.
+- create, delete, or change the rules of `Role`s which are bound to human users or groups.
+- change lifecycle-relevant metadata (e.g. finalizers or owner references) of such `Role`s and `RoleBinding`s.
+
+This prevents project `admin`s without the `uam` role from granting human users access to the project via RBAC.
+`Role`s and `RoleBinding`s that only affect `ServiceAccount`s are not restricted.
+The Kubernetes namespace controller and garbage collector are exempt for cleanup operations.
+
 ## Authorization Webhook Handlers
 
 This section describes the authorization webhook handlers that are currently served.

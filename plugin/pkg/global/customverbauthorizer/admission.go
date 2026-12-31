@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 
 	rbacv1 "k8s.io/api/rbac/v1"
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
@@ -25,6 +24,7 @@ import (
 	"github.com/gardener/gardener/pkg/apis/core"
 	admissioninitializer "github.com/gardener/gardener/pkg/apiserver/admission/initializer"
 	gardencoreinformers "github.com/gardener/gardener/pkg/client/core/informers/externalversions"
+	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
 	plugin "github.com/gardener/gardener/plugin/pkg"
 )
 
@@ -34,7 +34,7 @@ const (
 	CustomVerbModifyProjectTolerationsWhitelist = "modify-spec-tolerations-whitelist"
 	// CustomVerbProjectManageMembers is a constant for the custom verb that allows to manage human users or
 	// groups subjects in the `.spec.members` field in `Project` resources.
-	CustomVerbProjectManageMembers = "manage-members"
+	CustomVerbProjectManageMembers = core.CustomVerbProjectManageMembers
 
 	// CustomVerbNamespacedCloudProfileModifyKubernetes is a constant for the custom verb that allows modifying the
 	// `.spec.kubernetes` field in `NamespacedCloudProfile` resources.
@@ -312,7 +312,7 @@ func mustCheckProjectMembers(oldMembers, members []core.ProjectMember, owner *rb
 
 	var oldNonServiceAccounts, newNonServiceAccounts = findNonServiceAccountsWithRoles(oldMembers), findNonServiceAccountsWithRoles(members)
 	// Remove owner subject from `members` list to always allow it to be added
-	if owner != nil && !isServiceAccountSubject(*owner) {
+	if owner != nil && !gardenerutils.IsServiceAccountSubject(*owner) {
 		ownerKey := memberSubjectKey(*owner)
 		removeEntriesWithMember(oldNonServiceAccounts, ownerKey)
 		removeEntriesWithMember(newNonServiceAccounts, ownerKey)
@@ -333,7 +333,7 @@ func findNonServiceAccountsWithRoles(members []core.ProjectMember) sets.Set[memb
 	result := sets.New[membership]()
 
 	for _, member := range members {
-		if !isServiceAccountSubject(member.Subject) {
+		if !gardenerutils.IsServiceAccountSubject(member.Subject) {
 			memberKey := memberSubjectKey(member.Subject)
 			// Create a unique key that includes both subject and roles
 			for _, role := range member.Roles {
@@ -347,19 +347,6 @@ func findNonServiceAccountsWithRoles(members []core.ProjectMember) sets.Set[memb
 	}
 
 	return result
-}
-
-func isServiceAccountSubject(subject rbacv1.Subject) bool {
-	// Service account groups, e.g. (subject.Kind == "Group" && strings.HasPrefix(subject.Name, serviceaccount.ServiceAccountGroupPrefix))
-	// are not considered as service account subjects, otherwise it would allow project admins to manage also service account groups
-	// which is not allowed (see docs/usage/project/projects.md#user-access-management).
-	var (
-		isServiceAccount              = subject.APIGroup == "" && subject.Kind == rbacv1.ServiceAccountKind
-		isServiceAccountAsUserSubject = subject.APIGroup == rbacv1.GroupName && subject.Kind == rbacv1.UserKind &&
-			strings.HasPrefix(subject.Name, serviceaccount.ServiceAccountUsernamePrefix)
-	)
-
-	return isServiceAccount || isServiceAccountAsUserSubject
 }
 
 func memberSubjectKey(subject rbacv1.Subject) string {

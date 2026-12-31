@@ -87,6 +87,11 @@ func (a *gardenerAdmissionController) clusterRole() *rbacv1.ClusterRole {
 				Resources: []string{"subjectaccessreviews"},
 				Verbs:     []string{"create"},
 			},
+			{
+				APIGroups: []string{rbacv1.GroupName},
+				Resources: []string{"rolebindings"},
+				Verbs:     []string{"get", "list"},
+			},
 		},
 	}
 }

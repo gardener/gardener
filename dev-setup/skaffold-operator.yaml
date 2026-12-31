@@ -846,6 +846,7 @@ build:
             - pkg/admissioncontroller/webhook/admission/namespacedeletion
             - pkg/admissioncontroller/webhook/admission/providersecretlabels
             - pkg/admissioncontroller/webhook/admission/resourcesize
+            - pkg/admissioncontroller/webhook/admission/rolebindingrestriction
             - pkg/admissioncontroller/webhook/admission/seedrestriction
             - pkg/admissioncontroller/webhook/admission/shootkubeconfigsecretref
             - pkg/admissioncontroller/webhook/admission/shootrestriction
