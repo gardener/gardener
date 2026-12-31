@@ -168,6 +168,8 @@ func (r *Reconciler) updateStatusOperationStart(ctx context.Context, seed *garde
 	seed.Status.ClientCertificateExpirationTimestamp = r.ClientCertificateExpirationTimestamp
 	seed.Status.KubernetesVersion = new(r.SeedClientSet.Version())
 
+	seed.Status.Conditions = v1beta1helper.MergeConditionsKStatus(r.Clock, seed.Status.Conditions, true, false)
+
 	// Initialize capacity and allocatable
 	var capacity, allocatable corev1.ResourceList
 	if r.Config.Resources != nil && len(r.Config.Resources.Capacity) > 0 {
@@ -232,6 +234,8 @@ func (r *Reconciler) updateStatusOperationSuccess(ctx context.Context, seed *gar
 			}
 		}
 	}
+
+	seed.Status.Conditions = v1beta1helper.MergeConditionsKStatus(r.Clock, seed.Status.Conditions, false, false)
 
 	seed.Status.LastOperation = &gardencorev1beta1.LastOperation{
 		Type:           operationType,
