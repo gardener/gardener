@@ -115,7 +115,7 @@ func (a *genericActuator) Reconcile(ctx context.Context, log logr.Logger, worker
 	// might keep the wait from succeeding (e.g. a stuck rolling update). For each in-place update worker pool we
 	// check that all its machine deployments are fully updated before writing the hash.
 	// The worker controller is triggered when a machine is updated, so this can also happen in a later reconciliation.
-	if err := a.updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx, worker, cluster); err != nil {
+	if err := a.updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx, log, worker, cluster, wantedMachineDeployments); err != nil {
 		return fmt.Errorf("failed to update the worker status with the worker pool hash for in-place update worker pools: %w", err)
 	}
 
@@ -590,12 +590,13 @@ func (a *genericActuator) updateWorkerStatusMachineDeployments(ctx context.Conte
 	return a.seedClient.Status().Patch(ctx, worker, patch)
 }
 
-func (a *genericActuator) updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx context.Context, worker *extensionsv1alpha1.Worker, cluster *extensionscontroller.Cluster) error {
+func (a *genericActuator) updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx context.Context, log logr.Logger, worker *extensionsv1alpha1.Worker, cluster *extensionscontroller.Cluster, wantedMachineDeployments extensionsworkercontroller.MachineDeployments) error {
 	// Calculate worker pool hash for worker pools which are in-place updated.
 	// This hash doesn't include the hash of provider config from the pool.
 	var (
 		inPlaceUpdateWorkerPoolToHashMap = make(map[string]string, len(worker.Spec.Pools))
 		currentWorkerPools               = sets.New[string]()
+		isHibernated                     = extensionscontroller.IsHibernationEnabled(cluster)
 	)
 
 	for _, pool := range worker.Spec.Pools {
@@ -621,8 +622,26 @@ func (a *genericActuator) updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx cont
 			return fmt.Errorf("failed to list machine deployments for worker pool %q: %w", pool.Name, err)
 		}
 
-		// Skip the worker pool if there are machine deployments which are not updated.
+		// Skip the worker pool if there are machine deployments which are not updated. The replica counts are only
+		// trustworthy if the (cached) object already carries the wanted machine class and machine-controller-manager has
+		// observed its latest generation. Otherwise, the status still describes the previous revision, in which all
+		// machines were updated, and the hash would be written prematurely.
 		if slices.ContainsFunc(machineDeploymentList.Items, func(mcd machinev1alpha1.MachineDeployment) bool {
+			if isHibernated {
+				// While the shoot is hibernated, machine-controller-manager is scaled down and never observes spec changes, but
+				// there are no machines to update either. Hence, only the replica counts are checked in this case.
+				return mcd.Status.UpdatedReplicas < mcd.Status.Replicas
+			}
+			if wanted := wantedMachineDeployments.FindByName(mcd.Name); wanted != nil && mcd.Spec.Template.Spec.Class.Name != wanted.ClassName {
+				log.Info("Not updating in-place update hash of worker pool, machine deployment does not reference the wanted machine class yet",
+					"workerPool", pool.Name, "machineDeployment", mcd.Name, "currentClass", mcd.Spec.Template.Spec.Class.Name, "wantedClass", wanted.ClassName)
+				return true
+			}
+			if mcd.Status.ObservedGeneration < mcd.Generation {
+				log.Info("Not updating in-place update hash of worker pool, machine deployment status is outdated",
+					"workerPool", pool.Name, "machineDeployment", mcd.Name, "generation", mcd.Generation, "observedGeneration", mcd.Status.ObservedGeneration)
+				return true
+			}
 			return mcd.Status.UpdatedReplicas < mcd.Status.Replicas
 		}) {
 			continue
@@ -637,6 +656,18 @@ func (a *genericActuator) updateWorkerStatusInPlaceUpdateWorkerPoolHash(ctx cont
 		)
 		if err != nil {
 			return fmt.Errorf("failed to calculate worker pool hash for in-place update: %w", err)
+		}
+
+		var oldHash string
+		if worker.Status.InPlaceUpdates != nil {
+			oldHash = worker.Status.InPlaceUpdates.WorkerPoolToHashMap[pool.Name]
+		}
+		if oldHash != workerPoolHash {
+			replicas := make([]string, 0, len(machineDeploymentList.Items))
+			for _, mcd := range machineDeploymentList.Items {
+				replicas = append(replicas, fmt.Sprintf("%s=%d/%d", mcd.Name, mcd.Status.UpdatedReplicas, mcd.Status.Replicas))
+			}
+			log.Info("Updating in-place update hash of worker pool", "workerPool", pool.Name, "oldHash", oldHash, "newHash", workerPoolHash, "updatedReplicas", replicas)
 		}
 
 		inPlaceUpdateWorkerPoolToHashMap[pool.Name] = workerPoolHash
