@@ -13,6 +13,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	clientcmdlatest "k8s.io/client-go/tools/clientcmd/api/latest"
+	clientcmdv1 "k8s.io/client-go/tools/clientcmd/api/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -85,6 +87,62 @@ var _ = Describe("Admission", func() {
 					"baz-kubeconfig.yaml": []byte("foo"),
 				},
 			}))
+		})
+
+		It("should merge the configured AuthInfo overlays into the plugin kubeconfig", func() {
+			admissionPlugins := []AdmissionPluginConfig{
+				{AdmissionPlugin: gardencorev1beta1.AdmissionPlugin{Name: "ValidatingAdmissionWebhook"}, Kubeconfig: encodeKubeconfig(&clientcmdv1.Config{AuthInfos: []clientcmdv1.NamedAuthInfo{
+					{Name: "*", AuthInfo: clientcmdv1.AuthInfo{Token: "user-token"}},
+				}})},
+			}
+			overlays := map[string][]clientcmdv1.NamedAuthInfo{
+				"ValidatingAdmissionWebhook": {{Name: "*.extension-foo", AuthInfo: clientcmdv1.AuthInfo{ClientCertificateData: []byte("cert"), ClientKeyData: []byte("key")}}},
+			}
+
+			secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "apiserver-admission-kubeconfigs", Namespace: namespace}}
+			Expect(kubernetesutils.MakeUnique(secret)).To(Succeed())
+
+			Expect(ReconcileSecretAdmissionKubeconfigs(ctx, fakeClient, secret, Values{EnabledAdmissionPlugins: admissionPlugins, AdmissionPluginKubeconfigOverlays: overlays})).To(Succeed())
+
+			actualSecret := &corev1.Secret{ObjectMeta: secret.ObjectMeta}
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(actualSecret), actualSecret)).To(Succeed())
+			Expect(decodeKubeconfig(actualSecret.Data["validatingadmissionwebhook-kubeconfig.yaml"]).AuthInfos).To(ConsistOf(
+				clientcmdv1.NamedAuthInfo{Name: "*", AuthInfo: clientcmdv1.AuthInfo{Token: "user-token"}},
+				clientcmdv1.NamedAuthInfo{Name: "*.extension-foo", AuthInfo: clientcmdv1.AuthInfo{ClientCertificateData: []byte("cert"), ClientKeyData: []byte("key")}},
+			))
+		})
+
+		It("should leave the plugin kubeconfig untouched when no overlay is configured for the plugin", func() {
+			kubeconfig := encodeKubeconfig(&clientcmdv1.Config{AuthInfos: []clientcmdv1.NamedAuthInfo{{Name: "*", AuthInfo: clientcmdv1.AuthInfo{Token: "user-token"}}}})
+			admissionPlugins := []AdmissionPluginConfig{
+				{AdmissionPlugin: gardencorev1beta1.AdmissionPlugin{Name: "ValidatingAdmissionWebhook"}, Kubeconfig: kubeconfig},
+			}
+
+			secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "apiserver-admission-kubeconfigs", Namespace: namespace}}
+			Expect(kubernetesutils.MakeUnique(secret)).To(Succeed())
+
+			Expect(ReconcileSecretAdmissionKubeconfigs(ctx, fakeClient, secret, Values{EnabledAdmissionPlugins: admissionPlugins, AdmissionPluginKubeconfigOverlays: map[string][]clientcmdv1.NamedAuthInfo{"MutatingAdmissionWebhook": {{Name: "*.extension-foo"}}}})).To(Succeed())
+
+			actualSecret := &corev1.Secret{ObjectMeta: secret.ObjectMeta}
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(actualSecret), actualSecret)).To(Succeed())
+			Expect(actualSecret.Data["validatingadmissionwebhook-kubeconfig.yaml"]).To(Equal(kubeconfig))
+		})
+
+		It("should materialize the kubeconfig for a webhook plugin that has an overlay but is not explicitly enabled", func() {
+			overlays := map[string][]clientcmdv1.NamedAuthInfo{
+				"MutatingAdmissionWebhook": {{Name: "*.extension-foo", AuthInfo: clientcmdv1.AuthInfo{ClientCertificateData: []byte("cert"), ClientKeyData: []byte("key")}}},
+			}
+
+			secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "apiserver-admission-kubeconfigs", Namespace: namespace}}
+			Expect(kubernetesutils.MakeUnique(secret)).To(Succeed())
+
+			Expect(ReconcileSecretAdmissionKubeconfigs(ctx, fakeClient, secret, Values{AdmissionPluginKubeconfigOverlays: overlays})).To(Succeed())
+
+			actualSecret := &corev1.Secret{ObjectMeta: secret.ObjectMeta}
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(actualSecret), actualSecret)).To(Succeed())
+			Expect(decodeKubeconfig(actualSecret.Data["mutatingadmissionwebhook-kubeconfig.yaml"]).AuthInfos).To(ConsistOf(
+				clientcmdv1.NamedAuthInfo{Name: "*.extension-foo", AuthInfo: clientcmdv1.AuthInfo{ClientCertificateData: []byte("cert"), ClientKeyData: []byte("key")}},
+			))
 		})
 	})
 
@@ -405,6 +463,28 @@ kubeConfigFile: /etc/kubernetes/foobar.yaml
 			configMap := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "apiserver-admission-config", Namespace: namespace}}
 			Expect(ReconcileConfigMapAdmission(ctx, fakeClient, configMap, Values{EnabledAdmissionPlugins: admissionPlugins})).To(MatchError(ContainSubstring("cannot decode config for admission plugin ValidatingAdmissionWebhook")))
 		})
+
+		It("should materialize the admission config for a webhook plugin that has an overlay but is not explicitly enabled", func() {
+			overlays := map[string][]clientcmdv1.NamedAuthInfo{
+				"MutatingAdmissionWebhook": {{Name: "*.extension-foo", AuthInfo: clientcmdv1.AuthInfo{ClientCertificateData: []byte("cert"), ClientKeyData: []byte("key")}}},
+			}
+
+			configMap := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "apiserver-admission-config", Namespace: namespace}}
+			Expect(ReconcileConfigMapAdmission(ctx, fakeClient, configMap, Values{AdmissionPluginKubeconfigOverlays: overlays})).To(Succeed())
+
+			Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(configMap), configMap)).To(Succeed())
+			Expect(configMap.Data["admission-configuration.yaml"]).To(Equal(`apiVersion: apiserver.config.k8s.io/v1
+kind: AdmissionConfiguration
+plugins:
+- configuration: null
+  name: MutatingAdmissionWebhook
+  path: /etc/kubernetes/admission/mutatingadmissionwebhook.yaml
+`))
+			Expect(configMap.Data["mutatingadmissionwebhook.yaml"]).To(Equal(`apiVersion: apiserver.config.k8s.io/v1
+kind: WebhookAdmissionConfiguration
+kubeConfigFile: /etc/kubernetes/admission-kubeconfigs/mutatingadmissionwebhook-kubeconfig.yaml
+`))
+		})
 	})
 
 	Describe("#InjectAdmissionSettings", func() {
@@ -478,3 +558,16 @@ kubeConfigFile: /etc/kubernetes/foobar.yaml
 		})
 	})
 })
+
+func encodeKubeconfig(config *clientcmdv1.Config) []byte {
+	raw, err := runtime.Encode(clientcmdlatest.Codec, config)
+	Expect(err).NotTo(HaveOccurred())
+	return raw
+}
+
+func decodeKubeconfig(raw []byte) *clientcmdv1.Config {
+	config := &clientcmdv1.Config{}
+	_, _, err := clientcmdlatest.Codec.Decode(raw, nil, config)
+	Expect(err).NotTo(HaveOccurred())
+	return config
+}

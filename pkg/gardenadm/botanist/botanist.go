@@ -26,7 +26,9 @@ import (
 
 	"github.com/gardener/gardener/imagevector"
 	v1beta1helper "github.com/gardener/gardener/pkg/api/core/v1beta1/helper"
+	"github.com/gardener/gardener/pkg/api/indexer"
 	gardenletconfigv1alpha1 "github.com/gardener/gardener/pkg/apis/config/gardenlet/v1alpha1"
+	"github.com/gardener/gardener/pkg/apis/core"
 	gardencorev1 "github.com/gardener/gardener/pkg/apis/core/v1"
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
@@ -346,6 +348,9 @@ func newFakeGardenClient() client.Client {
 	return fakeclient.
 		NewClientBuilder().
 		WithScheme(kubernetes.GardenScheme).
+		WithIndex(&gardencorev1beta1.ControllerInstallation{}, core.SeedRefName, indexer.ControllerInstallationSeedRefNameIndexerFunc).
+		WithIndex(&gardencorev1beta1.ControllerInstallation{}, core.ShootRefName, indexer.ControllerInstallationShootRefNameIndexerFunc).
+		WithIndex(&gardencorev1beta1.ControllerInstallation{}, core.ShootRefNamespace, indexer.ControllerInstallationShootRefNamespaceIndexerFunc).
 		WithStatusSubresource(
 			&gardencorev1beta1.BackupBucket{},
 			&gardencorev1beta1.BackupEntry{},

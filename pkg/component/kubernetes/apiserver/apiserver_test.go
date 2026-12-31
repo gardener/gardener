@@ -178,6 +178,7 @@ var _ = Describe("KubeAPIServer", func() {
 		Expect(c.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "ca-etcd", Namespace: namespace}})).To(Succeed())
 		Expect(c.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "ca-front-proxy", Namespace: namespace}})).To(Succeed())
 		Expect(c.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "ca-kubelet", Namespace: namespace}})).To(Succeed())
+		Expect(c.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "ca-apiserver-webhook", Namespace: namespace}})).To(Succeed())
 		Expect(c.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "ca-vpn", Namespace: namespace}})).To(Succeed())
 		Expect(c.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "etcd-client", Namespace: namespace}})).To(Succeed())
 		Expect(c.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "service-account-key-bundle", Namespace: namespace}})).To(Succeed())
@@ -945,6 +946,44 @@ var _ = Describe("KubeAPIServer", func() {
 						Immutable: new(true),
 						Data:      secretAdmissionKubeconfigs.Data,
 					}))
+				})
+			})
+
+			Context("extension webhook client", func() {
+				It("should mint the client certificate and inject path-based overlays into the webhook plugin kubeconfigs", func() {
+					kapi = New(kubernetesInterface, namespace, sm, Values{
+						Values: apiserver.Values{
+							RuntimeVersion: runtimeVersion,
+						},
+						Version:                    version,
+						ExtensionWebhookNamespaces: []string{"extension-foo"},
+					})
+
+					Expect(kapi.Deploy(ctx)).To(Succeed())
+
+					clientCertificateSecret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "kube-apiserver-webhook-client", Namespace: namespace}}
+					Expect(c.Get(ctx, client.ObjectKeyFromObject(clientCertificateSecret), clientCertificateSecret)).To(Succeed())
+
+					secretList := &corev1.SecretList{}
+					Expect(c.List(ctx, secretList, client.InNamespace(namespace), client.MatchingLabels{"resources.gardener.cloud/garbage-collectable-reference": "true"})).To(Succeed())
+
+					var admissionKubeconfigs *corev1.Secret
+					for _, secret := range secretList.Items {
+						if strings.HasPrefix(secret.Name, "kube-apiserver-admission-kubeconfigs") {
+							admissionKubeconfigs = secret.DeepCopy()
+							break
+						}
+					}
+					Expect(admissionKubeconfigs).NotTo(BeNil())
+
+					for _, filename := range []string{"mutatingadmissionwebhook-kubeconfig.yaml", "validatingadmissionwebhook-kubeconfig.yaml"} {
+						Expect(admissionKubeconfigs.Data).To(HaveKey(filename))
+						Expect(string(admissionKubeconfigs.Data[filename])).To(ContainSubstring("name: '*.extension-foo'"))
+						Expect(string(admissionKubeconfigs.Data[filename])).To(ContainSubstring("name: '*.extension-foo.svc'"))
+						Expect(string(admissionKubeconfigs.Data[filename])).To(ContainSubstring("client-certificate: /srv/kubernetes/apiserver-webhook-client/tls.crt"))
+						Expect(string(admissionKubeconfigs.Data[filename])).To(ContainSubstring("client-key: /srv/kubernetes/apiserver-webhook-client/tls.key"))
+						Expect(string(admissionKubeconfigs.Data[filename])).NotTo(ContainSubstring("client-certificate-data"))
+					}
 				})
 			})
 

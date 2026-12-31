@@ -173,6 +173,47 @@ func (k *kubeAPIServer) reconcileSecretKubeletClient(ctx context.Context) (*core
 	}, secretsmanager.SignedByCA(v1beta1constants.SecretNameCAKubelet, secretsmanager.UseOldCA), secretsmanager.Rotate(secretsmanager.InPlace))
 }
 
+func (k *kubeAPIServer) reconcileSecretWebhookClient(ctx context.Context) (*corev1.Secret, error) {
+	if len(k.values.ExtensionWebhookNamespaces) == 0 {
+		return nil, nil
+	}
+
+	return k.secretsManager.Generate(ctx, &secretsutils.CertificateSecretConfig{
+		Name:                        secretNameWebhookClient,
+		CommonName:                  k.namespace,
+		Organization:                []string{v1beta1constants.APIServerWebhookClientOrganization},
+		CertType:                    secretsutils.ClientCert,
+		SkipPublishingCACertificate: true,
+	}, secretsmanager.SignedByCA(v1beta1constants.SecretNameCAAPIServerWebhook), secretsmanager.Rotate(secretsmanager.InPlace))
+}
+
+// extensionWebhookAdmissionPluginOverlays builds the `AuthInfo` overlays injected into the `MutatingAdmissionWebhook`
+// and `ValidatingAdmissionWebhook` admission-egress kubeconfigs. For each extension namespace two overlays are emitted so
+// the client certificate is presented only to extension webhooks (never to user-defined or Gardener-managed webhooks):
+// `*.<extension-namespace>` matches the `url`-based client config of seed-hosted shoot webhooks, while
+// `*.<extension-namespace>.svc` matches the `service`-based client config used when the webhook is reached as an
+// in-cluster `Service` (self-hosted shoots). The certificate and key are referenced by their mounted file paths rather
+// than embedded, so the single shoot-wide credential is not duplicated across all namespaces and both webhook plugins.
+func extensionWebhookAdmissionPluginOverlays(namespaces []string) map[string][]clientcmdv1.NamedAuthInfo {
+	authInfo := clientcmdv1.AuthInfo{
+		ClientCertificate: volumeMountPathWebhookClient + "/" + secretsutils.DataKeyCertificate,
+		ClientKey:         volumeMountPathWebhookClient + "/" + secretsutils.DataKeyPrivateKey,
+	}
+
+	authInfos := make([]clientcmdv1.NamedAuthInfo, 0, 2*len(namespaces))
+	for _, namespace := range namespaces {
+		authInfos = append(authInfos,
+			clientcmdv1.NamedAuthInfo{Name: "*." + namespace, AuthInfo: authInfo},
+			clientcmdv1.NamedAuthInfo{Name: "*." + namespace + ".svc", AuthInfo: authInfo},
+		)
+	}
+
+	return map[string][]clientcmdv1.NamedAuthInfo{
+		"MutatingAdmissionWebhook":   authInfos,
+		"ValidatingAdmissionWebhook": authInfos,
+	}
+}
+
 func (k *kubeAPIServer) reconcileSecretKubeAggregator(ctx context.Context) (*corev1.Secret, error) {
 	return k.secretsManager.Generate(ctx, &secretsutils.CertificateSecretConfig{
 		Name:                        secretNameKubeAggregator,

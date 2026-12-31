@@ -216,6 +216,10 @@ func (b *Botanist) DeployKubeAPIServer(ctx context.Context) error {
 			},
 		}, b.Logger)
 
+	if err := b.injectExtensionWebhookClientCredentials(ctx); err != nil {
+		return err
+	}
+
 	var seedPods *net.IPNet
 	if b.Seed != nil && b.Seed.GetInfo().Spec.Networks.Pods != "" {
 		_, seedPods, err = net.ParseCIDR(b.Seed.GetInfo().Spec.Networks.Pods)
@@ -279,6 +283,28 @@ func (b *Botanist) computeKubeAPIServerServiceAccountConfig(externalHostname str
 	serviceAccountConfig.JWKSURI = jwksURI
 
 	return serviceAccountConfig, nil
+}
+
+// injectExtensionWebhookClientCredentials enumerates the seed namespaces hosting extension webhook servers relevant to
+// this shoot and passes them to the `kube-apiserver` component. The component mints a client certificate authenticating
+// the shoot `kube-apiserver` towards those webhook servers and injects it as scoped `*.<extension-namespace>` `AuthInfo`
+// overlays into the `MutatingAdmissionWebhook` and `ValidatingAdmissionWebhook` admission-egress kubeconfigs, so that the
+// credentials are presented only to extension webhooks and never to user-defined or Gardener-managed webhooks.
+func (b *Botanist) injectExtensionWebhookClientCredentials(ctx context.Context) error {
+	controllerRegistrationList := &gardencorev1beta1.ControllerRegistrationList{}
+	if err := b.GardenClient.List(ctx, controllerRegistrationList); err != nil {
+		return err
+	}
+	requiredExtensions := gardenerutils.ComputeRequiredExtensionsForShoot(b.Shoot.GetInfo(), b.GetSeed(), controllerRegistrationList, b.Garden.InternalDomain, b.Shoot.ExternalDomain)
+
+	extensionNamespaces, err := gardenerutils.ExtensionNamespacesForShoot(ctx, b.GardenClient, b.GetSeed(), b.Shoot.GetInfo(), requiredExtensions)
+	if err != nil {
+		return err
+	}
+
+	b.Shoot.Components.ControlPlane.KubeAPIServer.SetExtensionWebhookNamespaces(extensionNamespaces)
+
+	return nil
 }
 
 // DeleteKubeAPIServer deletes the kube-apiserver deployment in the Seed cluster which holds the Shoot's control plane.

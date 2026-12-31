@@ -56,6 +56,7 @@ var _ = Describe("Secrets", func() {
 			"ca-kubelet",
 			"ca-metrics-server",
 			"ca-vpn",
+			"ca-apiserver-webhook",
 		}
 
 		gardenClient   client.Client
