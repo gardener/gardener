@@ -307,6 +307,8 @@ The following object kinds are considered for health checks:
 - [`Alertmanager`](https://github.com/prometheus-operator/prometheus-operator)
 - [`Certificate`](https://github.com/gardener/cert-management)
 - [`Issuer`](https://github.com/gardener/cert-management)
+- [`VLSingle`](https://github.com/VictoriaMetrics/operator)
+- [`OpenTelemetryCollector`](https://github.com/open-telemetry/opentelemetry-operator)
 
 #### Skipping Health Check
 

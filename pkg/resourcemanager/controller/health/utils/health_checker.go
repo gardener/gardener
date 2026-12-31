@@ -7,7 +7,9 @@ package utils
 import (
 	"context"
 
+	victoriametricsv1 "github.com/VictoriaMetrics/operator/api/operator/v1"
 	certv1alpha1 "github.com/gardener/cert-management/pkg/apis/cert/v1alpha1"
+	otelv1beta1 "github.com/open-telemetry/opentelemetry-operator/apis/v1beta1"
 	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
@@ -90,6 +92,10 @@ func CheckHealth(obj client.Object) (bool, error) {
 		return true, health.CheckCertificate(o)
 	case *certv1alpha1.Issuer:
 		return true, health.CheckCertificateIssuer(o)
+	case *victoriametricsv1.VLSingle:
+		return true, health.CheckVLSingle(o)
+	case *otelv1beta1.OpenTelemetryCollector:
+		return true, health.CheckOpenTelemetryCollector(o)
 	}
 
 	return false, nil
