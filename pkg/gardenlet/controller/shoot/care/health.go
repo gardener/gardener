@@ -925,37 +925,61 @@ func CheckForExpiredNodeLeases(nodeList *corev1.NodeList, leaseList *coordinatio
 // CheckNodesScaling checks whether cluster nodes are in a rolling update or being scaled up or down. If scaling is in progress, it returns a string describing the action. An error is returned if any failure occurs.
 func CheckNodesScaling(ctx context.Context, seedClient client.Client, nodeList []*corev1.Node, machineDeploymentList *machinev1alpha1.MachineDeploymentList, controlPlaneNamespace string) (string, error) {
 	var (
-		readyAndSchedulableNodes int
-		registeredNodes          = len(nodeList)
-		desiredMachines          = getDesiredMachineCount(machineDeploymentList.Items)
+		readyNodes      int
+		registeredNodes = len(nodeList)
+		desiredMachines = getDesiredMachineCount(machineDeploymentList.Items)
 	)
 
-	var preservedUnhealthyNodes int
+	var (
+		preservedUnhealthyNodes int
+		cordonedReadyNodes      []*corev1.Node
+	)
 	for _, node := range nodeList {
 		if health.IsNodePreservedAndUnhealthy(*node) {
 			preservedUnhealthyNodes++
 			continue
 		}
-		if node.Spec.Unschedulable {
+		if !isNodeReady(node) {
 			continue
 		}
-		for _, condition := range node.Status.Conditions {
-			if condition.Type == corev1.NodeReady && condition.Status == corev1.ConditionTrue {
-				readyAndSchedulableNodes++
-				break
+		if node.Spec.Unschedulable {
+			cordonedReadyNodes = append(cordonedReadyNodes, node)
+			continue
+		}
+		readyNodes++
+	}
+
+	var machineList *machinev1alpha1.MachineList
+	listMachines := func() error {
+		if machineList != nil {
+			return nil
+		}
+		machineList = &machinev1alpha1.MachineList{}
+		return seedClient.List(ctx, machineList, client.InNamespace(controlPlaneNamespace))
+	}
+
+	// Cordoned nodes are only counted as ready if they are not being replaced or updated, e.g. if they were cordoned
+	// manually.
+	if len(cordonedReadyNodes) > 0 {
+		if err := listMachines(); err != nil {
+			return "", err
+		}
+		nodeNameToMachine := getNodeNameToMachineMap(machineList)
+		for _, node := range cordonedReadyNodes {
+			if isCordonedNodeReady(node, nodeNameToMachine) {
+				readyNodes++
 			}
 		}
 	}
 
-	// Skip checks if all shoot nodes are ready and match the target node number and if there are no ongoing node drains.
-	// Preserved unhealthy nodes are intentionally cordoned and not-ready, so they are excluded from readyAndSchedulableNodes
+	// Skip checks if all shoot nodes are ready and match the target node number.
+	// Preserved unhealthy nodes are intentionally not-ready, so they are excluded from readyNodes
 	// but count toward registeredNodes; treat them as satisfying their "slot" for the purposes of this early-out.
-	if registeredNodes == desiredMachines && readyAndSchedulableNodes+preservedUnhealthyNodes == desiredMachines {
+	if registeredNodes == desiredMachines && readyNodes+preservedUnhealthyNodes == desiredMachines {
 		return "", nil
 	}
 
-	machineList := &machinev1alpha1.MachineList{}
-	if err := seedClient.List(ctx, machineList, client.InNamespace(controlPlaneNamespace)); err != nil {
+	if err := listMachines(); err != nil {
 		return "", err
 	}
 
@@ -978,21 +1002,21 @@ func CheckNodesScaling(ctx context.Context, seedClient client.Client, nodeList [
 
 	if checkRollingUpdate {
 		// Use the checkNodesScalingUp function since it checks for machines that may be stuck in the pending state, which can happen when rolling out critical components that are stuck.
-		if err := checkNodesScalingUp(machineList, readyAndSchedulableNodes, desiredMachines); err != nil {
+		if err := checkNodesScalingUp(machineList, readyNodes, desiredMachines); err != nil {
 			return "NodesRollOutScalingUp", err
 		}
 	}
 
 	if registeredNodes < desiredMachines {
-		if err := checkNodesScalingUp(machineList, readyAndSchedulableNodes, desiredMachines); err != nil {
+		if err := checkNodesScalingUp(machineList, readyNodes, desiredMachines); err != nil {
 			return "NodesScalingUp", err
 		}
 	}
 
 	// Report reason "NodesRollOutScalingUp" if enough nodes are registered and not enough are ready (still starting required pods, lost connection).
 	// Preserved unhealthy nodes are intentionally not ready; exclude them from this check.
-	if readyAndSchedulableNodes+preservedUnhealthyNodes < desiredMachines {
-		if err := checkNodesScalingUp(machineList, readyAndSchedulableNodes, desiredMachines); err != nil {
+	if readyNodes+preservedUnhealthyNodes < desiredMachines {
+		if err := checkNodesScalingUp(machineList, readyNodes, desiredMachines); err != nil {
 			return "NodesRollOutScalingUp", err
 		}
 	}
@@ -1046,12 +1070,7 @@ func checkNodesScalingUp(machineList *machinev1alpha1.MachineList, readyNodes, d
 func checkNodesScalingDown(machineList *machinev1alpha1.MachineList, nodeList []*corev1.Node, registeredNodesCount, desiredMachines int) error {
 	// Check if all nodes that are cordoned map to machines with a deletion timestamp. This might be the case during
 	// a rolling update.
-	nodeNameToMachine := map[string]machinev1alpha1.Machine{}
-	for _, machine := range machineList.Items {
-		if machine.Labels != nil && machine.Labels["node"] != "" {
-			nodeNameToMachine[machine.Labels["node"]] = machine
-		}
-	}
+	nodeNameToMachine := getNodeNameToMachineMap(machineList)
 
 	var cordonedNodesCount, cordonedPreservedNodesCount int
 	for _, node := range nodeList {
@@ -1081,6 +1100,42 @@ func checkNodesScalingDown(machineList *machinev1alpha1.MachineList, nodeList []
 	}
 
 	return fmt.Errorf("%s waiting to be completely drained from pods. If this persists, check your pod disruption budgets and pending finalizers. Please note, that nodes that fail to be drained will be deleted automatically", cosmeticMachineMessage(drainingNodesCount))
+}
+
+func isNodeReady(node *corev1.Node) bool {
+	for _, condition := range node.Status.Conditions {
+		if condition.Type == corev1.NodeReady {
+			return condition.Status == corev1.ConditionTrue
+		}
+	}
+	return false
+}
+
+// isCordonedNodeReady returns true if the machine of the given cordoned node is running and neither being deleted nor
+// updated in-place.
+func isCordonedNodeReady(node *corev1.Node, nodeNameToMachine map[string]machinev1alpha1.Machine) bool {
+	machine, ok := nodeNameToMachine[node.Name]
+	if !ok || machine.DeletionTimestamp != nil || machine.Status.CurrentStatus.Phase != machinev1alpha1.MachineRunning {
+		return false
+	}
+
+	// The machine phase is still Running while the node is drained for an in-place update.
+	for _, condition := range node.Status.Conditions {
+		if condition.Type == machinev1alpha1.NodeInPlaceUpdate && condition.Reason != machinev1alpha1.UpdateSuccessful {
+			return false
+		}
+	}
+	return true
+}
+
+func getNodeNameToMachineMap(machineList *machinev1alpha1.MachineList) map[string]machinev1alpha1.Machine {
+	nodeNameToMachine := make(map[string]machinev1alpha1.Machine, len(machineList.Items))
+	for _, machine := range machineList.Items {
+		if machine.Labels != nil && machine.Labels["node"] != "" {
+			nodeNameToMachine[machine.Labels["node"]] = machine
+		}
+	}
+	return nodeNameToMachine
 }
 
 func (h *Health) hasPreservedFailedMachines(ctx context.Context) bool {
