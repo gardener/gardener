@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/gbytes"
 	"github.com/onsi/gomega/gexec"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -53,6 +52,9 @@ var _ = Describe("gardenadm unmanaged infrastructure control plane restoration t
 			shootClientSet  kubernetes.Interface
 			gardenClientSet kubernetes.Interface
 
+			shoot      = &gardencorev1beta1.Shoot{ObjectMeta: metav1.ObjectMeta{Name: shootName, Namespace: shootNamespace}}
+			shootState = &gardencorev1beta1.ShootState{ObjectMeta: metav1.ObjectMeta{Name: shootName, Namespace: shootNamespace}}
+
 			// backupDataPathOnNode is the etcd backup path passed to 'gardenadm restore --backup-data-path'; computed
 			// when copying the local backup onto the node.
 			backupDataPathOnNode string
@@ -61,13 +63,11 @@ var _ = Describe("gardenadm unmanaged infrastructure control plane restoration t
 		gardenadm.ItShouldCreateShootClient(&shootClientSet)
 		gardenadm.ItShouldCreateGardenClient(&gardenClientSet)
 
-		It("should ensure the self-hosted shoot is connected and a ShootState exists", func(ctx SpecContext) {
-			// Idempotent: skip if a ShootState already exists, otherwise connect the shoot and drive its creation.
-			// 'gardenadm discover existing' (run after the disaster) needs the Shoot and ShootState in the garden.
-			shootState := &gardencorev1beta1.ShootState{ObjectMeta: metav1.ObjectMeta{Name: shootName, Namespace: shootNamespace}}
-			if err := gardenClientSet.Client().Get(ctx, client.ObjectKeyFromObject(shootState), shootState); err == nil {
-				log.Info("ShootState already exists, skipping connect", "shootState", client.ObjectKeyFromObject(shootState))
-				return
+		It("should connect the self-hosted shoot to Gardener", func(ctx SpecContext) {
+			// Idempotent: skip if a ShootState already exists, i.e., the self-hosted shoot has already been connected.
+			// The subsequent specs only wait for the reconciliation and the ShootState, hence they are idempotent as well.
+			if err := gardenClientSet.Client().Get(ctx, client.ObjectKeyFromObject(shootState), &gardencorev1beta1.ShootState{}); err == nil {
+				Skip(fmt.Sprintf("ShootState %s already exists, skipping connect", client.ObjectKeyFromObject(shootState)))
 			}
 
 			By("Copy the garden cluster kubeconfig onto the node")
@@ -77,15 +77,15 @@ var _ = Describe("gardenadm unmanaged infrastructure control plane restoration t
 			}).Should(Succeed())
 
 			By("Connect the self-hosted shoot to Gardener")
-			stdOut, _, err := RunInMachine(ctx, priorControlPlaneOrdinal, "sh", "-c", fmt.Sprintf("KUBECONFIG=%s gardenadm token create --print-connect-command --shoot-namespace=%s --shoot-name=%s", gardenKubeconfigPathOnNode, shootNamespace, shootName))
-			Expect(err).NotTo(HaveOccurred())
-			connectCommand := strings.Split(strings.ReplaceAll(string(stdOut.Contents()), `"`, ``), " ")
-			stdOut, _, err = RunInMachine(ctx, priorControlPlaneOrdinal, append(connectCommand, "--log-level=debug")...)
-			Expect(err).NotTo(HaveOccurred())
-			Eventually(ctx, stdOut).Should(gbytes.Say("Your self-hosted shoot cluster has successfully been connected to Gardener!"))
+			connectSelfHostedShoot(ctx, priorControlPlaneOrdinal, gardenKubeconfigPathOnNode, shootNamespace, shootName)
+		}, SpecTimeout(2*time.Minute))
 
-			By("Wait until the Shoot is reconciled")
-			shoot := &gardencorev1beta1.Shoot{ObjectMeta: metav1.ObjectMeta{Name: shootName, Namespace: shootNamespace}}
+		gardenadm.ItShouldBeReconciledAndHealthy(&gardenClientSet, shoot)
+
+		It("should have all conditions required for the restore", func(ctx SpecContext) {
+			// In contrast to ItShouldBeReconciledAndHealthy, which only checks the conditions present so far, require
+			// all conditions relevant for the restore to be present and healthy, e.g., the backup bucket must be ready
+			// before the disaster is simulated.
 			requiredConditions := []gardencorev1beta1.ConditionType{
 				gardencorev1beta1.GardenletReady,
 				gardencorev1beta1.ShootAPIServerAvailable,
@@ -107,14 +107,15 @@ var _ = Describe("gardenadm unmanaged infrastructure control plane restoration t
 					g.Expect(condition.Status).To(Equal(gardencorev1beta1.ConditionTrue), "condition %q should be True", conditionType)
 				}
 			}).Should(Succeed())
+		}, SpecTimeout(5*time.Minute))
 
-			By("Wait until the ShootState is created")
+		It("should wait until the ShootState is created", func(ctx SpecContext) {
+			// 'gardenadm discover existing' (run after the disaster) needs the Shoot and ShootState in the garden. gardenlet
+			// creates the ShootState right after the initial creation of the Shoot succeeded.
 			Eventually(ctx, func() error {
 				return gardenClientSet.Client().Get(ctx, client.ObjectKeyFromObject(shootState), shootState)
 			}).Should(Succeed())
-			// TODO: Timeout aligned to 30min to match the reconcile-wait spec of the gardenadm e2e test. Unify the
-			// duplicated connect + reconcile-wait logic via shared helpers, see https://github.com/gardener/gardener/issues/16350.
-		}, SpecTimeout(30*time.Minute))
+		}, SpecTimeout(5*time.Minute))
 
 		It("should seed a workload ConfigMap whose survival proves the etcd data was restored", func(ctx SpecContext) {
 			// Seeded before the disaster and asserted after recovery to prove the etcd data survived. Creation is
@@ -269,7 +270,6 @@ var _ = Describe("gardenadm unmanaged infrastructure control plane restoration t
 				"default/experimental-configmap should have survived recovery with its original content")
 
 			By("Read the Shoot UID from the garden cluster")
-			shoot := &gardencorev1beta1.Shoot{ObjectMeta: metav1.ObjectMeta{Name: shootName, Namespace: shootNamespace}}
 			Expect(gardenClientSet.Client().Get(ctx, client.ObjectKeyFromObject(shoot), shoot)).To(Succeed())
 			gardenUID := string(shoot.Status.UID)
 			Expect(gardenUID).NotTo(BeEmpty(), "Shoot .status.uid should not be empty in the garden cluster")

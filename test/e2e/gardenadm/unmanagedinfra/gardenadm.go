@@ -211,14 +211,7 @@ var _ = Describe("gardenadm unmanaged infrastructure scenario tests", Label("gar
 			}, SpecTimeout(time.Minute))
 
 			It("should generate a bootstrap token and connect the self-hosted shoot to Gardener", func(ctx SpecContext) {
-				stdOut, _, err := RunInMachine(ctx, 0, "sh", "-c", fmt.Sprintf("KUBECONFIG=%s gardenadm token create --print-connect-command --shoot-namespace=%s --shoot-name=%s", gardenClusterKubeconfigPathOnMachine, shootNamespace, shootName))
-				Expect(err).NotTo(HaveOccurred())
-				connectCommand := strings.Split(strings.ReplaceAll(string(stdOut.Contents()), `"`, ``), " ")
-
-				stdOut, _, err = RunInMachine(ctx, 0, append(connectCommand, "--log-level=debug")...)
-				Expect(err).NotTo(HaveOccurred())
-
-				Eventually(ctx, stdOut).Should(gbytes.Say("Your self-hosted shoot cluster has successfully been connected to Gardener!"))
+				connectSelfHostedShoot(ctx, 0, gardenClusterKubeconfigPathOnMachine, shootNamespace, shootName)
 			}, SpecTimeout(time.Minute))
 
 			gardenadm.ItShouldVerifyAfterConnect(&gardenClientSet, shoot, RunInMachine)
