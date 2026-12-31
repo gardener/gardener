@@ -15,8 +15,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"go.uber.org/mock/gomock"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	kubernetesscheme "k8s.io/client-go/kubernetes/scheme"
 	testclock "k8s.io/utils/clock/testing"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -913,6 +915,58 @@ var _ = Describe("Etcd LiveMigration", func() {
 				removed, err := b.IsSourceMembersAlreadyRemoved(ctx)
 				Expect(err).To(MatchError(ContainSubstring("get-failed")))
 				Expect(removed).To(BeFalse())
+			})
+		})
+
+		Describe("#CheckNoDestinationEtcdMemberJoined", func() {
+			notJoinedEtcdCR := func() *druidcorev1alpha1.Etcd {
+				cr := baseEtcdCR()
+				cr.Status.Conditions = []druidcorev1alpha1.Condition{{
+					Type:   druidcorev1alpha1.ConditionTypeBootstrappedWithExistingCluster,
+					Status: druidcorev1alpha1.ConditionFalse,
+				}}
+				cr.Status.Members = nil
+				return cr
+			}
+
+			It("should succeed when the destination etcd does not exist", func() {
+				etcdMain.EXPECT().Get(ctx).Return(nil, apierrors.NewNotFound(schema.GroupResource{Group: druidcorev1alpha1.SchemeGroupVersion.Group, Resource: "etcds"}, "etcd-main"))
+
+				Expect(b.CheckNoDestinationEtcdMemberJoined(ctx)).To(Succeed())
+			})
+
+			It("should succeed when the destination etcd reports no members and has not bootstrapped with the existing cluster", func() {
+				etcdMain.EXPECT().Get(ctx).Return(notJoinedEtcdCR(), nil)
+
+				Expect(b.CheckNoDestinationEtcdMemberJoined(ctx)).To(Succeed())
+			})
+
+			It("should succeed when the BootstrappedWithExistingCluster condition is absent and no members are reported", func() {
+				cr := notJoinedEtcdCR()
+				cr.Status.Conditions = nil
+				etcdMain.EXPECT().Get(ctx).Return(cr, nil)
+
+				Expect(b.CheckNoDestinationEtcdMemberJoined(ctx)).To(Succeed())
+			})
+
+			It("should fail when the destination etcd reports members", func() {
+				cr := notJoinedEtcdCR()
+				cr.Status.Members = []druidcorev1alpha1.EtcdMemberStatus{{Name: "etcd-main-0"}}
+				etcdMain.EXPECT().Get(ctx).Return(cr, nil)
+
+				Expect(b.CheckNoDestinationEtcdMemberJoined(ctx)).To(MatchError(ContainSubstring("destination etcd members have already joined the source etcd cluster")))
+			})
+
+			It("should fail when the BootstrappedWithExistingCluster condition is True", func() {
+				etcdMain.EXPECT().Get(ctx).Return(baseEtcdCR(), nil)
+
+				Expect(b.CheckNoDestinationEtcdMemberJoined(ctx)).To(MatchError(ContainSubstring("destination etcd members have already joined the source etcd cluster")))
+			})
+
+			It("should return an error when Get fails", func() {
+				etcdMain.EXPECT().Get(ctx).Return(nil, errors.New("get-failed"))
+
+				Expect(b.CheckNoDestinationEtcdMemberJoined(ctx)).To(MatchError(ContainSubstring("failed to get destination etcd: get-failed")))
 			})
 		})
 
