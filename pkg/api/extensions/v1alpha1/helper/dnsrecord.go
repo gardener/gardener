@@ -72,6 +72,11 @@ func DNSValuesFromIngress(ingress []corev1.LoadBalancerIngress, ipFamilies []gar
 	}
 }
 
+// ControlPlaneExposureAddressTypePreference is the address type preference order for DNS-based control plane
+// exposure: external addresses preferred so the API server is reachable from outside the network. Internal
+// addresses as fallback.
+var ControlPlaneExposureAddressTypePreference = []corev1.NodeAddressType{corev1.NodeExternalIP, corev1.NodeInternalIP}
+
 // DNSValuesFromNodes computes the values and record type for a DNSRecord from the given node addresses: each node
 // contributes its first address in the order of addressTypePreference (first family with at least one match wins).
 func DNSValuesFromNodes(nodes []corev1.Node, ipFamilies []gardencorev1beta1.IPFamily, addressTypePreference ...corev1.NodeAddressType) ([]string, extensionsv1alpha1.DNSRecordType, error) {

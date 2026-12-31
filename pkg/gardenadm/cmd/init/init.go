@@ -195,7 +195,7 @@ func RunInitFlow(ctx context.Context, b *gardenadmbotanist.GardenadmBotanist, op
 			// long enough that the first Deploy+Wait hits the severe-error threshold before the controller observes
 			// the new generation.
 			Fn:           flow.TaskFn(b.DeployExternalDNSRecord).RetryUntilTimeout(5*time.Second, 5*time.Minute),
-			SkipIf:       !b.Shoot.HasManagedInfrastructure(),
+			SkipIf:       !b.Shoot.HasManagedInfrastructure() && !b.Shoot.HasControlPlaneExposure(),
 			Dependencies: flow.NewTaskIDs(syncPointBootstrapped, deploySelfHostedShootExposure),
 		})
 		deployInternalDNSRecord = g.Add(flow.Task{

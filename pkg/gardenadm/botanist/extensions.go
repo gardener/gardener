@@ -18,6 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	v1beta1helper "github.com/gardener/gardener/pkg/api/core/v1beta1/helper"
 	gardencorev1 "github.com/gardener/gardener/pkg/apis/core/v1"
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
@@ -32,7 +33,7 @@ import (
 // ComputeExtensions takes a list of ControllerRegistrations and ControllerDeployments and computes a corresponding list
 // of Extensions.
 func ComputeExtensions(resources gardenadm.Resources, runsControlPlane, managedInfrastructure bool) ([]Extension, error) {
-	return ComputeExtensionsForKinds(resources, wantedExtensionKinds(runsControlPlane, managedInfrastructure))
+	return ComputeExtensionsForKinds(resources, wantedExtensionKinds(runsControlPlane, managedInfrastructure, v1beta1helper.HasControlPlaneExposure(resources.Shoot)))
 }
 
 // ComputeExtensionsForKinds is like ComputeExtensions, but computes the Extensions required by the shoot for the given
@@ -88,10 +89,11 @@ func ComputeExtensionsForKinds(resources gardenadm.Resources, kinds sets.Set[str
 	return extensions, nil
 }
 
-// wantedExtensionKinds returns the set of extension kinds that are needed and supported for self-hosted shoot clusters.
-// runsControlPlane indicates whether we are bootstrapping the control plane of the cluster (i.e., when executing
-// `gardenadm init`).
-func wantedExtensionKinds(runsControlPlane, managedInfrastructure bool) sets.Set[string] {
+// wantedExtensionKinds returns the set of extension kinds that are needed and supported for self-hosted shoot
+// clusters. runsControlPlane indicates whether we are bootstrapping the control plane of the cluster (i.e.,
+// when executing `gardenadm init`). controlPlaneExposure indicates whether the control plane is exposed by
+// Gardener, in which case the DNSRecords are managed by Gardener.
+func wantedExtensionKinds(runsControlPlane, managedInfrastructure, controlPlaneExposure bool) sets.Set[string] {
 	if !runsControlPlane {
 		// When running `gardenadm bootstrap` against the bootstrap cluster, we create Infrastructure, OSC, and Worker for
 		// the control plane of the self-hosted shoot cluster, so we only need to deploy a subset of the extensions
@@ -99,10 +101,15 @@ func wantedExtensionKinds(runsControlPlane, managedInfrastructure bool) sets.Set
 		return sets.New(extensionsv1alpha1.InfrastructureResource, extensionsv1alpha1.OperatingSystemConfigResource, extensionsv1alpha1.WorkerResource)
 	}
 
-	// In the "unmanaged infrastructure" scenario, we don't deploy Infrastructure, Worker, and DNSRecord extensions
-	// because they are managed outside of Gardener.
+	// In the "unmanaged infrastructure" scenario, we don't deploy Infrastructure and Worker extensions because
+	// they are managed outside of Gardener. The same applies to the DNSRecord extension, unless the control
+	// plane is exposed by Gardener.
 	if !managedInfrastructure {
-		return extensionsv1alpha1.AllExtensionKinds.Clone().Delete(extensionsv1alpha1.InfrastructureResource, extensionsv1alpha1.WorkerResource, extensionsv1alpha1.DNSRecordResource)
+		kinds := extensionsv1alpha1.AllExtensionKinds.Clone().Delete(extensionsv1alpha1.InfrastructureResource, extensionsv1alpha1.WorkerResource)
+		if !controlPlaneExposure {
+			kinds.Delete(extensionsv1alpha1.DNSRecordResource)
+		}
+		return kinds
 	}
 
 	// In `gardenadm init`, we deploy all extensions referenced by the shoot in the "managed infrastructure" scenario.
