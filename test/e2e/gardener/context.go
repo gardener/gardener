@@ -20,6 +20,7 @@ import (
 	logzap "sigs.k8s.io/controller-runtime/pkg/log/zap"
 
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
+	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
 	operatorv1alpha1 "github.com/gardener/gardener/pkg/apis/operator/v1alpha1"
 	resourcesv1alpha1 "github.com/gardener/gardener/pkg/apis/resources/v1alpha1"
 	seedmanagementv1alpha1 "github.com/gardener/gardener/pkg/apis/seedmanagement/v1alpha1"
@@ -68,6 +69,7 @@ func NewTestContext() *TestContext {
 // a setup node like BeforeAll, not during tree construction.
 func (t *TestContext) Init() {
 	gardenScheme := kubernetes.GardenScheme
+	utilruntime.Must(extensionsv1alpha1.AddToScheme(gardenScheme))
 	utilruntime.Must(operatorv1alpha1.AddToScheme(gardenScheme))
 	utilruntime.Must(resourcesv1alpha1.AddToScheme(gardenScheme))
 	utilruntime.Must(apiextensionsscheme.AddToScheme(gardenScheme))

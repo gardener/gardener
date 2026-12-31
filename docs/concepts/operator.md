@@ -80,6 +80,89 @@ The `spec.virtualCluster.kubernetes.kubeAPIServer.encryptionConfig` field in the
 - Adding an item to any of the lists will cause patch requests for all the resources of that kind to encrypt them in the etcd. See [Encrypting Confidential Data at Rest](https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data) for more details.
 - Removing an item from any of these lists will cause patch requests for all the resources of that type to decrypt and rewrite the resource as plain text. See [Decrypt Confidential Data that is Already Encrypted at Rest](https://kubernetes.io/docs/tasks/administer-cluster/decrypt-data/) for more details.
 
+### Credentials
+
+The `Garden` requires credentials for the infrastructure provider for managing DNS records (`.spec.dns.providers[]`) and the backup bucket of the virtual cluster's ETCD (`.spec.virtualCluster.etcd.main.backup`).
+They are configured via the `credentialsRef` field which can reference either
+
+- a `Secret` (`apiVersion: v1`, `kind: Secret`) in the `garden` namespace containing static credentials, or
+- a [`ServiceAccountExternalIdentity`](#serviceaccountexternalidentity-resources) (`apiVersion: operator.gardener.cloud/v1alpha1`, `kind: ServiceAccountExternalIdentity`) in the `garden` namespace for trust-based authentication with short-lived, automatically renewed tokens.
+
+```yaml
+spec:
+  dns:
+    providers:
+    - name: primary
+      type: gcp
+      credentialsRef:
+        apiVersion: operator.gardener.cloud/v1alpha1
+        kind: ServiceAccountExternalIdentity
+        name: dns-gcp
+  virtualCluster:
+    etcd:
+      main:
+        backup:
+          provider: gcp
+          credentialsRef:
+            apiVersion: operator.gardener.cloud/v1alpha1
+            kind: ServiceAccountExternalIdentity
+            name: backup-gcp
+```
+
+When a `ServiceAccountExternalIdentity` is referenced, `gardener-operator` only uses its token `Secret` if it is controlled by the `ServiceAccountExternalIdentity`.
+
+> [!NOTE]
+> The `secretRef` fields are deprecated in favor of `credentialsRef` and will be removed after Gardener `v1.160` has been released.
+> When only `secretRef` is set, `credentialsRef` is defaulted to the referenced `Secret`.
+> When both are set, they must reference the same `Secret`.
+
+## `ServiceAccountExternalIdentity` Resources
+
+Workload identity for `Shoot`s and `Seed`s is provided by the `gardener-apiserver` (see [GEP-26](https://github.com/gardener/enhancements/tree/main/geps/0026-workload-identity)).
+Components of the `Garden` (e.g., the backup of the virtual cluster's ETCD) cannot use it since the `gardener-apiserver` itself depends on them.
+Instead, the runtime cluster acts as trusted issuer: its `kube-apiserver` issues `ServiceAccount` tokens which are presented to the infrastructure provider.
+Please find an exemplary `ServiceAccountExternalIdentity` resource [here](../../example/operator/18-serviceaccountexternalidentity.yaml).
+
+```yaml
+apiVersion: operator.gardener.cloud/v1alpha1
+kind: ServiceAccountExternalIdentity
+metadata:
+  name: backup-gcp
+  namespace: garden
+spec:
+  audiences:
+  - some-audience
+  targetSystem:
+    type: gcp
+    providerConfig:
+      apiVersion: gcp.provider.extensions.gardener.cloud/v1alpha1
+      kind: WorkloadIdentityConfig
+      # ...
+```
+
+For each `ServiceAccountExternalIdentity`, the [`ServiceAccountExternalIdentity` controller](#serviceaccountexternalidentity-controller) maintains a dedicated `ServiceAccount` and a `Secret`, both named `service-account-external-identity-<name>`.
+The name of the `ServiceAccount` is reported in `.status.serviceAccountName`.
+Hence, the `sub` claim of the issued tokens is `system:serviceaccount:garden:service-account-external-identity-<name>`, which is what the trust configuration on the infrastructure provider side must match.
+
+> [!IMPORTANT]
+> The infrastructure provider must be able to retrieve the OpenID discovery document and the JSON Web Key Set of the runtime cluster's service account issuer in order to verify the tokens.
+> See [Service Account Issuer Discovery](https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/#service-account-issuer-discovery) for more information.
+
+`ServiceAccountExternalIdentity`s can only be created in the `garden` namespace.
+This is the only namespace in which the `Garden` references credentials, and it allows `gardener-operator` to request tokens for `ServiceAccount`s in this namespace only (instead of in the entire runtime cluster).
+
+The issued tokens must not be usable for the runtime cluster's `kube-apiserver`.
+Hence, `.spec.audiences` must not contain any audience accepted by it (e.g., `kubernetes` or the service account issuer URL).
+The [`ServiceAccountExternalIdentity` controller](#serviceaccountexternalidentity-controller) verifies this for every issued token and refuses to provide tokens otherwise.
+
+Provider extensions consume the token `Secret`s in the same way as the ones for `WorkloadIdentity`s (data keys `token` and `config`, label `security.gardener.cloud/purpose=workload-identity-token-requestor`).
+Extension developers should detect such `Secret`s via the `IsWorkloadIdentitySecret` function and determine their target system type via the `ProviderType` function of the [`github.com/gardener/gardener/pkg/utils/workloadidentity`](../../pkg/utils/workloadidentity) package instead of checking the labels themselves.
+For the backup of the virtual cluster's ETCD, the generic `BackupEntry` actuator copies the `config` into the `etcd-backup` `Secret` of the `garden` namespace, and the [`ServiceAccountExternalIdentity` controller](#serviceaccountexternalidentity-controller) keeps the token in this `Secret` up-to-date.
+
+> [!NOTE]
+> Provider extensions must be built with Gardener `v1.157` or later to support `ServiceAccountExternalIdentity`s for the backup of the virtual cluster's ETCD.
+> `DNSRecord`s and `BackupBucket`s work with older versions as well, as long as the provider extension supports workload identity in general.
+
 ## `Extension` Resource
 
 A Gardener installation relies on extensions to provide support for new cloud providers or to add new capabilities.
@@ -580,7 +663,7 @@ The reconciler also computes the following constraint in `.status.constraints` o
 #### [`Reference` Reconciler](../../pkg/operator/controller/garden/reference)
 
 `Garden` objects may specify references to other objects in the Garden cluster which are required for certain features.
-For example, operators can configure a secret for ETCD backup via `.spec.virtualCluster.etcd.main.backup.secretRef.name` or an audit policy `ConfigMap` via `.spec.virtualCluster.kubernetes.kubeAPIServer.auditConfig.auditPolicy.configMapRef.name`.
+For example, operators can configure credentials for ETCD backup via `.spec.virtualCluster.etcd.main.backup.credentialsRef` or an audit policy `ConfigMap` via `.spec.virtualCluster.kubernetes.kubeAPIServer.auditConfig.auditPolicy.configMapRef.name`.
 Such objects need a special protection against deletion requests as long as they are still being referenced by the `Garden`.
 
 Therefore, this reconciler checks `Garden`s for referenced objects and adds the finalizer `gardener.cloud/reference-protection` to their `.metadata.finalizers` list.
@@ -593,8 +676,8 @@ This reconciler inspects the following references:
 - Audit policy `ConfigMap`s (`.spec.virtualCluster.kubernetes.kubeAPIServer.auditConfig.auditPolicy.configMapRef.name` and `.spec.virtualCluster.gardener.gardenerAPIServer.auditConfig.auditPolicy.configMapRef.name`)
 - Audit webhook kubeconfig `Secret`s (`.spec.virtualCluster.kubernetes.kubeAPIServer.auditWebhook.kubeconfigSecretName` and `.spec.virtualCluster.gardener.gardenerAPIServer.auditWebhook.kubeconfigSecretName`)
 - Authentication webhook kubeconfig `Secret`s (`.spec.virtualCluster.kubernetes.kubeAPIServer.authentication.webhook.kubeconfigSecretName`)
-- DNS `Secret`s (`.spec.dns.providers[].secretRef`)
-- ETCD backup `Secret`s (`.spec.virtualCluster.etcd.main.backup.secretRef`)
+- DNS credentials, i.e., `Secret`s or `ServiceAccountExternalIdentity`s (`.spec.dns.providers[].credentialsRef`)
+- ETCD backup credentials, i.e., `Secret`s or `ServiceAccountExternalIdentity`s (`.spec.virtualCluster.etcd.main.backup.credentialsRef`)
 - Structured authentication `ConfigMap`s (`.spec.virtualCluster.kubernetes.kubeAPIServer.structuredAuthentication.configMapName`)
 - Structured authorization `ConfigMap`s (`.spec.virtualCluster.kubernetes.kubeAPIServer.structuredAuthorization.configMapName`)
 - Structured authorization kubeconfig `Secret`s (`.spec.virtualCluster.kubernetes.kubeAPIServer.structuredAuthorization.kubeconfigs[].secretName`)
@@ -739,6 +822,27 @@ It watches access secrets labeled with `resources.gardener.cloud/purpose=token-r
 This controller requests tokens for access secrets originating from **all** namespaces in the runtime cluster.
 This allows components deployed anywhere in the runtime cluster (e.g., by extensions) to obtain credentials for the virtual garden cluster via the generic garden kubeconfig, just like it works for `Shoot`s (see [this document](../extensions/garden-api-access.md)).
 
+### [`ServiceAccountExternalIdentity` Controller](../../pkg/operator/controller/tokenrequestor/serviceaccountexternalidentity)
+
+This controller reconciles [`ServiceAccountExternalIdentity`s](#serviceaccountexternalidentity-resources) in the `garden` namespace.
+For each of them, it creates a `ServiceAccount` and a `Secret` named `service-account-external-identity-<name>`, both controlled by the `ServiceAccountExternalIdentity` so that they are garbage collected after its deletion.
+Tokens are renewed as long as the `ServiceAccountExternalIdentity` exists, i.e., also while it is in deletion but still protected by finalizers (e.g., because it is still referenced by the `Garden`).
+It refuses to take over already existing objects which are not controlled by the respective `ServiceAccountExternalIdentity`.
+Once the `ServiceAccount` exists, its name is written to `.status.serviceAccountName`.
+
+The controller requests a token for the `ServiceAccount` with the configured `.spec.audiences` from the runtime cluster's `kube-apiserver` and writes it to the `Secret`'s `.data.token`.
+The `.spec.targetSystem.providerConfig` is written to `.data.config`.
+The token is renewed after roughly half of its validity has passed (see `.controllers.serviceAccountExternalIdentity.tokenExpirationDuration` in `gardener-operator`'s component configuration), or immediately when `.spec.audiences` changes.
+Each issued token is verified via a `TokenReview` against the runtime cluster's `kube-apiserver` without specifying audiences, i.e., the audiences accepted by the `kube-apiserver` are used.
+If the token is authenticated, it is discarded and the reconciliation fails with an error listing the audiences which must be removed from `.spec.audiences`.
+Already provided tokens are kept until they expire since they were issued for other audiences or, if the `kube-apiserver` started accepting one of their audiences, removing them would not revoke them.
+
+The controller also writes the token to the `etcd-backup` (and `source-etcd-backup`) `Secret`s created by the generic `BackupEntry` actuator of provider extensions in the same namespace.
+They must be labeled with `operator.gardener.cloud/purpose=service-account-external-identity-token-requestor` and annotated with `serviceaccountexternalidentity.operator.gardener.cloud/name=<name>`.
+
+The `Secret` is labeled with `operator.gardener.cloud/purpose=service-account-external-identity-token-requestor` and `serviceaccountexternalidentity.operator.gardener.cloud/provider=<.spec.targetSystem.type>`, and annotated with `serviceaccountexternalidentity.operator.gardener.cloud/name=<name>` and `serviceaccountexternalidentity.operator.gardener.cloud/namespace=<namespace>`.
+In addition, it carries the labels `security.gardener.cloud/purpose=workload-identity-token-requestor` and `workloadidentity.security.gardener.cloud/provider=<.spec.targetSystem.type>` since provider extensions use them today to detect workload identity `Secret`s.
+
 ## Webhooks
 
 The `gardener-operator` exposes several webhook handlers which are now described in more detail.
@@ -760,6 +864,9 @@ This prevents users from accidental/undesired deletions.
 Another validation is to check that there is only one `Garden` resource at a time.
 It prevents creating a second `Garden` when there is already one in the system.
 
+When the backup of the virtual cluster's ETCD references a `ServiceAccountExternalIdentity` via `.spec.virtualCluster.etcd.main.backup.credentialsRef`, its `.spec.targetSystem.type` must match `.spec.virtualCluster.etcd.main.backup.provider`.
+This check is skipped if the `ServiceAccountExternalIdentity` does not exist (yet).
+
 #### `Extension`
 
 This webhook handler validates `UPDATE` and `DELETE` operations on `Extension` resources.
@@ -773,6 +880,13 @@ These deletions often happen accidentally, and this handler safeguards the syste
 
 This webhook handler validates `DELETE` operations on the `core/v1.Namespace` resource with name `garden` (which is Gardener's system namespace).
 It prevents deleting it as long as a `operator.gardener.cloud/v1alpha1.Garden` resource (still) exists, i.e., it has to be deleted first before any attempt of deleting the namespace.
+
+#### `ServiceAccountExternalIdentity`
+
+This webhook handler validates `CREATE`/`UPDATE` operations on `ServiceAccountExternalIdentity` resources.
+It ensures that they are created in the `garden` namespace and that `.spec.targetSystem.type` is immutable.
+In addition, `CREATE` requests are denied when the `ServiceAccount` or `Secret` named `service-account-external-identity-<name>` already exists.
+This is only a best-effort check for early feedback, the [`ServiceAccountExternalIdentity` controller](#serviceaccountexternalidentity-controller) still refuses to take over objects it does not control.
 
 #### `Audit Policy`
 
@@ -790,6 +904,8 @@ This webhook handler mutates `Garden` resources on `CREATE`/`UPDATE`/`DELETE` op
 `Extension` resources are mutated in the scope of `CREATE`/`UPDATE` requests.
 Simple defaulting is performed via [standard CRD defaulting](https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/#defaulting).
 However, more advanced defaulting is hard to express via these means and is performed by this webhook handler.
+
+For example, the deprecated `secretRef` fields of `.spec.dns.providers[]` and `.spec.virtualCluster.etcd.main.backup` are used to default the respective `credentialsRef` fields if they are not set.
 
 ## Using Garden Runtime Cluster As Seed Cluster
 

@@ -6,7 +6,9 @@ spec:
   dns:
     providers:
     - name: primary
-      secretRef:
+      credentialsRef:
+        apiVersion: v1
+        kind: Secret
         name: garden-dns-remote
        # The type of your provider, e.g. <aws-route53|azure|google-clouddns|alicloud-dns|...>
       type: ""

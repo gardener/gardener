@@ -10,11 +10,13 @@ import (
 
 	"github.com/go-logr/logr"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
+	"github.com/gardener/gardener/pkg/api/operator/v1alpha1/helper"
 	"github.com/gardener/gardener/pkg/api/operator/v1alpha1/validation"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 	operatorv1alpha1 "github.com/gardener/gardener/pkg/apis/operator/v1alpha1"
@@ -69,7 +71,7 @@ func (h *Handler) ValidateCreate(ctx context.Context, obj runtime.Object) (admis
 		return warnings, apierrors.NewInvalid(operatorv1alpha1.Kind("Garden"), garden.Name, errs)
 	}
 
-	return warnings, nil
+	return warnings, h.validateBackupCredentials(ctx, garden)
 }
 
 // ValidateUpdate performs the validation.
@@ -97,7 +99,33 @@ func (h *Handler) ValidateUpdate(ctx context.Context, oldObj, newObj runtime.Obj
 		return warnings, apierrors.NewInvalid(operatorv1alpha1.Kind("Garden"), newGarden.Name, errs)
 	}
 
-	return warnings, nil
+	return warnings, h.validateBackupCredentials(ctx, newGarden)
+}
+
+// validateBackupCredentials ensures that a ServiceAccountExternalIdentity referenced by the ETCD backup has the same
+// type as the backup provider, similar to the validation for Seeds and WorkloadIdentities. DNS providers are not
+// validated since their types differ from the types of infrastructure providers (e.g., `aws-route53` vs. `aws`).
+func (h *Handler) validateBackupCredentials(ctx context.Context, garden *operatorv1alpha1.Garden) error {
+	backup := helper.GetETCDMainBackup(garden)
+	if backup == nil || backup.CredentialsRef == nil ||
+		backup.CredentialsRef.APIVersion != operatorv1alpha1.SchemeGroupVersion.String() || backup.CredentialsRef.Kind != "ServiceAccountExternalIdentity" {
+		return nil
+	}
+
+	serviceAccountExternalIdentity := &operatorv1alpha1.ServiceAccountExternalIdentity{ObjectMeta: metav1.ObjectMeta{Name: backup.CredentialsRef.Name, Namespace: v1beta1constants.GardenNamespace}}
+	if err := h.RuntimeClient.Get(ctx, client.ObjectKeyFromObject(serviceAccountExternalIdentity), serviceAccountExternalIdentity); err != nil {
+		// The ServiceAccountExternalIdentity might be created after the Garden, e.g., when both are applied at once.
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+		return apierrors.NewInternalError(fmt.Errorf("failed reading ServiceAccountExternalIdentity %s: %w", client.ObjectKeyFromObject(serviceAccountExternalIdentity), err))
+	}
+
+	if backupType, serviceAccountExternalIdentityType := backup.Provider, serviceAccountExternalIdentity.Spec.TargetSystem.Type; backupType != serviceAccountExternalIdentityType {
+		return apierrors.NewForbidden(operatorv1alpha1.Resource("gardens"), garden.Name, fmt.Errorf("backup of type %q cannot use ServiceAccountExternalIdentity of type %q", backupType, serviceAccountExternalIdentityType))
+	}
+
+	return nil
 }
 
 // ValidateDelete performs the validation.

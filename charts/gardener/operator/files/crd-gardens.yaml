@@ -86,6 +86,28 @@ spec:
                       description: DNSProvider contains the configuration for a DNS
                         provider.
                       properties:
+                        credentialsRef:
+                          description: |-
+                            CredentialsRef is a reference to a resource in the garden namespace holding the DNS provider credentials.
+                            Supported referenced resources are v1.Secrets and operator.gardener.cloud/v1alpha1.ServiceAccountExternalIdentity.
+                            Defaults to the Secret referenced in SecretRef if not set.
+                          properties:
+                            apiVersion:
+                              description: apiVersion is the API version of the referent
+                              type: string
+                            kind:
+                              description: 'kind is the kind of the referent; More
+                                info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds'
+                              type: string
+                            name:
+                              description: 'name is the name of the referent; More
+                                info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names'
+                              type: string
+                          required:
+                          - kind
+                          - name
+                          type: object
+                          x-kubernetes-map-type: atomic
                         name:
                           description: Name is the name of the DNS provider.
                           minLength: 1
@@ -96,8 +118,10 @@ spec:
                           type: object
                           x-kubernetes-preserve-unknown-fields: true
                         secretRef:
-                          description: SecretRef is a reference to a Secret object
-                            containing the DNS provider credentials.
+                          description: |-
+                            SecretRef is a reference to a Secret object containing the DNS provider credentials.
+
+                            Deprecated: Use CredentialsRef instead. This field will be removed after v1.160 has been released.
                           properties:
                             name:
                               default: ""
@@ -116,7 +140,6 @@ spec:
                           type: string
                       required:
                       - name
-                      - secretRef
                       - type
                       type: object
                     minItems: 1
@@ -514,9 +537,34 @@ spec:
                               bucketName:
                                 description: |-
                                   BucketName is the name of the backup bucket. If not provided, gardener-operator attempts to manage a new bucket.
-                                  In this case, the cloud provider credentials provided in the SecretRef must have enough privileges for creating
-                                  and deleting buckets.
+                                  In this case, the cloud provider credentials provided in the CredentialsRef must have enough privileges for
+                                  creating and deleting buckets.
                                 type: string
+                              credentialsRef:
+                                description: |-
+                                  CredentialsRef is a reference to a resource in the garden namespace holding the cloud provider credentials for
+                                  the object store where backups should be stored. It should have enough privileges to manipulate the objects as
+                                  well as buckets. Supported referenced resources are v1.Secrets and
+                                  operator.gardener.cloud/v1alpha1.ServiceAccountExternalIdentity.
+                                  Defaults to the Secret referenced in SecretRef if not set.
+                                properties:
+                                  apiVersion:
+                                    description: apiVersion is the API version of
+                                      the referent
+                                    type: string
+                                  kind:
+                                    description: 'kind is the kind of the referent;
+                                      More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds'
+                                    type: string
+                                  name:
+                                    description: 'name is the name of the referent;
+                                      More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names'
+                                    type: string
+                                required:
+                                - kind
+                                - name
+                                type: object
+                                x-kubernetes-map-type: atomic
                               provider:
                                 description: Provider is a provider name. This field
                                   is immutable.
@@ -534,6 +582,8 @@ spec:
                                 description: |-
                                   SecretRef is a reference to a Secret object containing the cloud provider credentials for the object store where
                                   backups should be stored. It should have enough privileges to manipulate the objects as well as buckets.
+
+                                  Deprecated: Use CredentialsRef instead. This field will be removed after v1.160 has been released.
                                 properties:
                                   name:
                                     default: ""
@@ -548,7 +598,6 @@ spec:
                                 x-kubernetes-map-type: atomic
                             required:
                             - provider
-                            - secretRef
                             type: object
                           storage:
                             description: Storage contains storage configuration.

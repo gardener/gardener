@@ -5,6 +5,7 @@
 package v1alpha1
 
 import (
+	autoscalingv1 "k8s.io/api/autoscaling/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -96,8 +97,15 @@ type DNSProvider struct {
 	// +optional
 	ProviderConfig *runtime.RawExtension `json:"providerConfig,omitempty"`
 	// SecretRef is a reference to a Secret object containing the DNS provider credentials.
-	// +required
-	SecretRef corev1.LocalObjectReference `json:"secretRef"`
+	//
+	// Deprecated: Use CredentialsRef instead. This field will be removed after v1.160 has been released.
+	// +optional
+	SecretRef *corev1.LocalObjectReference `json:"secretRef,omitempty"` // TODO(rfranzke): Remove this field after v1.160 has been released.
+	// CredentialsRef is a reference to a resource in the garden namespace holding the DNS provider credentials.
+	// Supported referenced resources are v1.Secrets and operator.gardener.cloud/v1alpha1.ServiceAccountExternalIdentity.
+	// Defaults to the Secret referenced in SecretRef if not set.
+	// +optional
+	CredentialsRef *autoscalingv1.CrossVersionObjectReference `json:"credentialsRef,omitempty"`
 }
 
 // RuntimeCluster contains configuration for the runtime cluster.
@@ -360,8 +368,8 @@ type Backup struct {
 	// +required
 	Provider string `json:"provider"`
 	// BucketName is the name of the backup bucket. If not provided, gardener-operator attempts to manage a new bucket.
-	// In this case, the cloud provider credentials provided in the SecretRef must have enough privileges for creating
-	// and deleting buckets.
+	// In this case, the cloud provider credentials provided in the CredentialsRef must have enough privileges for
+	// creating and deleting buckets.
 	// +optional
 	BucketName *string `json:"bucketName,omitempty"`
 	// ProviderConfig is the provider-specific configuration passed to BackupBucket resource.
@@ -372,8 +380,17 @@ type Backup struct {
 	Region *string `json:"region,omitempty"`
 	// SecretRef is a reference to a Secret object containing the cloud provider credentials for the object store where
 	// backups should be stored. It should have enough privileges to manipulate the objects as well as buckets.
-	// +required
-	SecretRef corev1.LocalObjectReference `json:"secretRef"`
+	//
+	// Deprecated: Use CredentialsRef instead. This field will be removed after v1.160 has been released.
+	// +optional
+	SecretRef *corev1.LocalObjectReference `json:"secretRef,omitempty"` // TODO(rfranzke): Remove this field after v1.160 has been released.
+	// CredentialsRef is a reference to a resource in the garden namespace holding the cloud provider credentials for
+	// the object store where backups should be stored. It should have enough privileges to manipulate the objects as
+	// well as buckets. Supported referenced resources are v1.Secrets and
+	// operator.gardener.cloud/v1alpha1.ServiceAccountExternalIdentity.
+	// Defaults to the Secret referenced in SecretRef if not set.
+	// +optional
+	CredentialsRef *autoscalingv1.CrossVersionObjectReference `json:"credentialsRef,omitempty"`
 }
 
 // Maintenance contains information about the time window for maintenance operations.

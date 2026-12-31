@@ -46,6 +46,7 @@ import (
 	requiredvirtual "github.com/gardener/gardener/pkg/operator/controller/extension/required/virtual"
 	"github.com/gardener/gardener/pkg/operator/controller/garden"
 	"github.com/gardener/gardener/pkg/operator/controller/gardenlet"
+	"github.com/gardener/gardener/pkg/operator/controller/tokenrequestor/serviceaccountexternalidentity"
 	"github.com/gardener/gardener/pkg/operator/controller/virtual"
 	operatorpredicate "github.com/gardener/gardener/pkg/operator/predicate"
 	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
@@ -70,6 +71,12 @@ func AddToManager(operatorCancel context.CancelFunc, mgr manager.Manager, cfg *o
 
 	if err := reference.AddToManager(mgr, cfg.Controllers.ExtensionReference); err != nil {
 		return err
+	}
+
+	if err := (&serviceaccountexternalidentity.Reconciler{
+		Config: cfg.Controllers.ServiceAccountExternalIdentity,
+	}).AddToManager(mgr); err != nil {
+		return fmt.Errorf("failed adding %s controller: %w", serviceaccountexternalidentity.ControllerName, err)
 	}
 
 	var virtualCluster cluster.Cluster

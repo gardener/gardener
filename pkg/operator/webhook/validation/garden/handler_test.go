@@ -12,14 +12,17 @@ import (
 	"github.com/go-logr/logr"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	autoscalingv1 "k8s.io/api/autoscaling/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	operatorv1alpha1 "github.com/gardener/gardener/pkg/apis/operator/v1alpha1"
+	securityv1alpha1 "github.com/gardener/gardener/pkg/apis/security/v1alpha1"
 	operatorclient "github.com/gardener/gardener/pkg/operator/client"
 	. "github.com/gardener/gardener/pkg/operator/webhook/validation/garden"
+	. "github.com/gardener/gardener/pkg/utils/test/matchers"
 )
 
 var _ = Describe("Handler", func() {
@@ -150,6 +153,58 @@ var _ = Describe("Handler", func() {
 			Expect(ok).To(BeTrue())
 			Expect(statusError.Status().Code).To(Equal(int32(http.StatusUnprocessableEntity)))
 			Expect(statusError.Status().Reason).To(Equal(metav1.StatusReasonInvalid))
+		})
+	})
+
+	Describe("backup credentials", func() {
+		BeforeEach(func() {
+			garden.Spec.VirtualCluster.ETCD = &operatorv1alpha1.ETCD{Main: &operatorv1alpha1.ETCDMain{Backup: &operatorv1alpha1.Backup{
+				Provider:       "gcp",
+				CredentialsRef: &autoscalingv1.CrossVersionObjectReference{APIVersion: "operator.gardener.cloud/v1alpha1", Kind: "ServiceAccountExternalIdentity", Name: "backup"},
+			}}}
+		})
+
+		createServiceAccountExternalIdentity := func(targetSystemType string) {
+			Expect(fakeClient.Create(ctx, &operatorv1alpha1.ServiceAccountExternalIdentity{
+				ObjectMeta: metav1.ObjectMeta{Name: "backup", Namespace: "garden"},
+				Spec: operatorv1alpha1.ServiceAccountExternalIdentitySpec{
+					Audiences:    []string{"audience"},
+					TargetSystem: securityv1alpha1.TargetSystem{Type: targetSystemType},
+				},
+			})).To(Succeed())
+		}
+
+		It("should allow a ServiceAccountExternalIdentity of the same type", func() {
+			createServiceAccountExternalIdentity("gcp")
+
+			Expect(handler.ValidateCreate(ctx, garden)).Error().NotTo(HaveOccurred())
+		})
+
+		It("should forbid a ServiceAccountExternalIdentity of a different type", func() {
+			createServiceAccountExternalIdentity("aws")
+
+			_, err := handler.ValidateCreate(ctx, garden)
+			Expect(err).To(BeForbiddenError())
+			Expect(err).To(MatchError(ContainSubstring(`backup of type "gcp" cannot use ServiceAccountExternalIdentity of type "aws"`)))
+		})
+
+		It("should allow a ServiceAccountExternalIdentity which does not exist yet", func() {
+			Expect(handler.ValidateCreate(ctx, garden)).Error().NotTo(HaveOccurred())
+		})
+
+		It("should not check Secrets", func() {
+			garden.Spec.VirtualCluster.ETCD.Main.Backup.CredentialsRef = &autoscalingv1.CrossVersionObjectReference{APIVersion: "v1", Kind: "Secret", Name: "backup"}
+
+			Expect(handler.ValidateCreate(ctx, garden)).Error().NotTo(HaveOccurred())
+		})
+
+		It("should forbid updating to a ServiceAccountExternalIdentity of a different type", func() {
+			createServiceAccountExternalIdentity("aws")
+			oldGarden := garden.DeepCopy()
+			oldGarden.Spec.VirtualCluster.ETCD.Main.Backup.CredentialsRef = &autoscalingv1.CrossVersionObjectReference{APIVersion: "v1", Kind: "Secret", Name: "backup"}
+
+			_, err := handler.ValidateUpdate(ctx, oldGarden, garden)
+			Expect(err).To(BeForbiddenError())
 		})
 	})
 

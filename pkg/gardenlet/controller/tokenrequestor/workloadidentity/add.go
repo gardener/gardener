@@ -20,6 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
+	operatorv1alpha1 "github.com/gardener/gardener/pkg/apis/operator/v1alpha1"
 	securityv1alpha1constants "github.com/gardener/gardener/pkg/apis/security/v1alpha1/constants"
 	securityclientset "github.com/gardener/gardener/pkg/client/security/clientset/versioned"
 	"github.com/gardener/gardener/pkg/controllerutils"
@@ -84,8 +85,10 @@ func (r *Reconciler) isRelevantSecret(obj client.Object) bool {
 	if r.IsResponsibleForNamespace != nil && !r.IsResponsibleForNamespace(secret.Namespace) {
 		return false
 	}
-	return secret.Labels != nil &&
-		secret.Labels[securityv1alpha1constants.LabelPurpose] == securityv1alpha1constants.LabelPurposeWorkloadIdentityTokenRequestor
+	// Secrets of ServiceAccountExternalIdentities carry the same purpose label for compatibility with extensions, but
+	// their tokens are maintained by gardener-operator, e.g., when the garden runtime cluster is also a seed cluster.
+	return secret.Labels[securityv1alpha1constants.LabelPurpose] == securityv1alpha1constants.LabelPurposeWorkloadIdentityTokenRequestor &&
+		secret.Labels[operatorv1alpha1.LabelKeyPurpose] != operatorv1alpha1.LabelPurposeServiceAccountExternalIdentityTokenRequestor
 }
 
 func (r *Reconciler) isRelevantSecretUpdate(oldObj, newObj client.Object) bool {

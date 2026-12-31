@@ -4,10 +4,10 @@ kind: Kustomization
 resources:
 - ../../base
 - secret-backup.yaml
+- secret-dns.yaml
 
 components:
 - ../../components/remote
 
 patches:
 - path: garden.yaml
-- path: secret-dns.yaml

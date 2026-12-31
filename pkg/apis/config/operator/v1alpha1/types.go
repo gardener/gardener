@@ -102,6 +102,9 @@ type ControllerConfiguration struct {
 	// TokenRequestor is the configuration for the token-requestor controller.
 	// +required
 	TokenRequestor TokenRequestorControllerConfiguration `json:"tokenRequestor"`
+	// ServiceAccountExternalIdentity is the configuration for the ServiceAccountExternalIdentity controller.
+	// +required
+	ServiceAccountExternalIdentity ServiceAccountExternalIdentityControllerConfiguration `json:"serviceAccountExternalIdentity"`
 }
 
 // GardenCareControllerConfiguration defines the configuration of the GardenCare controller.
@@ -201,6 +204,20 @@ type TokenRequestorControllerConfiguration struct {
 	// ConcurrentSyncs is the number of concurrent worker routines for this controller.
 	// +optional
 	ConcurrentSyncs *int32 `json:"concurrentSyncs,omitempty"`
+}
+
+// ServiceAccountExternalIdentityControllerConfiguration defines the configuration of the
+// ServiceAccountExternalIdentity controller.
+type ServiceAccountExternalIdentityControllerConfiguration struct {
+	// ConcurrentSyncs is the number of concurrent worker routines for this controller.
+	// +optional
+	ConcurrentSyncs *int32 `json:"concurrentSyncs,omitempty"`
+	// TokenExpirationDuration is the duration for which the controller requests tokens.
+	// The kube-apiserver of the runtime cluster may still issue tokens with a different duration based on its
+	// configuration.
+	// Defaults to 6h.
+	// +optional
+	TokenExpirationDuration *metav1.Duration `json:"tokenExpirationDuration,omitempty"`
 }
 
 // ServerConfiguration contains details for the HTTP(S) servers.

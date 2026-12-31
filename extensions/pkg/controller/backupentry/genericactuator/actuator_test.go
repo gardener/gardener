@@ -279,6 +279,92 @@ var _ = Describe("Actuator", func() {
 					Expect(actual.Data).ToNot(HaveKey("token"))
 				})
 			})
+
+			Context("#ServiceAccountExternalIdentity", func() {
+				var existingEtcdBackupSecret *corev1.Secret
+
+				BeforeEach(func() {
+					backupEntrySecret.Annotations = map[string]string{
+						"serviceaccountexternalidentity.operator.gardener.cloud/name":                  "backup",
+						"serviceaccountexternalidentity.operator.gardener.cloud/namespace":             "garden",
+						"serviceaccountexternalidentity.operator.gardener.cloud/token-renew-timestamp": "to-be-replaced",
+					}
+					backupEntrySecret.Labels = map[string]string{
+						"operator.gardener.cloud/purpose":                                 "service-account-external-identity-token-requestor",
+						"serviceaccountexternalidentity.operator.gardener.cloud/provider": "test",
+						"security.gardener.cloud/purpose":                                 "workload-identity-token-requestor",
+						"workloadidentity.security.gardener.cloud/provider":               "test",
+					}
+					backupEntrySecret.Data["config"] = []byte("config")
+					backupEntrySecret.Data["token"] = []byte("to-be-replaced")
+
+					existingEtcdBackupSecret = etcdBackupSecret.DeepCopy()
+					existingEtcdBackupSecret.Data = map[string][]byte{"token": []byte("to-be-preserved")}
+					existingEtcdBackupSecret.Annotations = map[string]string{
+						"serviceaccountexternalidentity.operator.gardener.cloud/token-renew-timestamp": "renew",
+						"to-be-deleted": "to-be-deleted",
+					}
+
+					fakeClient = fakeclient.NewClientBuilder().WithScheme(scheme.Scheme).WithObjects(seedNamespace, backupEntrySecret, existingEtcdBackupSecret).Build()
+					mgr.Client = fakeClient
+					passedData := map[string][]byte{
+						"bucketName": []byte(bucketName),
+						"config":     backupEntrySecret.Data["config"],
+					}
+					backupEntryDelegate.EXPECT().GetETCDSecretData(ctx, gomock.AssignableToTypeOf(logr.Logger{}), backupEntry, passedData).Return(maps.Clone(passedData), nil)
+					a = genericactuator.NewActuator(mgr, backupEntryDelegate)
+				})
+
+				It("should update already existing secret with ServiceAccountExternalIdentity details", func() {
+					Expect(a.Reconcile(ctx, log, backupEntry)).To(Succeed())
+
+					actual := &corev1.Secret{}
+					Expect(fakeClient.Get(ctx, etcdBackupSecretKey, actual)).To(Succeed())
+
+					Expect(actual.Annotations).To(Equal(map[string]string{
+						"backup.gardener.cloud/created-by":                                             backupEntry.Name,
+						"serviceaccountexternalidentity.operator.gardener.cloud/name":                  "backup",
+						"serviceaccountexternalidentity.operator.gardener.cloud/namespace":             "garden",
+						"serviceaccountexternalidentity.operator.gardener.cloud/token-renew-timestamp": "renew",
+					}))
+					Expect(actual.Labels).To(Equal(map[string]string{
+						"operator.gardener.cloud/purpose":                   "service-account-external-identity-token-requestor",
+						"security.gardener.cloud/purpose":                   "workload-identity-token-requestor",
+						"workloadidentity.security.gardener.cloud/provider": "test",
+					}))
+					Expect(actual.Data).To(Equal(map[string][]byte{
+						"bucketName": []byte(bucketName),
+						"config":     []byte("config"),
+						"token":      []byte("to-be-preserved"),
+					}))
+				})
+
+				It("should use the provider type of the ServiceAccountExternalIdentity", func() {
+					delete(backupEntrySecret.Labels, "security.gardener.cloud/purpose")
+					delete(backupEntrySecret.Labels, "workloadidentity.security.gardener.cloud/provider")
+					Expect(fakeClient.Update(ctx, backupEntrySecret)).To(Succeed())
+
+					Expect(a.Reconcile(ctx, log, backupEntry)).To(Succeed())
+
+					actual := &corev1.Secret{}
+					Expect(fakeClient.Get(ctx, etcdBackupSecretKey, actual)).To(Succeed())
+					Expect(actual.Labels).To(HaveKeyWithValue("workloadidentity.security.gardener.cloud/provider", "test"))
+				})
+
+				It("should fail to reconcile the secret due to missing ServiceAccountExternalIdentity name", func() {
+					delete(backupEntrySecret.Annotations, "serviceaccountexternalidentity.operator.gardener.cloud/name")
+					Expect(fakeClient.Update(ctx, backupEntrySecret)).To(Succeed())
+
+					Expect(a.Reconcile(ctx, log, backupEntry)).To(MatchError("BackupEntry is set to use workload identity but ServiceAccountExternalIdentity's name is missing"))
+				})
+
+				It("should fail to reconcile the secret due to missing ServiceAccountExternalIdentity namespace", func() {
+					delete(backupEntrySecret.Annotations, "serviceaccountexternalidentity.operator.gardener.cloud/namespace")
+					Expect(fakeClient.Update(ctx, backupEntrySecret)).To(Succeed())
+
+					Expect(a.Reconcile(ctx, log, backupEntry)).To(MatchError("BackupEntry is set to use workload identity but ServiceAccountExternalIdentity's namespace is missing"))
+				})
+			})
 		})
 
 		Context("seed namespace does not exist", func() {

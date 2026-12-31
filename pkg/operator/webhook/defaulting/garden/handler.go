@@ -8,6 +8,8 @@ import (
 	"context"
 	"fmt"
 
+	autoscalingv1 "k8s.io/api/autoscaling/v1"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
@@ -54,5 +56,28 @@ func (h *Handler) Default(_ context.Context, obj runtime.Object) error {
 		garden.Spec.VirtualCluster.Gardener.APIServer.EncryptionConfig.Provider.Type = garden.Spec.VirtualCluster.Kubernetes.KubeAPIServer.EncryptionConfig.Provider.Type
 	}
 
+	if garden.Spec.DNS != nil {
+		for i, provider := range garden.Spec.DNS.Providers {
+			garden.Spec.DNS.Providers[i].CredentialsRef = credentialsRefFromSecretRef(provider.SecretRef, provider.CredentialsRef)
+		}
+	}
+
+	if garden.Spec.VirtualCluster.ETCD != nil && garden.Spec.VirtualCluster.ETCD.Main != nil && garden.Spec.VirtualCluster.ETCD.Main.Backup != nil {
+		backup := garden.Spec.VirtualCluster.ETCD.Main.Backup
+		backup.CredentialsRef = credentialsRefFromSecretRef(backup.SecretRef, backup.CredentialsRef)
+	}
+
 	return nil
+}
+
+func credentialsRefFromSecretRef(secretRef *corev1.LocalObjectReference, credentialsRef *autoscalingv1.CrossVersionObjectReference) *autoscalingv1.CrossVersionObjectReference {
+	if credentialsRef != nil || secretRef == nil {
+		return credentialsRef
+	}
+
+	return &autoscalingv1.CrossVersionObjectReference{
+		APIVersion: corev1.SchemeGroupVersion.String(),
+		Kind:       "Secret",
+		Name:       secretRef.Name,
+	}
 }

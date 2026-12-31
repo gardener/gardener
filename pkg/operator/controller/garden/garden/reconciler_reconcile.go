@@ -1004,6 +1004,11 @@ func (r *Reconciler) deployEtcdMainBackupBucket(ctx context.Context, garden *ope
 		return err
 	}
 
+	secretName, err := credentialsSecretName(ctx, r.RuntimeClientSet.Client(), r.GardenNamespace, backup.SecretRef, backup.CredentialsRef)
+	if err != nil {
+		return err
+	}
+
 	_, err = controllerutils.GetAndCreateOrMergePatch(ctx, r.RuntimeClientSet.Client(), backupBucket, func() error {
 		metav1.SetMetaDataAnnotation(&backupBucket.ObjectMeta, v1beta1constants.GardenerOperation, v1beta1constants.GardenerOperationReconcile)
 		metav1.SetMetaDataAnnotation(&backupBucket.ObjectMeta, v1beta1constants.GardenerTimestamp, time.Now().UTC().Format(time.RFC3339Nano))
@@ -1016,7 +1021,7 @@ func (r *Reconciler) deployEtcdMainBackupBucket(ctx context.Context, garden *ope
 			},
 			Region: bucketRegion,
 			SecretRef: corev1.SecretReference{
-				Name:      backup.SecretRef.Name,
+				Name:      secretName,
 				Namespace: r.GardenNamespace,
 			},
 		}
@@ -1441,6 +1446,11 @@ func (r *Reconciler) reconcileDNSRecords(ctx context.Context, log logr.Logger, g
 		recordName := strings.ReplaceAll(strings.ReplaceAll(dnsName, ".", "-"), "*", "wildcard") + "-" + provider.Type
 		staleDNSRecordNames.Delete(recordName)
 
+		secretName, err := credentialsSecretName(ctx, r.RuntimeClientSet.Client(), r.GardenNamespace, provider.SecretRef, provider.CredentialsRef)
+		if err != nil {
+			return err
+		}
+
 		taskFns = append(taskFns, func(ctx context.Context) error {
 			return component.OpWait(dnsrecord.New(
 				log,
@@ -1454,7 +1464,7 @@ func (r *Reconciler) reconcileDNSRecords(ctx context.Context, log logr.Logger, g
 					RecordType:                   extensionsv1alpha1helper.GetDNSRecordType(istioIngressGatewayLoadBalancerAddress),
 					Type:                         provider.Type,
 					Class:                        new(extensionsv1alpha1.ExtensionClassGarden),
-					SecretName:                   provider.SecretRef.Name,
+					SecretName:                   secretName,
 					UseExistingSecret:            true,
 					ReconcileOnlyOnChangeOrError: true,
 				},

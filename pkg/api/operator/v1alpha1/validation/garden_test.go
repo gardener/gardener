@@ -6,6 +6,7 @@ package validation_test
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Masterminds/semver/v3"
@@ -66,8 +67,10 @@ var _ = Describe("Validation Tests", func() {
 							{
 								Name: "primary",
 								Type: "test",
-								SecretRef: corev1.LocalObjectReference{
-									Name: "test-secret",
+								CredentialsRef: &autoscalingv1.CrossVersionObjectReference{
+									APIVersion: "v1",
+									Kind:       "Secret",
+									Name:       "test-secret",
 								},
 							},
 						},
@@ -1563,14 +1566,83 @@ var _ = Describe("Validation Tests", func() {
 				})
 			})
 
+			Context("credentials", func() {
+				credentialsEntries := []TableEntry{
+					Entry("credentialsRef referencing a Secret", nil, &autoscalingv1.CrossVersionObjectReference{APIVersion: "v1", Kind: "Secret", Name: "foo"}, nil),
+					Entry("credentialsRef referencing a ServiceAccountExternalIdentity", nil, &autoscalingv1.CrossVersionObjectReference{APIVersion: "operator.gardener.cloud/v1alpha1", Kind: "ServiceAccountExternalIdentity", Name: "foo"}, nil),
+					Entry("secretRef and credentialsRef referencing the same Secret", &corev1.LocalObjectReference{Name: "foo"}, &autoscalingv1.CrossVersionObjectReference{APIVersion: "v1", Kind: "Secret", Name: "foo"}, nil),
+					Entry("neither secretRef nor credentialsRef", nil, nil, ConsistOf(
+						PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeRequired), "Field": HaveSuffix(".credentialsRef")})),
+					)),
+					Entry("only secretRef", &corev1.LocalObjectReference{Name: "foo"}, nil, ConsistOf(
+						PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeRequired), "Field": HaveSuffix(".credentialsRef")})),
+					)),
+					Entry("credentialsRef referencing an unsupported kind", nil, &autoscalingv1.CrossVersionObjectReference{APIVersion: "security.gardener.cloud/v1alpha1", Kind: "WorkloadIdentity", Name: "foo"}, ConsistOf(
+						PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeNotSupported), "Field": HaveSuffix(".credentialsRef")})),
+					)),
+					Entry("credentialsRef without name", nil, &autoscalingv1.CrossVersionObjectReference{APIVersion: "v1", Kind: "Secret"}, ConsistOf(
+						PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeRequired), "Field": HaveSuffix(".credentialsRef.name")})),
+						PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeInvalid), "Field": HaveSuffix(".credentialsRef.name")})),
+					)),
+					Entry("secretRef and credentialsRef referencing different Secrets", &corev1.LocalObjectReference{Name: "foo"}, &autoscalingv1.CrossVersionObjectReference{APIVersion: "v1", Kind: "Secret", Name: "bar"}, ConsistOf(
+						PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeForbidden), "Field": HaveSuffix(".secretRef")})),
+					)),
+					Entry("credentialsRef referencing a ServiceAccountExternalIdentity with a too long name", nil, &autoscalingv1.CrossVersionObjectReference{APIVersion: "operator.gardener.cloud/v1alpha1", Kind: "ServiceAccountExternalIdentity", Name: strings.Repeat("a", 220)}, ConsistOf(
+						PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeInvalid), "Field": HaveSuffix(".credentialsRef.name")})),
+					)),
+					Entry("secretRef and credentialsRef referencing a ServiceAccountExternalIdentity", &corev1.LocalObjectReference{Name: "foo"}, &autoscalingv1.CrossVersionObjectReference{APIVersion: "operator.gardener.cloud/v1alpha1", Kind: "ServiceAccountExternalIdentity", Name: "foo"}, ConsistOf(
+						PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeForbidden), "Field": HaveSuffix(".secretRef")})),
+					)),
+				}
+
+				DescribeTable("DNS providers",
+					func(secretRef *corev1.LocalObjectReference, credentialsRef *autoscalingv1.CrossVersionObjectReference, matcher gomegatypes.GomegaMatcher) {
+						garden.Spec.DNS.Providers[0].SecretRef = secretRef
+						garden.Spec.DNS.Providers[0].CredentialsRef = credentialsRef
+
+						errs := ValidateGarden(garden, extensions)
+						if matcher == nil {
+							Expect(errs).To(BeEmpty())
+							return
+						}
+						Expect(errs).To(matcher)
+						Expect(errs).To(HaveEach(PointTo(MatchFields(IgnoreExtras, Fields{"Field": HavePrefix("spec.dns.providers[0].")}))))
+					},
+					credentialsEntries,
+				)
+
+				DescribeTable("ETCD backup",
+					func(secretRef *corev1.LocalObjectReference, credentialsRef *autoscalingv1.CrossVersionObjectReference, matcher gomegatypes.GomegaMatcher) {
+						garden.Spec.VirtualCluster.ETCD = &operatorv1alpha1.ETCD{
+							Main: &operatorv1alpha1.ETCDMain{
+								Backup: &operatorv1alpha1.Backup{
+									Provider:       "foo-provider",
+									SecretRef:      secretRef,
+									CredentialsRef: credentialsRef,
+								},
+							},
+						}
+
+						errs := ValidateGarden(garden, extensions)
+						if matcher == nil {
+							Expect(errs).To(BeEmpty())
+							return
+						}
+						Expect(errs).To(matcher)
+						Expect(errs).To(HaveEach(PointTo(MatchFields(IgnoreExtras, Fields{"Field": HavePrefix("spec.virtualCluster.etcd.main.backup.")}))))
+					},
+					credentialsEntries,
+				)
+			})
+
 			Context("ETCD", func() {
 				It("should allow providerConfig even if bucket name is set", func() {
 					garden.Spec.VirtualCluster.ETCD = &operatorv1alpha1.ETCD{
 						Main: &operatorv1alpha1.ETCDMain{
 							Backup: &operatorv1alpha1.Backup{
-								BucketName: new("foo"),
-								Provider:   "foo-provider",
-								SecretRef:  corev1.LocalObjectReference{Name: "backup-secret"},
+								BucketName:     new("foo"),
+								Provider:       "foo-provider",
+								CredentialsRef: &autoscalingv1.CrossVersionObjectReference{APIVersion: "v1", Kind: "Secret", Name: "backup-secret"},
 								ProviderConfig: &runtime.RawExtension{
 									Raw: []byte(`{"foo":"bar"}`),
 								},
@@ -2981,9 +3053,9 @@ var _ = Describe("Validation Tests", func() {
 						oldGarden.Spec.VirtualCluster.ETCD = &operatorv1alpha1.ETCD{
 							Main: &operatorv1alpha1.ETCDMain{
 								Backup: &operatorv1alpha1.Backup{
-									Provider:   "foo-provider",
-									BucketName: oldBucketName,
-									SecretRef:  corev1.LocalObjectReference{Name: "backup-secret"},
+									Provider:       "foo-provider",
+									BucketName:     oldBucketName,
+									CredentialsRef: &autoscalingv1.CrossVersionObjectReference{APIVersion: "v1", Kind: "Secret", Name: "backup-secret"},
 								},
 							},
 						}
@@ -3123,20 +3195,20 @@ var _ = Describe("Validation Tests", func() {
 					oldGarden.Spec.VirtualCluster.ETCD = &operatorv1alpha1.ETCD{
 						Main: &operatorv1alpha1.ETCDMain{
 							Backup: &operatorv1alpha1.Backup{
-								Provider:   "foo-provider",
-								BucketName: new("foo-bucket"),
-								Region:     new("foo-region"),
-								SecretRef:  corev1.LocalObjectReference{Name: "backup-secret"},
+								Provider:       "foo-provider",
+								BucketName:     new("foo-bucket"),
+								Region:         new("foo-region"),
+								CredentialsRef: &autoscalingv1.CrossVersionObjectReference{APIVersion: "v1", Kind: "Secret", Name: "backup-secret"},
 							},
 						},
 					}
 					newGarden.Spec.VirtualCluster.ETCD = &operatorv1alpha1.ETCD{
 						Main: &operatorv1alpha1.ETCDMain{
 							Backup: &operatorv1alpha1.Backup{
-								Provider:   "bar-provider",
-								BucketName: new("bar-bucket"),
-								Region:     new("bar-region"),
-								SecretRef:  corev1.LocalObjectReference{Name: "backup-secret"},
+								Provider:       "bar-provider",
+								BucketName:     new("bar-bucket"),
+								Region:         new("bar-region"),
+								CredentialsRef: &autoscalingv1.CrossVersionObjectReference{APIVersion: "v1", Kind: "Secret", Name: "backup-secret"},
 							},
 						},
 					}

@@ -12,12 +12,14 @@ import (
 	"github.com/go-logr/logr"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/clock"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
 	"github.com/gardener/gardener/extensions/pkg/controller/backupbucket"
 	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
+	"github.com/gardener/gardener/pkg/provider-local/local"
 	kubernetesutils "github.com/gardener/gardener/pkg/utils/kubernetes"
 )
 
@@ -25,17 +27,23 @@ type actuator struct {
 	backupbucket.Actuator
 
 	client      client.Client
+	clock       clock.Clock
 	bbDirectory string
 }
 
 func newActuator(mgr manager.Manager, bbDirectory string) backupbucket.Actuator {
 	return &actuator{
 		client:      mgr.GetClient(),
+		clock:       clock.RealClock{},
 		bbDirectory: bbDirectory,
 	}
 }
 
 func (a *actuator) Reconcile(ctx context.Context, log logr.Logger, backupBucket *extensionsv1alpha1.BackupBucket) error {
+	if err := local.ValidateCredentials(ctx, a.client, backupBucket.Spec.SecretRef, a.clock.Now()); err != nil {
+		return err
+	}
+
 	var (
 		filePath             = filepath.Join(a.bbDirectory, backupBucket.Name)
 		fileMode os.FileMode = 0775

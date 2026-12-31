@@ -48,6 +48,10 @@ var _ = Describe("#ValidateOperatorConfiguration", func() {
 				NetworkPolicy: operatorconfigv1alpha1.NetworkPolicyControllerConfiguration{
 					ConcurrentSyncs: new(int32(5)),
 				},
+				ServiceAccountExternalIdentity: operatorconfigv1alpha1.ServiceAccountExternalIdentityControllerConfiguration{
+					ConcurrentSyncs:         new(int32(5)),
+					TokenExpirationDuration: &metav1.Duration{Duration: time.Hour},
+				},
 			},
 		}
 	})
@@ -242,6 +246,64 @@ var _ = Describe("#ValidateOperatorConfiguration", func() {
 						"Field": Equal("controllers.networkPolicy.additionalNamespaceSelectors[1].matchLabels"),
 					})),
 				))
+			})
+		})
+
+		Context("service account external identity", func() {
+			It("should return errors because concurrent syncs are <= 0", func() {
+				conf.Controllers.ServiceAccountExternalIdentity.ConcurrentSyncs = new(int32(0))
+
+				Expect(ValidateOperatorConfiguration(conf)).To(ConsistOf(
+					PointTo(MatchFields(IgnoreExtras, Fields{
+						"Type":  Equal(field.ErrorTypeInvalid),
+						"Field": Equal("controllers.serviceAccountExternalIdentity.concurrentSyncs"),
+					})),
+				))
+			})
+
+			It("should return errors because token expiration duration is nil", func() {
+				conf.Controllers.ServiceAccountExternalIdentity.TokenExpirationDuration = nil
+
+				Expect(ValidateOperatorConfiguration(conf)).To(ConsistOf(
+					PointTo(MatchFields(IgnoreExtras, Fields{
+						"Type":  Equal(field.ErrorTypeInvalid),
+						"Field": Equal("controllers.serviceAccountExternalIdentity.tokenExpirationDuration"),
+					})),
+				))
+			})
+
+			It("should return errors because token expiration duration is shorter than 10m", func() {
+				conf.Controllers.ServiceAccountExternalIdentity.TokenExpirationDuration = &metav1.Duration{Duration: 9 * time.Minute}
+
+				Expect(ValidateOperatorConfiguration(conf)).To(ConsistOf(
+					PointTo(MatchFields(IgnoreExtras, Fields{
+						"Type":  Equal(field.ErrorTypeInvalid),
+						"Field": Equal("controllers.serviceAccountExternalIdentity.tokenExpirationDuration"),
+					})),
+				))
+			})
+
+			It("should allow token expiration duration of exactly 10m", func() {
+				conf.Controllers.ServiceAccountExternalIdentity.TokenExpirationDuration = &metav1.Duration{Duration: 10 * time.Minute}
+
+				Expect(ValidateOperatorConfiguration(conf)).To(BeEmpty())
+			})
+
+			It("should return errors because token expiration duration is longer than 48h", func() {
+				conf.Controllers.ServiceAccountExternalIdentity.TokenExpirationDuration = &metav1.Duration{Duration: 49 * time.Hour}
+
+				Expect(ValidateOperatorConfiguration(conf)).To(ConsistOf(
+					PointTo(MatchFields(IgnoreExtras, Fields{
+						"Type":  Equal(field.ErrorTypeInvalid),
+						"Field": Equal("controllers.serviceAccountExternalIdentity.tokenExpirationDuration"),
+					})),
+				))
+			})
+
+			It("should allow token expiration duration of exactly 48h", func() {
+				conf.Controllers.ServiceAccountExternalIdentity.TokenExpirationDuration = &metav1.Duration{Duration: 48 * time.Hour}
+
+				Expect(ValidateOperatorConfiguration(conf)).To(BeEmpty())
 			})
 		})
 	})

@@ -64,6 +64,12 @@ Usually, this cluster is the `gardener-local` cluster created with `make kind-up
 In the dev-setup that `kubeconfig` as an admin kubeconfig, giving the controller full access.
 While this is certainly not recommended it is accepted to keep the local setup simpler.
 
+The `DNSRecord` and `BackupBucket` controllers do not need any credentials.
+Still, they verify that the referenced credentials secret exists.
+If it is a workload identity secret (labeled with `security.gardener.cloud/purpose=workload-identity-token-requestor` or `operator.gardener.cloud/purpose=service-account-external-identity-token-requestor`, see `workloadidentity.IsWorkloadIdentitySecret`), they verify that it contains a token which is not expired and whose audiences contain `provider-local`.
+The signature of the token is not verified since there is no external system trusting the token issuers in the local setup.
+This way, e2e tests cover that workload identity tokens are requested and passed to the extension properly.
+
 ### Controllers
 
 There are controllers for all resources in the `extensions.gardener.cloud/v1alpha1` API group except for `BackupBucket` and `BackupEntry`s.

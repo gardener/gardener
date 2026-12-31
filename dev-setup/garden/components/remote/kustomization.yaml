@@ -26,14 +26,4 @@ patches:
   target:
     kind: Garden
     name: local
-- patch: |-
-    - op: replace
-      path: /metadata/name
-      value: garden-dns-remote
-  target:
-    kind: Secret
-    name: garden-dns-local
-- path: secret-backup.yaml
-  target:
-    kind: Secret
-    name: virtual-garden-etcd-main-backup-local
+- path: serviceaccountexternalidentities.yaml

@@ -11,6 +11,7 @@ import (
 	. "github.com/onsi/gomega"
 	. "github.com/onsi/gomega/gstruct"
 	gomegatypes "github.com/onsi/gomega/types"
+	autoscalingv1 "k8s.io/api/autoscaling/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -844,4 +845,16 @@ var _ = Describe("helper", func() {
 			})
 		})
 	})
+
+	DescribeTable("#CredentialsSecretName",
+		func(secretRef *corev1.LocalObjectReference, credentialsRef *autoscalingv1.CrossVersionObjectReference, expected string) {
+			Expect(CredentialsSecretName(secretRef, credentialsRef)).To(Equal(expected))
+		},
+
+		Entry("no references", nil, nil, ""),
+		Entry("only secretRef", &corev1.LocalObjectReference{Name: "foo"}, nil, "foo"),
+		Entry("credentialsRef referencing a Secret", nil, &autoscalingv1.CrossVersionObjectReference{APIVersion: "v1", Kind: "Secret", Name: "foo"}, "foo"),
+		Entry("credentialsRef referencing a ServiceAccountExternalIdentity", nil, &autoscalingv1.CrossVersionObjectReference{APIVersion: "operator.gardener.cloud/v1alpha1", Kind: "ServiceAccountExternalIdentity", Name: "foo"}, "service-account-external-identity-foo"),
+		Entry("credentialsRef takes precedence over secretRef", &corev1.LocalObjectReference{Name: "foo"}, &autoscalingv1.CrossVersionObjectReference{APIVersion: "v1", Kind: "Secret", Name: "bar"}, "bar"),
+	)
 })
