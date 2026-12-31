@@ -50,7 +50,7 @@ func (r *reconciler) Reconcile(ctx context.Context, _ reconcile.Request) (reconc
 		},
 	}
 
-	op, err := controllerutils.CreateOrGetAndMergePatch(ctx, r.client, lease, func() error {
+	op, err := controllerutils.GetAndCreateOrMergePatch(ctx, r.client, lease, func() error {
 		lease.Spec = coordinationv1.LeaseSpec{
 			HolderIdentity:       &r.extensionName,
 			LeaseDurationSeconds: &r.renewIntervalSeconds,

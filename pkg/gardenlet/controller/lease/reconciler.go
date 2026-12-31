@@ -102,7 +102,7 @@ func (r *Reconciler) renewLease(ctx context.Context, obj client.Object) error {
 		return fmt.Errorf("failed determining group/version/kind for object: %w", err)
 	}
 
-	_, err = controllerutils.CreateOrGetAndMergePatch(ctx, r.GardenClient, lease, func() error {
+	_, err = controllerutils.GetAndCreateOrMergePatch(ctx, r.GardenClient, lease, func() error {
 		lease.OwnerReferences = []metav1.OwnerReference{{
 			APIVersion: gvk.GroupVersion().String(),
 			Kind:       gvk.Kind,
