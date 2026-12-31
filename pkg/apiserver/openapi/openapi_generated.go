@@ -11084,7 +11084,7 @@ func schema_pkg_apis_core_v1beta1_ShootStatus(ref common.ReferenceCallback) comm
 							},
 						},
 						SchemaProps: spec.SchemaProps{
-							Description: "List of addresses that are relevant to the shoot. These include the Kube API server address and also the service account issuer.",
+							Description: "List of addresses that are relevant to the shoot. These include the Kube API server address and also the service account issuer. Advertised Ingress endpoints follow, then VirtualService endpoints, each ordered by descending 'endpoint.shoot.gardener.cloud/priority' label, then by name.",
 							Type:        []string{"array"},
 							Items: &spec.SchemaOrArray{
 								Schema: &spec.Schema{

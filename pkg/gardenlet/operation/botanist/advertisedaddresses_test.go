@@ -426,6 +426,34 @@ var _ = Describe("AdvertisedAddresses", func() {
 				},
 			}))
 		})
+
+		It("orders endpoints by descending priority, then by name", func() {
+			for name, priority := range map[string]string{"a": "", "b": "1", "c": "3", "d": "not-a-number", "e": "3", "f": "2147483648", "g": "007"} {
+				Expect(botanist.SeedClientSet.Client().Create(ctx, &networkingv1.Ingress{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      name,
+						Namespace: shootNamespace.Name,
+						Labels: map[string]string{
+							v1beta1constants.LabelShootEndpointAdvertise: "true",
+							v1beta1constants.LabelShootEndpointPriority:  priority,
+						},
+					},
+					Spec: networkingv1.IngressSpec{TLS: []networkingv1.IngressTLS{{Hosts: []string{name + ".example.org"}}}},
+				})).To(Succeed())
+			}
+
+			items, err := botanist.GetIngressAdvertisedEndpoints(ctx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(items).To(HaveExactElements(
+				HaveField("Name", "ingress/g/0/0"),
+				HaveField("Name", "ingress/c/0/0"),
+				HaveField("Name", "ingress/e/0/0"),
+				HaveField("Name", "ingress/b/0/0"),
+				HaveField("Name", "ingress/a/0/0"),
+				HaveField("Name", "ingress/d/0/0"),
+				HaveField("Name", "ingress/f/0/0"),
+			))
+		})
 	})
 
 	Describe("#GetVirtualServiceAdvertisedEndpoints", func() {
@@ -565,6 +593,34 @@ var _ = Describe("AdvertisedAddresses", func() {
 					Application: new("victoria-metrics--victoria-logs"),
 				},
 			}))
+		})
+
+		It("orders endpoints by descending priority, then by name", func() {
+			for name, priority := range map[string]string{"a": "", "b": "1", "c": "3", "d": "not-a-number", "e": "3", "f": "2147483648", "g": "007"} {
+				Expect(botanist.SeedClientSet.Client().Create(ctx, &istionetworkingv1beta1.VirtualService{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      name,
+						Namespace: shootNamespace.Name,
+						Labels: map[string]string{
+							v1beta1constants.LabelShootEndpointAdvertise: "true",
+							v1beta1constants.LabelShootEndpointPriority:  priority,
+						},
+					},
+					Spec: istioapinetworkingv1beta1.VirtualService{Hosts: []string{name + ".example.org"}},
+				})).To(Succeed())
+			}
+
+			items, err := botanist.GetVirtualServiceAdvertisedEndpoints(ctx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(items).To(HaveExactElements(
+				HaveField("Name", "virtualservice/g/0"),
+				HaveField("Name", "virtualservice/c/0"),
+				HaveField("Name", "virtualservice/e/0"),
+				HaveField("Name", "virtualservice/b/0"),
+				HaveField("Name", "virtualservice/a/0"),
+				HaveField("Name", "virtualservice/d/0"),
+				HaveField("Name", "virtualservice/f/0"),
+			))
 		})
 	})
 })
