@@ -4523,6 +4523,7 @@ func (in *NamespacedCloudProfileSpec) DeepCopy() *NamespacedCloudProfileSpec {
 func (in *NamespacedCloudProfileStatus) DeepCopyInto(out *NamespacedCloudProfileStatus) {
 	*out = *in
 	in.CloudProfileSpec.DeepCopyInto(&out.CloudProfileSpec)
+	in.CloudProfileStatus.DeepCopyInto(&out.CloudProfileStatus)
 	return
 }
 

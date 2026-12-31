@@ -1000,6 +1000,202 @@ var _ = DescribeTableSubtree("NamespacedCloudProfile controller tests", func(isC
 			}).Should(Succeed())
 		})
 
+		Context("reconciling effective CloudProfileStatus", func() {
+			It("should persist and update CloudProfileStatus on parent CloudProfile and NamespacedCloudProfile changes", func() {
+				By("Verify initial effective CloudProfileStatus persisted after creation")
+				Expect(namespacedCloudProfile.Status.CloudProfileStatus.Kubernetes).To(Equal(&gardencorev1beta1.KubernetesStatus{
+					Versions: []gardencorev1beta1.ExpirableVersionStatus{
+						{Version: "1.3.0", Classification: gardencorev1beta1.ClassificationSupported},
+						{Version: "1.2.3", Classification: gardencorev1beta1.ClassificationSupported},
+					},
+				}))
+				Expect(namespacedCloudProfile.Status.CloudProfileStatus.MachineImages).To(ConsistOf(
+					gardencorev1beta1.MachineImageStatus{
+						Name: "some-image",
+						Versions: []gardencorev1beta1.ExpirableVersionStatus{
+							{Version: "4.5.6", Classification: gardencorev1beta1.ClassificationSupported},
+							{Version: "7.8.9", Classification: gardencorev1beta1.ClassificationSupported},
+						},
+					},
+					gardencorev1beta1.MachineImageStatus{
+						Name: "custom-image",
+						Versions: []gardencorev1beta1.ExpirableVersionStatus{
+							{Version: "1.1.2", Classification: gardencorev1beta1.ClassificationSupported},
+						},
+					},
+				))
+
+				var (
+					now    = time.Now().Truncate(time.Second)
+					past   = &metav1.Time{Time: now.Add(-24 * time.Hour)}
+					future = &metav1.Time{Time: now.Add(24 * time.Hour)}
+				)
+
+				By("Update parent CloudProfile with lifecycle classifications")
+				Eventually(func() error {
+					if err := testClient.Get(ctx, client.ObjectKeyFromObject(parentCloudProfile), parentCloudProfile); err != nil {
+						return err
+					}
+					parentCloudProfile.Spec.Kubernetes.Versions = []gardencorev1beta1.ExpirableVersion{
+						{Version: "1.3.0"},
+						{
+							Version: "1.2.3",
+							Lifecycle: []gardencorev1beta1.LifecycleStage{
+								{Classification: gardencorev1beta1.ClassificationPreview, StartTime: past},
+								{Classification: gardencorev1beta1.ClassificationSupported, StartTime: future},
+							},
+						},
+					}
+					parentCloudProfile.Spec.MachineImages = []gardencorev1beta1.MachineImage{{
+						Name: "some-image",
+						Versions: []gardencorev1beta1.MachineImageVersion{{
+							ExpirableVersion: gardencorev1beta1.ExpirableVersion{
+								Version: "4.5.6",
+								Lifecycle: []gardencorev1beta1.LifecycleStage{
+									{Classification: gardencorev1beta1.ClassificationPreview, StartTime: past},
+									{Classification: gardencorev1beta1.ClassificationSupported, StartTime: future},
+								},
+							},
+							CRI:               []gardencorev1beta1.CRI{{Name: "containerd"}},
+							Architectures:     []string{"amd64"},
+							CapabilityFlavors: imageFlavors,
+						}},
+					}}
+					return testClient.Update(ctx, parentCloudProfile)
+				}).Should(Succeed())
+
+				By("Ensure persisted CloudProfileStatus reflects parent CloudProfile updates")
+				Eventually(func(g Gomega) {
+					g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(namespacedCloudProfile), namespacedCloudProfile)).To(Succeed())
+					g.Expect(namespacedCloudProfile.Status.CloudProfileStatus.Kubernetes).To(Equal(&gardencorev1beta1.KubernetesStatus{
+						Versions: []gardencorev1beta1.ExpirableVersionStatus{
+							{Version: "1.3.0", Classification: gardencorev1beta1.ClassificationSupported},
+							{Version: "1.2.3", Classification: gardencorev1beta1.ClassificationPreview},
+						},
+					}))
+					g.Expect(namespacedCloudProfile.Status.CloudProfileStatus.MachineImages).To(ContainElement(gardencorev1beta1.MachineImageStatus{
+						Name: "some-image",
+						Versions: []gardencorev1beta1.ExpirableVersionStatus{
+							{Version: "4.5.6", Classification: gardencorev1beta1.ClassificationPreview},
+							{Version: "7.8.9", Classification: gardencorev1beta1.ClassificationSupported},
+						},
+					}))
+				}).Should(Succeed())
+
+				By("Override version lifecycles in NamespacedCloudProfile")
+				Eventually(func() error {
+					if err := testClient.Get(ctx, client.ObjectKeyFromObject(namespacedCloudProfile), namespacedCloudProfile); err != nil {
+						return err
+					}
+					namespacedCloudProfile.Spec.Kubernetes = &gardencorev1beta1.KubernetesSettings{
+						Versions: []gardencorev1beta1.ExpirableVersion{{
+							Version: "1.2.3",
+							Lifecycle: []gardencorev1beta1.LifecycleStage{
+								{Classification: gardencorev1beta1.ClassificationDeprecated, StartTime: past},
+							},
+						}},
+					}
+					namespacedCloudProfile.Spec.MachineImages = []gardencorev1beta1.MachineImage{{
+						Name: "some-image",
+						Versions: []gardencorev1beta1.MachineImageVersion{{
+							ExpirableVersion: gardencorev1beta1.ExpirableVersion{
+								Version: "4.5.6",
+								Lifecycle: []gardencorev1beta1.LifecycleStage{
+									{Classification: gardencorev1beta1.ClassificationDeprecated, StartTime: past},
+								},
+							},
+						}},
+					}}
+					return testClient.Update(ctx, namespacedCloudProfile)
+				}).Should(Succeed())
+
+				By("Ensure persisted CloudProfileStatus reflects NamespacedCloudProfile overrides")
+				Eventually(func(g Gomega) {
+					g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(namespacedCloudProfile), namespacedCloudProfile)).To(Succeed())
+					g.Expect(namespacedCloudProfile.Status.CloudProfileStatus.Kubernetes).To(Equal(&gardencorev1beta1.KubernetesStatus{
+						Versions: []gardencorev1beta1.ExpirableVersionStatus{
+							{Version: "1.3.0", Classification: gardencorev1beta1.ClassificationSupported},
+							{Version: "1.2.3", Classification: gardencorev1beta1.ClassificationDeprecated},
+						},
+					}))
+					g.Expect(namespacedCloudProfile.Status.CloudProfileStatus.MachineImages).To(Equal([]gardencorev1beta1.MachineImageStatus{{
+						Name: "some-image",
+						Versions: []gardencorev1beta1.ExpirableVersionStatus{
+							{Version: "4.5.6", Classification: gardencorev1beta1.ClassificationDeprecated},
+						},
+					}}))
+				}).Should(Succeed())
+			})
+
+			It("should requeue and update CloudProfileStatus when an overridden transition timestamp is reached", func() {
+				transitionTime := &metav1.Time{Time: time.Now().Truncate(time.Second).Add(4 * time.Second)}
+
+				By("Update NamespacedCloudProfile with upcoming overridden transition timestamps")
+				Eventually(func() error {
+					if err := testClient.Get(ctx, client.ObjectKeyFromObject(namespacedCloudProfile), namespacedCloudProfile); err != nil {
+						return err
+					}
+					namespacedCloudProfile.Spec.Kubernetes = &gardencorev1beta1.KubernetesSettings{
+						Versions: []gardencorev1beta1.ExpirableVersion{{
+							Version: "1.2.3",
+							Lifecycle: []gardencorev1beta1.LifecycleStage{
+								{Classification: gardencorev1beta1.ClassificationSupported},
+								{Classification: gardencorev1beta1.ClassificationDeprecated, StartTime: transitionTime},
+							},
+						}},
+					}
+					namespacedCloudProfile.Spec.MachineImages = []gardencorev1beta1.MachineImage{{
+						Name: "some-image",
+						Versions: []gardencorev1beta1.MachineImageVersion{{
+							ExpirableVersion: gardencorev1beta1.ExpirableVersion{
+								Version: "4.5.6",
+								Lifecycle: []gardencorev1beta1.LifecycleStage{
+									{Classification: gardencorev1beta1.ClassificationSupported},
+									{Classification: gardencorev1beta1.ClassificationDeprecated, StartTime: transitionTime},
+								},
+							},
+						}},
+					}}
+					return testClient.Update(ctx, namespacedCloudProfile)
+				}).Should(Succeed())
+
+				By("Verify pre-transition CloudProfileStatus is persisted as supported")
+				Eventually(func(g Gomega) {
+					g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(namespacedCloudProfile), namespacedCloudProfile)).To(Succeed())
+					g.Expect(namespacedCloudProfile.Status.ObservedGeneration).To(Equal(namespacedCloudProfile.Generation))
+					g.Expect(namespacedCloudProfile.Status.CloudProfileStatus.Kubernetes).To(Equal(&gardencorev1beta1.KubernetesStatus{
+						Versions: []gardencorev1beta1.ExpirableVersionStatus{
+							{Version: "1.3.0", Classification: gardencorev1beta1.ClassificationSupported},
+							{Version: "1.2.3", Classification: gardencorev1beta1.ClassificationSupported},
+						},
+					}))
+					g.Expect(namespacedCloudProfile.Status.CloudProfileStatus.MachineImages).To(Equal([]gardencorev1beta1.MachineImageStatus{{
+						Name: "some-image",
+						Versions: []gardencorev1beta1.ExpirableVersionStatus{
+							{Version: "4.5.6", Classification: gardencorev1beta1.ClassificationSupported},
+						},
+					}}))
+				}).Should(Succeed())
+
+				By("Verify CloudProfileStatus transitions to deprecated automatically once transitionTime passes")
+				Eventually(func(g Gomega) {
+					g.Expect(testClient.Get(ctx, client.ObjectKeyFromObject(namespacedCloudProfile), namespacedCloudProfile)).To(Succeed())
+					g.Expect(namespacedCloudProfile.Status.CloudProfileStatus.Kubernetes).To(Equal(&gardencorev1beta1.KubernetesStatus{
+						Versions: []gardencorev1beta1.ExpirableVersionStatus{
+							{Version: "1.3.0", Classification: gardencorev1beta1.ClassificationSupported},
+							{Version: "1.2.3", Classification: gardencorev1beta1.ClassificationDeprecated},
+						},
+					}))
+					g.Expect(namespacedCloudProfile.Status.CloudProfileStatus.MachineImages).To(Equal([]gardencorev1beta1.MachineImageStatus{{
+						Name: "some-image",
+						Versions: []gardencorev1beta1.ExpirableVersionStatus{
+							{Version: "4.5.6", Classification: gardencorev1beta1.ClassificationDeprecated},
+						},
+					}}))
+				}).WithTimeout(10 * time.Second).Should(Succeed())
+			})
+		})
+
 		Context("limits.maxNodesTotal", func() {
 			It("should update the NamespacedCloudProfile status if the parent CloudProfile sets a limit", func() {
 				Expect(namespacedCloudProfile.Status.CloudProfileSpec.Limits).To(BeNil())

@@ -46,15 +46,12 @@ func ToLifecycleStages(version core.ExpirableVersion) []core.LifecycleStage {
 	return stages
 }
 
-// CurrentLifecycleClassification returns the current Lifecycle Classification of the given version.
-// An empty Classification is interpreted as supported. If the version is expired, it returns ClassificationExpired.
-func CurrentLifecycleClassification(version core.ExpirableVersion) core.VersionClassification {
+// CurrentLifecycleClassificationAt returns the lifecycle classification of the given version at the specified time.
+// An empty classification is interpreted as supported. If the version is expired, it returns ClassificationExpired.
+func CurrentLifecycleClassificationAt(version core.ExpirableVersion, now time.Time) core.VersionClassification {
 	lifecycle := ToLifecycleStages(version)
 
-	var (
-		currentTime           = time.Now()
-		currentClassification = core.ClassificationUnavailable
-	)
+	currentClassification := core.ClassificationUnavailable
 
 	for _, stage := range lifecycle {
 		startTime := time.Time{}
@@ -62,12 +59,18 @@ func CurrentLifecycleClassification(version core.ExpirableVersion) core.VersionC
 			startTime = stage.StartTime.Time
 		}
 
-		if startTime.Before(currentTime) {
+		if !startTime.After(now) {
 			currentClassification = stage.Classification
 		}
 	}
 
 	return currentClassification
+}
+
+// CurrentLifecycleClassification returns the current lifecycle classification of the given version.
+// An empty classification is interpreted as supported. If the version is expired, it returns ClassificationExpired.
+func CurrentLifecycleClassification(version core.ExpirableVersion) core.VersionClassification {
+	return CurrentLifecycleClassificationAt(version, time.Now())
 }
 
 // FindNewlyUnavailableExpirableVersions returns the versions that transition from any other classification

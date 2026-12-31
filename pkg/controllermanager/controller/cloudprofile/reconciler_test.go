@@ -45,7 +45,7 @@ var _ = Describe("Reconciler", func() {
 	BeforeEach(func() {
 		cloudProfileName = "test-cloudprofile"
 		fakeErr = errors.New("fake err")
-		fakeClock = testclock.NewFakeClock(time.Now())
+		fakeClock = testclock.NewFakeClock(time.Now().Truncate(time.Second))
 
 		fakeClient = fakeclient.NewClientBuilder().
 			WithScheme(kubernetes.GardenScheme).
@@ -230,7 +230,6 @@ var _ = Describe("Reconciler", func() {
 
 		BeforeEach(func() {
 			now = fakeClock.Now()
-			future = &metav1.Time{Time: now.Add(24 * time.Hour)}
 			past = &metav1.Time{Time: now.Add(-24 * time.Hour)}
 			future = &metav1.Time{Time: now.Add(24 * time.Hour)}
 			moreFuture = &metav1.Time{Time: now.Add(48 * time.Hour)}
@@ -266,6 +265,27 @@ var _ = Describe("Reconciler", func() {
 			}
 
 			result := testStatus(wantStatus)
+			Expect(result.RequeueAfter).To(BeNumerically("~", future.Sub(now), time.Second))
+		})
+
+		It("should reconcile machine image classifications and an unavailable future version", func() {
+			cloudProfile.Spec.MachineImages = []gardencorev1beta1.MachineImage{{
+				Name: "image-a",
+				Versions: []gardencorev1beta1.MachineImageVersion{
+					{ExpirableVersion: gardencorev1beta1.ExpirableVersion{Version: "1.0", ExpirationDate: past}},
+					{ExpirableVersion: gardencorev1beta1.ExpirableVersion{Version: "2.0", Lifecycle: []gardencorev1beta1.LifecycleStage{{Classification: gardencorev1beta1.ClassificationPreview, StartTime: future}}}},
+				},
+			}}
+
+			result := testStatus(gardencorev1beta1.CloudProfileStatus{
+				MachineImages: []gardencorev1beta1.MachineImageStatus{{
+					Name: "image-a",
+					Versions: []gardencorev1beta1.ExpirableVersionStatus{
+						{Version: "1.0", Classification: gardencorev1beta1.ClassificationExpired},
+						{Version: "2.0", Classification: gardencorev1beta1.ClassificationUnavailable},
+					},
+				}},
+			})
 			Expect(result.RequeueAfter).To(BeNumerically("~", future.Sub(now), time.Second))
 		})
 
@@ -345,7 +365,7 @@ var _ = Describe("Reconciler", func() {
 							StartTime:      future,
 						},
 						{
-							Classification: gardencorev1beta1.ClassificationPreview,
+							Classification: gardencorev1beta1.ClassificationDeprecated,
 							StartTime:      moreFuture,
 						},
 					},
@@ -392,6 +412,58 @@ var _ = Describe("Reconciler", func() {
 
 			result := testStatus(wantStatus)
 			Expect(result.RequeueAfter).To(BeZero())
+		})
+
+		It("should transition status and advance requeue when the clock reaches each stage startTime", func() {
+			cloudProfile.Spec.Kubernetes.Versions = []gardencorev1beta1.ExpirableVersion{
+				{
+					Version: "1.28.2",
+					Lifecycle: []gardencorev1beta1.LifecycleStage{
+						{
+							Classification: gardencorev1beta1.ClassificationPreview,
+							StartTime:      past,
+						},
+						{
+							Classification: gardencorev1beta1.ClassificationSupported,
+							StartTime:      future,
+						},
+						{
+							Classification: gardencorev1beta1.ClassificationDeprecated,
+							StartTime:      moreFuture,
+						},
+					},
+				},
+			}
+
+			result := testStatus(gardencorev1beta1.CloudProfileStatus{
+				Kubernetes: &gardencorev1beta1.KubernetesStatus{
+					Versions: []gardencorev1beta1.ExpirableVersionStatus{
+						{Version: "1.28.2", Classification: gardencorev1beta1.ClassificationPreview},
+					},
+				},
+			})
+			Expect(result.RequeueAfter).To(Equal(future.Sub(now)))
+
+			fakeClock.Step(24 * time.Hour)
+			result, err := reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: cloudProfileName}})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(result.RequeueAfter).To(Equal(moreFuture.Sub(future.Time)))
+
+			got := &gardencorev1beta1.CloudProfile{}
+			Expect(fakeClient.Get(ctx, client.ObjectKey{Name: cloudProfileName}, got)).To(Succeed())
+			Expect(got.Status.Kubernetes.Versions).To(Equal([]gardencorev1beta1.ExpirableVersionStatus{
+				{Version: "1.28.2", Classification: gardencorev1beta1.ClassificationSupported},
+			}))
+
+			fakeClock.Step(24 * time.Hour)
+			result, err = reconciler.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: cloudProfileName}})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(result.RequeueAfter).To(BeZero())
+
+			Expect(fakeClient.Get(ctx, client.ObjectKey{Name: cloudProfileName}, got)).To(Succeed())
+			Expect(got.Status.Kubernetes.Versions).To(Equal([]gardencorev1beta1.ExpirableVersionStatus{
+				{Version: "1.28.2", Classification: gardencorev1beta1.ClassificationDeprecated},
+			}))
 		})
 	})
 })
