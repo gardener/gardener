@@ -33,7 +33,8 @@ var _ = Describe("Infrastructure validation tests", func() {
 				},
 				Region: "region",
 				SecretRef: corev1.SecretReference{
-					Name: "test",
+					Name:      "test",
+					Namespace: "test-namespace",
 				},
 				SSHPublicKey: []byte("key"),
 			},
@@ -59,6 +60,9 @@ var _ = Describe("Infrastructure validation tests", func() {
 			})), PointTo(MatchFields(IgnoreExtras, Fields{
 				"Type":  Equal(field.ErrorTypeRequired),
 				"Field": Equal("spec.secretRef.name"),
+			})), PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":  Equal(field.ErrorTypeRequired),
+				"Field": Equal("spec.secretRef.namespace"),
 			}))))
 		})
 
@@ -66,6 +70,28 @@ var _ = Describe("Infrastructure validation tests", func() {
 			errorList := ValidateInfrastructure(infra)
 
 			Expect(errorList).To(BeEmpty())
+		})
+
+		It("should forbid an empty secretRef namespace", func() {
+			infra.Spec.SecretRef.Namespace = ""
+
+			errorList := ValidateInfrastructure(infra)
+
+			Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":  Equal(field.ErrorTypeRequired),
+				"Field": Equal("spec.secretRef.namespace"),
+			}))))
+		})
+
+		It("should forbid the secretRef namespace to not match the Infrastructure namespace", func() {
+			infra.Spec.SecretRef.Namespace = "some-other-namespace"
+
+			errorList := ValidateInfrastructure(infra)
+
+			Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":  Equal(field.ErrorTypeInvalid),
+				"Field": Equal("spec.secretRef.namespace"),
+			}))))
 		})
 	})
 
@@ -101,6 +127,28 @@ var _ = Describe("Infrastructure validation tests", func() {
 				"Type":  Equal(field.ErrorTypeInvalid),
 				"Field": Equal("spec.region"),
 			}))))
+		})
+
+		It("should prevent updating the secretRef namespace to a different namespace", func() {
+			newInfrastructure := prepareInfrastructureForUpdate(infra)
+			newInfrastructure.Spec.SecretRef.Namespace = "some-other-namespace"
+
+			errorList := ValidateInfrastructureUpdate(newInfrastructure, infra)
+
+			Expect(errorList).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":  Equal(field.ErrorTypeInvalid),
+				"Field": Equal("spec.secretRef.namespace"),
+			}))))
+		})
+
+		It("should allow updating the secretRef namespace to match the Infrastructure namespace", func() {
+			infra.Spec.SecretRef.Namespace = "some-other-namespace"
+			newInfrastructure := prepareInfrastructureForUpdate(infra)
+			newInfrastructure.Spec.SecretRef.Namespace = infra.Namespace
+
+			errorList := ValidateInfrastructureUpdate(newInfrastructure, infra)
+
+			Expect(errorList).To(BeEmpty())
 		})
 
 		It("should allow updating the name of the referenced secret, the provider config, or the ssh public key", func() {

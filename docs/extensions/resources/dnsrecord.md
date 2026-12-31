@@ -50,7 +50,7 @@ As part of the shoot flow, Gardener will create a number of `DNSRecord` resource
 These resources contain the following information:
 
 * The DNS provider type (e.g., `aws-route53`, `google-clouddns`, ...)
-* A reference to a `Secret` object that contains the provider-specific credentials used to communicate with the provider's API.
+* A reference to a `Secret` object in the same namespace that contains the provider-specific credentials used to communicate with the provider's API.
 * The fully qualified domain name (FQDN) of the DNS record, e.g. "api.\<shoot domain\>".
 * The DNS record type, one of `A`, `AAAA`, `CNAME`, or `TXT`.
 * The DNS record values, that is a list of IP addresses for A records, a single hostname for CNAME records, or a list of texts for TXT records.
@@ -78,7 +78,7 @@ apiVersion: extensions.gardener.cloud/v1alpha1
 kind: DNSRecord
 metadata:
   name: dnsrecord-external
-  namespace: default
+  namespace: shoot--foo--bar
 spec:
   type: aws-route53
   secretRef:

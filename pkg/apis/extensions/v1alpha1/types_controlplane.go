@@ -74,6 +74,7 @@ type ControlPlaneSpec struct {
 	// +required
 	Region string `json:"region"`
 	// SecretRef is a reference to a secret that contains the cloud provider specific credentials.
+	// The referenced secret must be in the same namespace as the ControlPlane.
 	// +required
 	SecretRef corev1.SecretReference `json:"secretRef"`
 }

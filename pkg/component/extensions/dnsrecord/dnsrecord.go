@@ -339,6 +339,7 @@ func (d *dnsRecord) SetValues(values []string) {
 
 func (d *dnsRecord) valuesDontMatchDNSRecord() bool {
 	return d.values.SecretName != d.dnsRecord.Spec.SecretRef.Name ||
+		d.values.Namespace != d.dnsRecord.Spec.SecretRef.Namespace ||
 		!ptr.Equal(d.values.Zone, d.dnsRecord.Spec.Zone) ||
 		!reflect.DeepEqual(d.values.Values, d.dnsRecord.Spec.Values) ||
 		!ptr.Equal(d.values.TTL, d.dnsRecord.Spec.TTL)

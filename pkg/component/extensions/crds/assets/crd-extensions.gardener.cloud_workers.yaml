@@ -738,8 +738,9 @@ spec:
                   should be deployed to. This field is immutable.
                 type: string
               secretRef:
-                description: SecretRef is a reference to a secret that contains the
-                  cloud provider specific credentials.
+                description: |-
+                  SecretRef is a reference to a secret that contains the cloud provider specific credentials.
+                  The referenced secret must be in the same namespace as the Worker.
                 properties:
                   name:
                     description: name is unique within a namespace to reference a

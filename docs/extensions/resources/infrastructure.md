@@ -44,7 +44,7 @@ spec:
       workers: 10.250.0.0/19
 ```
 
-The `.spec.secretRef` contains a reference to the provider secret pointing to the account that shall be used to create the needed resources.
+The `.spec.secretRef` contains a reference to the provider secret in the same namespace pointing to the account that shall be used to create the needed resources.
 However, the most important section is the `.spec.providerConfig`.
 It contains an embedded declaration of the provider specific configuration for the infrastructure (that cannot be known by Gardener itself).
 You are responsible for designing how this configuration looks like.

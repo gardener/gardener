@@ -1897,7 +1897,7 @@ string
 </em>
 </td>
 <td>
-<p>SecretRef is a reference to a secret that contains the cloud provider specific credentials.</p>
+<p>SecretRef is a reference to a secret that contains the cloud provider specific credentials.<br />The referenced secret must be in the same namespace as the ControlPlane.</p>
 </td>
 </tr>
 
@@ -2185,7 +2185,7 @@ string
 </em>
 </td>
 <td>
-<p>SecretRef is a reference to a secret that contains the cloud provider specific credentials.</p>
+<p>SecretRef is a reference to a secret that contains the cloud provider specific credentials.<br />The referenced secret must be in the same namespace as the DNSRecord.</p>
 </td>
 </tr>
 <tr>
@@ -3585,7 +3585,7 @@ string
 </em>
 </td>
 <td>
-<p>SecretRef is a reference to a secret that contains the cloud provider credentials.</p>
+<p>SecretRef is a reference to a secret that contains the cloud provider credentials.<br />The referenced secret must be in the same namespace as the Infrastructure.</p>
 </td>
 </tr>
 <tr>
@@ -5847,7 +5847,7 @@ string
 </em>
 </td>
 <td>
-<p>SecretRef is a reference to a secret that contains the cloud provider specific credentials.</p>
+<p>SecretRef is a reference to a secret that contains the cloud provider specific credentials.<br />The referenced secret must be in the same namespace as the Worker.</p>
 </td>
 </tr>
 <tr>
