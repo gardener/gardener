@@ -7,6 +7,7 @@ package quota
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -75,9 +76,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 		}
 	}
 
+	var expirationTimes []time.Time
+
 	// If the Shoot has no Quotas referenced (anymore) or if the referenced Quotas does not have a clusterLifetime,
-	// then we will not check for cluster lifetime expiration, even if the Shoot has a clusterLifetime timestamp already
-	// annotated.
+	// then we will not check for quota-based lifetime expiration, even if the Shoot has a clusterLifetime timestamp
+	// already annotated.
 	if clusterLifeTime == nil {
 		if metav1.HasAnnotation(shoot.ObjectMeta, v1beta1constants.ShootExpirationTimestamp) {
 			log.Info("Removing expiration timestamp annotation")
@@ -88,27 +91,42 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 				return reconcile.Result{}, err
 			}
 		}
+	} else {
+		expirationTime, exist := shoot.Annotations[v1beta1constants.ShootExpirationTimestamp]
+		if !exist {
+			expirationTime = shoot.CreationTimestamp.Add(time.Duration(*clusterLifeTime*24) * time.Hour).Format(time.RFC3339)
+			log.Info("Setting expiration timestamp annotation", "expirationTime", expirationTime)
+
+			patch := client.MergeFrom(shoot.DeepCopy())
+			metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, v1beta1constants.ShootExpirationTimestamp, expirationTime)
+			if err := r.Client.Patch(ctx, shoot, patch); err != nil {
+				return reconcile.Result{}, err
+			}
+		}
+
+		expirationTimeParsed, err := time.Parse(time.RFC3339, expirationTime)
+		if err != nil {
+			return reconcile.Result{}, err
+		}
+		expirationTimes = append(expirationTimes, expirationTimeParsed)
+	}
+
+	if deleteAfter, ok := shoot.Annotations[v1beta1constants.ShootDeleteAfter]; ok {
+		deleteAfterParsed, err := time.Parse(time.RFC3339, deleteAfter)
+		if err != nil {
+			return reconcile.Result{}, fmt.Errorf("error parsing delete-after annotation: %w", err)
+		}
+		expirationTimes = append(expirationTimes, deleteAfterParsed)
+	}
+
+	if len(expirationTimes) == 0 {
 		return reconcile.Result{RequeueAfter: r.Config.SyncPeriod.Duration}, nil
 	}
 
-	expirationTime, exist := shoot.Annotations[v1beta1constants.ShootExpirationTimestamp]
-	if !exist {
-		expirationTime = shoot.CreationTimestamp.Add(time.Duration(*clusterLifeTime*24) * time.Hour).Format(time.RFC3339)
-		log.Info("Setting expiration timestamp annotation", "expirationTime", expirationTime)
+	expirationTime := slices.MinFunc(expirationTimes, time.Time.Compare)
+	now := r.Clock.Now()
 
-		patch := client.MergeFrom(shoot.DeepCopy())
-		metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, v1beta1constants.ShootExpirationTimestamp, expirationTime)
-		if err := r.Client.Patch(ctx, shoot, patch); err != nil {
-			return reconcile.Result{}, err
-		}
-	}
-
-	expirationTimeParsed, err := time.Parse(time.RFC3339, expirationTime)
-	if err != nil {
-		return reconcile.Result{}, err
-	}
-
-	if r.Clock.Now().UTC().After(expirationTimeParsed.UTC()) {
+	if !now.Before(expirationTime) {
 		log.Info("Shoot cluster lifetime expired, deleting Shoot", "expirationTime", expirationTime)
 
 		// We have to annotate the Shoot to confirm the deletion.
@@ -123,5 +141,5 @@ func (r *Reconciler) Reconcile(ctx context.Context, request reconcile.Request) (
 		return reconcile.Result{}, client.IgnoreNotFound(r.Client.Delete(ctx, shoot))
 	}
 
-	return reconcile.Result{RequeueAfter: r.Config.SyncPeriod.Duration}, nil
+	return reconcile.Result{RequeueAfter: min(expirationTime.Sub(now), r.Config.SyncPeriod.Duration)}, nil
 }

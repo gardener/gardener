@@ -221,3 +221,5 @@ It confirms deletion and deletes expired `Shoot`s during reconciliation, so dele
 Changing a `Quota`'s lifetime does not reset an existing expiration timestamp.
 An authorized update to the expiration annotation must use an [RFC 3339](https://www.rfc-editor.org/info/rfc3339/) timestamp; admission permits an extension only up to the current time plus the shortest configured lifetime.
 If all referenced lifetime constraints are removed, the controller removes the expiration annotation and stops deleting the `Shoot` based on quota lifetime.
+
+Independently of quotas, a `Shoot` can also be scheduled for deletion via the `shoot.gardener.cloud/delete-after` annotation; the earlier of both timestamps wins. See [Scheduled Deletion](../shoot-operations/shoot_operations.md#scheduled-deletion).
