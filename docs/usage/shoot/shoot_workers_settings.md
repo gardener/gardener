@@ -30,7 +30,11 @@ spec:
 
 `sysctls` is a map of kernel settings that is applied to all worker pools, so the same settings do not have to be repeated in every `.spec.provider.workers[].sysctls` entry.
 
-A worker pool can still define its own `.spec.provider.workers[].sysctls`. If it does, the per-pool value **fully overrides** the global one for that pool — the two maps are **not merged** (this follows the same pattern as the kubelet configuration, where `.spec.provider.workers[].kubernetes.kubelet` overrides `.spec.kubernetes.kubelet`). Worker pools that do not set their own `sysctls` inherit the global value.
+A worker pool can still define its own non-empty `.spec.provider.workers[].sysctls`. If it does, the per-pool value **fully overrides** the global one for that pool — the two maps are **not merged**. Worker pools that do not set their own `sysctls` inherit the global value by default.
+
+To opt out of the global sysctls, set `.spec.provider.workers[].inheritWorkerSettingsSysctls` to `false`. The pool will then use only its own `sysctls`, if any. This flag defaults to `true`. Setting `sysctls: {}` alone does not opt out; an empty map is treated the same as an unset one. Gardener's built-in sysctl settings still apply.
+
+Setting `inheritWorkerSettingsSysctls` to `false` has no effect if the pool defines its own non-empty `sysctls` or if `.spec.provider.workersSettings.sysctls` is not set. Such a Shoot is still accepted, but the API server returns a warning.
 
 ### Example Usage in a `Shoot`
 
@@ -48,4 +52,7 @@ spec:
         vm.swappiness: "10"
     - name: pool-inheriting-global
       # This pool has no sysctls of its own and inherits the global settings.
+    - name: pool-without-global-sysctls
+      # This pool uses no custom sysctls.
+      inheritWorkerSettingsSysctls: false
 ```

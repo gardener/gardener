@@ -95,6 +95,7 @@ var _ = Describe("OperatingSystemConfig", func() {
 			workerKubernetesVersion                 = "4.5.6"
 			globalSysctls                           = map[string]string{"net.ipv4.tcp_wmem": "4096 131072 16777216"}
 			worker2Sysctls                          = map[string]string{"vm.swappiness": "10"}
+			expectedSysctlsOverrides                map[string]map[string]string
 			valitailEnabled                         = false
 			openTelemetryCollectorLogShipperEnabled = false
 
@@ -224,6 +225,9 @@ var _ = Describe("OperatingSystemConfig", func() {
 
 				if worker.Name == worker2Name {
 					componentsContext.Sysctls = worker2Sysctls
+				}
+				if sysctls, ok := expectedSysctlsOverrides[worker.Name]; ok {
+					componentsContext.Sysctls = sysctls
 				}
 
 				if worker.ControlPlane != nil {
@@ -367,6 +371,8 @@ var _ = Describe("OperatingSystemConfig", func() {
 			Expect(fakeClient.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "ca", Namespace: namespace}})).To(Succeed())
 			Expect(fakeClient.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "ca-kubelet", Namespace: namespace}})).To(Succeed())
 
+			expectedSysctlsOverrides = nil
+
 			workers = []gardencorev1beta1.Worker{
 				{
 					Name: worker1Name,
@@ -499,7 +505,12 @@ var _ = Describe("OperatingSystemConfig", func() {
 		})
 
 		Describe("#Deploy", func() {
-			It("should successfully deploy all extensions resources", func() {
+			DescribeTable("should successfully deploy all extensions resources", func(worker1Sysctls map[string]string, inheritWorkerSettingsSysctls *bool, expectedWorker1Sysctls map[string]string) {
+				values.Workers[0].Sysctls = worker1Sysctls
+				values.Workers[0].InheritWorkerSettingsSysctls = inheritWorkerSettingsSysctls
+				expectedSysctlsOverrides = map[string]map[string]string{worker1Name: expectedWorker1Sysctls}
+				defaultDepWaiter = New(log, c, sm, values, time.Millisecond, 250*time.Millisecond, 500*time.Millisecond)
+
 				DeferCleanup(test.WithVars(
 					&TimeNow, fakeClock.Now,
 					&InitConfigFn, initConfigFn,
@@ -508,7 +519,7 @@ var _ = Describe("OperatingSystemConfig", func() {
 
 				Expect(defaultDepWaiter.Deploy(ctx)).To(Succeed())
 
-				for _, e := range computeExpectedOperatingSystemConfigs(false, workers, false) {
+				for _, e := range computeExpectedOperatingSystemConfigs(false, values.Workers, false) {
 					actual := &extensionsv1alpha1.OperatingSystemConfig{}
 					Expect(c.Get(ctx, client.ObjectKey{Name: e.Name, Namespace: e.Namespace}, actual)).To(Succeed())
 
@@ -517,7 +528,22 @@ var _ = Describe("OperatingSystemConfig", func() {
 
 					Expect(actual).To(Equal(obj))
 				}
-			})
+			},
+				Entry("without pool sysctls and with default sysctls inheritance",
+					nil, nil, map[string]string{"net.ipv4.tcp_wmem": "4096 131072 16777216"}),
+				Entry("without pool sysctls and with sysctls inheritance enabled",
+					nil, new(true), map[string]string{"net.ipv4.tcp_wmem": "4096 131072 16777216"}),
+				Entry("without pool sysctls and with sysctls inheritance disabled",
+					nil, new(false), nil),
+				Entry("with an empty pool sysctls map and default sysctls inheritance",
+					map[string]string{}, nil, map[string]string{"net.ipv4.tcp_wmem": "4096 131072 16777216"}),
+				Entry("with an empty pool sysctls map and sysctls inheritance disabled",
+					map[string]string{}, new(false), map[string]string{}),
+				Entry("with pool sysctls and default sysctls inheritance",
+					map[string]string{"vm.max_map_count": "262144"}, nil, map[string]string{"vm.max_map_count": "262144"}),
+				Entry("with pool sysctls and sysctls inheritance disabled",
+					map[string]string{"vm.max_map_count": "262144"}, new(false), map[string]string{"vm.max_map_count": "262144"}),
+			)
 
 			It("should load old OperatingSystemConfigs still residing in the system into OldOriginals", func() {
 				DeferCleanup(test.WithVars(

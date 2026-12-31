@@ -472,6 +472,56 @@ var _ = Describe("Warnings", func() {
 			),
 		)
 
+		DescribeTable("spec.provider.workers[].inheritWorkerSettingsSysctls",
+			func(globalSysctls, workerSysctls map[string]string, inheritWorkerSettingsSysctls *bool, matcher gomegatypes.GomegaMatcher) {
+				if globalSysctls != nil {
+					shoot.Spec.Provider.WorkersSettings = &core.WorkersSettings{Sysctls: globalSysctls}
+				}
+				shoot.Spec.Provider.Workers = []core.Worker{{
+					Name:                         "test",
+					Sysctls:                      workerSysctls,
+					InheritWorkerSettingsSysctls: inheritWorkerSettingsSysctls,
+				}}
+				Expect(GetWarnings(ctx, shoot, nil, credentialsRotationInterval, nil)).To(matcher)
+			},
+
+			Entry("should not return a warning when the field is unset",
+				nil, map[string]string{"vm.swappiness": "10"}, nil,
+				BeEmpty(),
+			),
+			Entry("should not return a warning when the field is true",
+				nil, map[string]string{"vm.swappiness": "10"}, new(true),
+				BeEmpty(),
+			),
+			Entry("should not return a warning when the field is false, global sysctls are set and the worker has no sysctls",
+				map[string]string{"net.ipv4.tcp_wmem": "4096 131072 16777216"}, nil, new(false),
+				BeEmpty(),
+			),
+			Entry("should not return a warning when the field is false, global sysctls are set and the worker has an empty sysctls map",
+				map[string]string{"net.ipv4.tcp_wmem": "4096 131072 16777216"}, map[string]string{}, new(false),
+				BeEmpty(),
+			),
+			Entry("should return a warning when the field is false and the worker defines its own sysctls",
+				map[string]string{"net.ipv4.tcp_wmem": "4096 131072 16777216"}, map[string]string{"vm.swappiness": "10"}, new(false),
+				ConsistOf(Equal(`you are setting the spec.provider.workers[0].inheritWorkerSettingsSysctls field to false, but worker "test" defines its own sysctls, which already override spec.provider.workersSettings.sysctls. The field has no effect.`)),
+			),
+			Entry("should return a warning when the field is false and global sysctls are not set",
+				nil, nil, new(false),
+				ConsistOf(Equal("you are setting the spec.provider.workers[0].inheritWorkerSettingsSysctls field to false, but spec.provider.workersSettings.sysctls is not set. The field has no effect.")),
+			),
+			Entry("should return a warning when the field is false and global sysctls are empty",
+				map[string]string{}, nil, new(false),
+				ConsistOf(Equal("you are setting the spec.provider.workers[0].inheritWorkerSettingsSysctls field to false, but spec.provider.workersSettings.sysctls is not set. The field has no effect.")),
+			),
+			Entry("should return both warnings when the field is false, the worker defines its own sysctls and global sysctls are not set",
+				nil, map[string]string{"vm.swappiness": "10"}, new(false),
+				ConsistOf(
+					Equal(`you are setting the spec.provider.workers[0].inheritWorkerSettingsSysctls field to false, but worker "test" defines its own sysctls, which already override spec.provider.workersSettings.sysctls. The field has no effect.`),
+					Equal("you are setting the spec.provider.workers[0].inheritWorkerSettingsSysctls field to false, but spec.provider.workersSettings.sysctls is not set. The field has no effect."),
+				),
+			),
+		)
+
 		It("should not return a suppressed secretName warning", func() {
 			shoot.Spec.DNS = &core.DNS{
 				Providers: []core.DNSProvider{

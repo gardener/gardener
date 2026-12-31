@@ -316,6 +316,10 @@ func SetDefaults_VerticalPodAutoscaler(obj *VerticalPodAutoscaler) {
 
 // SetDefaults_Worker sets default values for Worker objects.
 func SetDefaults_Worker(obj *Worker) {
+	if obj.InheritWorkerSettingsSysctls == nil {
+		obj.InheritWorkerSettingsSysctls = new(true)
+	}
+
 	if obj.UpdateStrategy == nil {
 		obj.UpdateStrategy = new(AutoRollingUpdate)
 	}

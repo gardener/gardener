@@ -538,10 +538,11 @@ func CalculateEffectiveKubeletConfiguration(shootKubelet *gardencorev1beta1.Kube
 	return shootKubelet
 }
 
-// CalculateEffectiveSysctls returns the worker-pool-specific sysctls if set, otherwise the global
-// (`.spec.provider.workersSettings.sysctls`) sysctls. There is no merge between the two.
-func CalculateEffectiveSysctls(globalSysctls, workerSysctls map[string]string) map[string]string {
-	if workerSysctls != nil {
+// CalculateEffectiveSysctls returns the worker-pool-specific sysctls if non-empty or inheritance is disabled,
+// otherwise the global (`.spec.provider.workersSettings.sysctls`) sysctls. There is no merge between the two.
+// Inheritance is enabled by default.
+func CalculateEffectiveSysctls(globalSysctls, workerSysctls map[string]string, inheritWorkerSettingsSysctls *bool) map[string]string {
+	if len(workerSysctls) > 0 || !ptr.Deref(inheritWorkerSettingsSysctls, true) {
 		return workerSysctls
 	}
 	return globalSysctls

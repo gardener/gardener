@@ -7198,6 +7198,11 @@ func (in *Worker) DeepCopyInto(out *Worker) {
 		*out = new(WorkerControlPlane)
 		(*in).DeepCopyInto(*out)
 	}
+	if in.InheritWorkerSettingsSysctls != nil {
+		in, out := &in.InheritWorkerSettingsSysctls, &out.InheritWorkerSettingsSysctls
+		*out = new(bool)
+		**out = **in
+	}
 	return
 }
 

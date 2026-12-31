@@ -5,6 +5,7 @@
 package helper_test
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/Masterminds/semver/v3"
@@ -18,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 
 	. "github.com/gardener/gardener/pkg/api/core/v1beta1/helper"
+	gardencore "github.com/gardener/gardener/pkg/apis/core"
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
 	v1beta1constants "github.com/gardener/gardener/pkg/apis/core/v1beta1/constants"
 )
@@ -1651,17 +1653,57 @@ var _ = Describe("Helper", func() {
 	)
 
 	DescribeTable("#CalculateEffectiveSysctls",
-		func(globalSysctls, workerSysctls, expectedRes map[string]string) {
-			res := CalculateEffectiveSysctls(globalSysctls, workerSysctls)
+		func(globalSysctls, workerSysctls map[string]string, inheritWorkerSettingsSysctls *bool, expectedRes map[string]string) {
+			res := CalculateEffectiveSysctls(globalSysctls, workerSysctls, inheritWorkerSettingsSysctls)
 			Expect(res).To(Equal(expectedRes))
 		},
 
-		Entry("both nil", nil, nil, nil),
-		Entry("only global set", map[string]string{"a": "1"}, nil, map[string]string{"a": "1"}),
-		Entry("only worker set", nil, map[string]string{"b": "2"}, map[string]string{"b": "2"}),
-		Entry("both set, worker overrides global (no merge)", map[string]string{"a": "1"}, map[string]string{"b": "2"}, map[string]string{"b": "2"}),
-		Entry("worker set to empty map overrides global (opt-out)", map[string]string{"a": "1"}, map[string]string{}, map[string]string{}),
+		Entry("both nil", nil, nil, nil, nil),
+		Entry("only global set", map[string]string{"a": "1"}, nil, nil, map[string]string{"a": "1"}),
+		Entry("only worker set", nil, map[string]string{"b": "2"}, nil, map[string]string{"b": "2"}),
+		Entry("both set, worker overrides global (no merge)", map[string]string{"a": "1"}, map[string]string{"b": "2"}, nil, map[string]string{"b": "2"}),
+		Entry("empty worker map inherits global by default", map[string]string{"a": "1"}, map[string]string{}, nil, map[string]string{"a": "1"}),
+		Entry("inheritance explicitly enabled", map[string]string{"a": "1"}, nil, new(true), map[string]string{"a": "1"}),
+		Entry("inheritance disabled with no worker map", map[string]string{"a": "1"}, nil, new(false), nil),
+		Entry("inheritance disabled with empty worker map", map[string]string{"a": "1"}, map[string]string{}, new(false), map[string]string{}),
+		Entry("inheritance disabled with worker sysctls", map[string]string{"a": "1"}, map[string]string{"b": "2"}, new(false), map[string]string{"b": "2"}),
+		Entry("inheritance enabled with worker sysctls still does not merge", map[string]string{"a": "1"}, map[string]string{"b": "2"}, new(true), map[string]string{"b": "2"}),
 	)
+
+	Describe("sysctls inheritance after serialization", func() {
+		for _, format := range []string{"JSON", "protobuf"} {
+			DescribeTable(format, func(workerSysctls map[string]string, inheritWorkerSettingsSysctls *bool, expected map[string]string) {
+				worker := &gardencorev1beta1.Worker{
+					Sysctls:                      workerSysctls,
+					InheritWorkerSettingsSysctls: inheritWorkerSettingsSysctls,
+				}
+				decoded := &gardencorev1beta1.Worker{}
+				if format == "JSON" {
+					data, err := json.Marshal(worker)
+					Expect(err).NotTo(HaveOccurred())
+					Expect(json.Unmarshal(data, decoded)).To(Succeed())
+				} else {
+					data, err := worker.Marshal()
+					Expect(err).NotTo(HaveOccurred())
+					Expect(decoded.Unmarshal(data)).To(Succeed())
+				}
+				gardencorev1beta1.SetDefaults_Worker(decoded)
+				internal := &gardencore.Worker{}
+				Expect(gardencorev1beta1.Convert_v1beta1_Worker_To_core_Worker(decoded, internal, nil)).To(Succeed())
+				converted := &gardencorev1beta1.Worker{}
+				Expect(gardencorev1beta1.Convert_core_Worker_To_v1beta1_Worker(internal, converted, nil)).To(Succeed())
+
+				Expect(CalculateEffectiveSysctls(map[string]string{"a": "1"}, converted.Sysctls, converted.InheritWorkerSettingsSysctls)).To(Equal(expected))
+			},
+				Entry("inherits by default", nil, nil, map[string]string{"a": "1"}),
+				Entry("empty map alone does not opt out", map[string]string{}, nil, map[string]string{"a": "1"}),
+				Entry("explicitly enables inheritance", nil, new(true), map[string]string{"a": "1"}),
+				Entry("opts out without a map", nil, new(false), nil),
+				Entry("opts out with an empty map", map[string]string{}, new(false), nil),
+				Entry("keeps worker overrides when inheritance is disabled", map[string]string{"b": "2"}, new(false), map[string]string{"b": "2"}),
+			)
+		}
+	})
 
 	DescribeTable("#SystemComponentsAllowed",
 		func(worker *gardencorev1beta1.Worker, allowsSystemComponents bool) {

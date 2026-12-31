@@ -14952,7 +14952,7 @@ object (keys:string, values:string)
 </td>
 <td>
 <em>(Optional)</em>
-<p>Sysctls is a map of kernel settings to apply on all machines in this worker pool. If set, it fully<br />overrides the global `.spec.provider.workersSettings.sysctls` for this pool; the two maps are not merged.</p>
+<p>Sysctls is a map of kernel settings to apply on all machines in this worker pool. If non-empty, it fully<br />overrides the global `.spec.provider.workersSettings.sysctls` for this pool; the two maps are not merged.<br />To opt out of the global sysctls without setting any per-pool sysctls, set InheritWorkerSettingsSysctls to false.</p>
 </td>
 </tr>
 <tr>
@@ -15001,6 +15001,18 @@ integer
 <td>
 <em>(Optional)</em>
 <p>ControlPlane specifies that the shoot cluster control plane components should be running in this worker pool.<br />This is only relevant for self-hosted shoot clusters.</p>
+</td>
+</tr>
+<tr>
+<td>
+<code>inheritWorkerSettingsSysctls</code></br>
+<em>
+boolean
+</em>
+</td>
+<td>
+<em>(Optional)</em>
+<p>InheritWorkerSettingsSysctls controls whether this worker pool inherits `.spec.provider.workersSettings.sysctls`<br />when its own sysctls map is empty. If false, only the per-pool sysctls are applied.<br />Defaults to true.</p>
 </td>
 </tr>
 

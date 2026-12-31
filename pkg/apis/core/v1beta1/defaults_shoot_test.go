@@ -884,6 +884,16 @@ var _ = Describe("Shoot defaulting", func() {
 	})
 
 	Describe("Worker defaulting", func() {
+		DescribeTable("sysctls inheritance", func(configured *bool, expected bool) {
+			worker := &Worker{InheritWorkerSettingsSysctls: configured}
+			SetDefaults_Worker(worker)
+			Expect(worker.InheritWorkerSettingsSysctls).To(PointTo(Equal(expected)))
+		},
+			Entry("defaults to true", nil, true),
+			Entry("preserves true", new(true), true),
+			Entry("preserves false", new(false), false),
+		)
+
 		BeforeEach(func() {
 			obj.Spec.Provider.Workers = []Worker{
 				{
