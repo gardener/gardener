@@ -46,10 +46,27 @@ import (
 	"github.com/gardener/gardener/pkg/utils/managedresources"
 	"github.com/gardener/gardener/pkg/utils/retry"
 	retryfake "github.com/gardener/gardener/pkg/utils/retry/fake"
+	"github.com/gardener/gardener/pkg/utils/secrets"
+	secretsmanager "github.com/gardener/gardener/pkg/utils/secrets/manager"
 	fakesecretsmanager "github.com/gardener/gardener/pkg/utils/secrets/manager/fake"
 	"github.com/gardener/gardener/pkg/utils/test"
 	. "github.com/gardener/gardener/pkg/utils/test/matchers"
 )
+
+// expectedDatasource describes the PersesDatasource that is expected to be deployed.
+type expectedDatasource struct {
+	name         string
+	pluginKind   string
+	url          string
+	isDefault    bool
+	instanceName string
+	// secretName is the name of the Perses Secret referenced by the datasource proxy. Optional.
+	secretName string
+	// caName and caNamespace identify the CA bundle Secret of the datasource client. If caName is empty, no TLS client
+	// is expected.
+	caName      string
+	caNamespace string
+}
 
 var _ = Describe("Perses", func() {
 	var (
@@ -63,6 +80,8 @@ var _ = Describe("Perses", func() {
 		fakeClient client.Client
 		deployer   Interface
 		values     Values
+
+		fakeSecretsManager secretsmanager.Interface
 
 		fakeOps      *retryfake.Ops
 		containsObjs func(...client.Object) gomegatypes.GomegaMatcher
@@ -79,7 +98,8 @@ var _ = Describe("Perses", func() {
 		dsLongterm         *persesv1alpha2.PersesDatasource
 		seedServiceMonitor *monitoringv1.ServiceMonitor
 
-		newExpectedDatasource func(string, string, string, bool, string) *persesv1alpha2.PersesDatasource
+		newExpectedDatasource       func(string, string, bool, string) *persesv1alpha2.PersesDatasource
+		newExpectedDatasourceWithCA func(expectedDatasource) *persesv1alpha2.PersesDatasource
 	)
 
 	BeforeEach(func() {
@@ -88,12 +108,19 @@ var _ = Describe("Perses", func() {
 		managedResourceName = "perses"
 
 		fakeClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.SeedScheme).Build()
+		fakeSecretsManager = fakesecretsmanager.New(fakeClient, namespace)
 
 		values = Values{
-			Image:       image,
-			ClusterType: component.ClusterTypeSeed,
-			Replicas:    1,
+			Image:              image,
+			ClusterType:        component.ClusterTypeSeed,
+			Replicas:           1,
+			SecretNameServerCA: "ca",
 		}
+
+		Expect(fakeClient.Create(ctx, &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: "ca", Namespace: namespace},
+			Data:       map[string][]byte{secrets.DataKeyCertificateBundle: []byte("ca-bundle")},
+		})).To(Succeed())
 
 		fakeOps = &retryfake.Ops{MaxAttempts: 2}
 		DeferCleanup(test.WithVars(
@@ -202,9 +229,9 @@ var _ = Describe("Perses", func() {
 			},
 		}
 
-		newExpectedDatasource = func(dsName, pluginKind, url string, isDefault bool, instanceName string) *persesv1alpha2.PersesDatasource {
+		newExpectedDatasourceWithCA = func(ds expectedDatasource) *persesv1alpha2.PersesDatasource {
 			var allowedEndpoints []any
-			switch pluginKind {
+			switch ds.pluginKind {
 			case "PrometheusDatasource":
 				for _, pattern := range []string{
 					"^/api/v1/query$",
@@ -233,9 +260,17 @@ var _ = Describe("Perses", func() {
 				}
 			}
 
+			proxySpec := map[string]any{
+				"url":              ds.url,
+				"allowedEndpoints": allowedEndpoints,
+			}
+			if ds.secretName != "" {
+				proxySpec["secret"] = ds.secretName
+			}
+
 			return &persesv1alpha2.PersesDatasource{
 				ObjectMeta: metav1.ObjectMeta{
-					Name:      dsName,
+					Name:      ds.name,
 					Namespace: namespace,
 					Labels: map[string]string{
 						"app":  "perses",
@@ -246,38 +281,63 @@ var _ = Describe("Perses", func() {
 					Config: persesv1alpha2.Datasource{
 						Spec: datasource.Spec{
 							Display: &persescommon.Display{
-								Name: dsName,
+								Name: ds.name,
 							},
-							Default: isDefault,
+							Default: ds.isDefault,
 							Plugin: persesplugin.Plugin{
-								Kind: pluginKind,
+								Kind: ds.pluginKind,
 								Spec: map[string]any{
 									"proxy": map[string]any{
 										"kind": "HTTPProxy",
-										"spec": map[string]any{
-											"url":              url,
-											"allowedEndpoints": allowedEndpoints,
-										},
+										"spec": proxySpec,
 									},
 								},
 							},
 						},
 					},
+					Client: func() *persesv1alpha2.Client {
+						if ds.caName == "" {
+							return nil
+						}
+						return &persesv1alpha2.Client{
+							TLS: &persesv1alpha2.TLS{
+								Enable: new(true),
+								CaCert: &persesv1alpha2.Certificate{
+									SecretSource: persesv1alpha2.SecretSource{
+										Type:      persesv1alpha2.SecretSourceTypeSecret,
+										Name:      &ds.caName,
+										Namespace: &ds.caNamespace,
+									},
+									CertPath: secrets.DataKeyCertificateBundle,
+								},
+							},
+						}
+					}(),
 					InstanceSelector: &metav1.LabelSelector{
 						MatchExpressions: []metav1.LabelSelectorRequirement{{
 							Key:      "app.kubernetes.io/instance",
 							Operator: metav1.LabelSelectorOpIn,
-							Values:   []string{instanceName},
+							Values:   []string{ds.instanceName},
 						}},
 					},
 				},
 			}
 		}
 
-		dsAggregate = newExpectedDatasource("prometheus-aggregate", "PrometheusDatasource", "http://prometheus-aggregate:80", true, "perses-seed")
-		dsSeed = newExpectedDatasource("prometheus-seed", "PrometheusDatasource", "http://prometheus-seed:80", false, "perses-seed")
-		dsGarden = newExpectedDatasource("prometheus-garden", "PrometheusDatasource", "http://prometheus-garden:80", true, "perses-garden")
-		dsLongterm = newExpectedDatasource("prometheus-longterm", "PrometheusDatasource", "http://prometheus-longterm:81", false, "perses-garden")
+		newExpectedDatasource = func(dsName, url string, isDefault bool, instanceName string) *persesv1alpha2.PersesDatasource {
+			return newExpectedDatasourceWithCA(expectedDatasource{
+				name:         dsName,
+				pluginKind:   "PrometheusDatasource",
+				url:          url,
+				isDefault:    isDefault,
+				instanceName: instanceName,
+			})
+		}
+
+		dsAggregate = newExpectedDatasource("prometheus-aggregate", "http://prometheus-aggregate:80", true, "perses-seed")
+		dsSeed = newExpectedDatasource("prometheus-seed", "http://prometheus-seed:80", false, "perses-seed")
+		dsGarden = newExpectedDatasource("prometheus-garden", "http://prometheus-garden:80", true, "perses-garden")
+		dsLongterm = newExpectedDatasource("prometheus-longterm", "http://prometheus-longterm:81", false, "perses-garden")
 
 		seedServiceMonitor = &monitoringv1.ServiceMonitor{
 			ObjectMeta: monitoringutils.ConfigObjectMeta("perses", namespace, "seed"),
@@ -293,7 +353,7 @@ var _ = Describe("Perses", func() {
 	})
 
 	JustBeforeEach(func() {
-		deployer = New(fakeClient, namespace, values)
+		deployer = New(fakeClient, namespace, fakeSecretsManager, values)
 	})
 
 	Describe("#Deploy", func() {
@@ -618,15 +678,24 @@ var _ = Describe("Perses", func() {
 				BeforeEach(func() {
 					values.VictoriaLogsEnabled = true
 
-					persesCR.Spec.Metadata.Labels[gardenerutils.NetworkPolicyLabel("logging-vl", 9428)] = v1beta1constants.LabelNetworkPolicyAllowed
+					persesCR.Spec.Metadata.Labels[gardenerutils.NetworkPolicyLabel("logging-vl", 9429)] = v1beta1constants.LabelNetworkPolicyAllowed
 				})
 
 				It("should include VictoriaLogs datasource", func() {
+					dsVL := newExpectedDatasourceWithCA(expectedDatasource{
+						name:         "victorialogs",
+						pluginKind:   "VictoriaLogsDatasource",
+						url:          "https://logging-vl." + namespace + ".svc:9429",
+						instanceName: "perses-seed",
+						secretName:   "victorialogs-secret",
+						caName:       "ca",
+						caNamespace:  namespace,
+					})
 					Expect(managedResource).To(containsObjs(
 						persesCR,
 						dsAggregate,
 						dsSeed,
-						newExpectedDatasource("victorialogs", "VictoriaLogsDatasource", "http://logging-vl."+namespace+".svc:9428", false, "perses-seed"),
+						dsVL,
 						seedServiceMonitor,
 					))
 				})
@@ -759,11 +828,11 @@ var _ = Describe("Perses", func() {
 						Status: healthyManagedResourceStatus,
 					})).To(Succeed())
 
-					dsAggregate = newExpectedDatasource("prometheus-aggregate", "PrometheusDatasource", "http://prometheus-aggregate:80", false, "perses-garden")
+					dsAggregate = newExpectedDatasource("prometheus-aggregate", "http://prometheus-aggregate:80", false, "perses-garden")
 				})
 
 				It("should only deploy seed-specific datasources and dashboards", func() {
-					dsSeed = newExpectedDatasource("prometheus-seed", "PrometheusDatasource", "http://prometheus-seed:80", false, "perses-garden")
+					dsSeed = newExpectedDatasource("prometheus-seed", "http://prometheus-seed:80", false, "perses-garden")
 					Expect(managedResource).To(containsObjs(
 						dsAggregate,
 						dsSeed,
