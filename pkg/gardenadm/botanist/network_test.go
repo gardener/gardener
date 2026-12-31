@@ -13,9 +13,11 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	gardencorev1beta1 "github.com/gardener/gardener/pkg/apis/core/v1beta1"
+	extensionsv1alpha1 "github.com/gardener/gardener/pkg/apis/extensions/v1alpha1"
 	"github.com/gardener/gardener/pkg/client/kubernetes"
 	fakekubernetes "github.com/gardener/gardener/pkg/client/kubernetes/fake"
 	. "github.com/gardener/gardener/pkg/gardenadm/botanist"
@@ -29,7 +31,8 @@ var _ = Describe("Network", func() {
 		ctx           context.Context
 		namespaceName = "kube-system"
 
-		b *GardenadmBotanist
+		b         *GardenadmBotanist
+		shootInfo *gardencorev1beta1.Shoot
 	)
 
 	BeforeEach(func() {
@@ -41,9 +44,9 @@ var _ = Describe("Network", func() {
 					Shoot: &shoot.Shoot{
 						ControlPlaneNamespace: namespaceName,
 						Networks: &shoot.Networks{
-							Pods:     []net.IPNet{{IP: net.ParseIP("10.1.2.3"), Mask: net.CIDRMask(8, 32)}},
-							Services: []net.IPNet{{IP: net.ParseIP("10.4.5.6"), Mask: net.CIDRMask(8, 32)}},
-							Nodes:    []net.IPNet{{IP: net.ParseIP("10.7.8.9"), Mask: net.CIDRMask(8, 32)}},
+							Pods:     []net.IPNet{{IP: net.ParseIP("10.1.2.3"), Mask: net.CIDRMask(16, 32)}},
+							Services: []net.IPNet{{IP: net.ParseIP("10.4.5.6"), Mask: net.CIDRMask(16, 32)}},
+							Nodes:    []net.IPNet{{IP: net.ParseIP("10.7.8.9"), Mask: net.CIDRMask(16, 32)}},
 						},
 					},
 					SeedClientSet: fakekubernetes.
@@ -53,13 +56,17 @@ var _ = Describe("Network", func() {
 				},
 			},
 		}
-		b.Shoot.SetInfo(&gardencorev1beta1.Shoot{
+		shootInfo = &gardencorev1beta1.Shoot{
 			Spec: gardencorev1beta1.ShootSpec{
 				Networking: &gardencorev1beta1.Networking{
 					IPFamilies: []gardencorev1beta1.IPFamily{gardencorev1beta1.IPFamilyIPv4},
+					Pods:       new("10.1.2.3/16"),
+					Services:   new("10.4.5.6/16"),
+					Nodes:      new("10.7.8.9/16"),
 				},
 			},
-		})
+		}
+		b.Shoot.SetInfo(shootInfo)
 	})
 
 	Describe("#IsPodNetworkAvailable", func() {
@@ -176,6 +183,9 @@ var _ = Describe("Network", func() {
 
 			endpoints := &corev1.Endpoints{ObjectMeta: metav1.ObjectMeta{Name: "kubernetes", Namespace: "default"}}
 			Expect(b.SeedClientSet.Client().Create(ctx, endpoints)).To(Succeed())
+
+			cluster := &extensionsv1alpha1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "default"}, Spec: extensionsv1alpha1.ClusterSpec{Shoot: runtime.RawExtension{Object: shootInfo}}}
+			Expect(b.SeedClientSet.Client().Create(ctx, cluster)).To(Succeed())
 
 			networkPolicyList := &networkingv1.NetworkPolicyList{}
 			Expect(b.SeedClientSet.Client().List(ctx, networkPolicyList)).To(Succeed())
