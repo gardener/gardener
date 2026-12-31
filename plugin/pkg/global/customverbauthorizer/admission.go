@@ -18,7 +18,6 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/apiserver/pkg/admission"
 	"k8s.io/apiserver/pkg/authentication/serviceaccount"
-	"k8s.io/apiserver/pkg/authentication/user"
 	"k8s.io/apiserver/pkg/authorization/authorizer"
 
 	"github.com/gardener/gardener/pkg/api/core/helper"
@@ -137,10 +136,16 @@ func (c *CustomVerbAuthorizer) Validate(ctx context.Context, a admission.Attribu
 }
 
 func (c *CustomVerbAuthorizer) admitProjects(ctx context.Context, a admission.Attributes) error {
+	// Ignore updates to status or other subresources
+	if a.GetSubresource() != "" {
+		return nil
+	}
+
 	var (
-		oldObj = &core.Project{}
-		obj    *core.Project
-		ok     bool
+		oldObjRef = &core.Project{}
+		oldObj    = &core.Project{}
+		obj       *core.Project
+		ok        bool
 	)
 
 	obj, ok = a.GetObject().(*core.Project)
@@ -149,10 +154,13 @@ func (c *CustomVerbAuthorizer) admitProjects(ctx context.Context, a admission.At
 	}
 
 	if a.GetOperation() == admission.Update {
-		oldObj, ok = a.GetOldObject().(*core.Project)
+		oldObjRef, ok = a.GetOldObject().(*core.Project)
 		if !ok {
 			return apierrors.NewBadRequest("could not convert old resource into Project object")
 		}
+		oldObj = oldObjRef.DeepCopy()
+		// TODO(jan-meis): remove this normalization once the project controller has ensured the owner invariant for all existing projects (see ensureOwner)
+		helper.NormalizeProjectOwner(oldObj)
 	}
 
 	if mustCheckProjectTolerationsWhitelist(oldObj.Spec.Tolerations, obj.Spec.Tolerations) {
@@ -161,14 +169,18 @@ func (c *CustomVerbAuthorizer) admitProjects(ctx context.Context, a admission.At
 		}
 	}
 
-	if mustCheckProjectMembers(oldObj.Spec.Members, obj.Spec.Members, obj.Spec.Owner, a.GetUserInfo()) {
-		if err := c.authorize(ctx, a, CustomVerbProjectManageMembers, "manage human users or groups in .spec.members"); err != nil {
+	if a.GetOperation() == admission.Create {
+		return nil
+	}
+
+	if mustCheckProjectOwner(oldObj.Spec.Owner, obj.Spec.Owner) {
+		if err := c.authorize(ctx, a, CustomVerbProjectManageMembers, "manage owner in .spec.owner"); err != nil {
 			return err
 		}
 	}
 
-	if mustCheckProjectOwner(oldObj.Spec.Owner, obj.Spec.Owner, a.GetUserInfo()) {
-		if err := c.authorize(ctx, a, CustomVerbProjectManageMembers, "manage owner in .spec.owner"); err != nil {
+	if mustCheckProjectMembers(oldObj.Spec.Members, obj.Spec.Members) {
+		if err := c.authorize(ctx, a, CustomVerbProjectManageMembers, "manage human users or groups in .spec.members"); err != nil {
 			return err
 		}
 	}
@@ -285,40 +297,16 @@ func mustCheckProjectTolerationsWhitelist(oldTolerations, tolerations *core.Proj
 	return !apiequality.Semantic.DeepEqual(oldTolerations.Whitelist, tolerations.Whitelist)
 }
 
-func mustCheckProjectOwner(oldOwner *rbacv1.Subject, owner *rbacv1.Subject, userInfo user.Info) bool {
-	// allow to set owner initially
-	if oldOwner == nil && owner != nil {
-		return false
-	}
-
-	// allow owner to change owner
-	if userIsOwner(userInfo, oldOwner) {
-		return false
-	}
-
+func mustCheckProjectOwner(oldOwner *rbacv1.Subject, owner *rbacv1.Subject) bool {
 	return !apiequality.Semantic.DeepEqual(oldOwner, owner)
 }
 
-func mustCheckProjectMembers(oldMembers, members []core.ProjectMember, owner *rbacv1.Subject, userInfo user.Info) bool {
+func mustCheckProjectMembers(oldMembers, members []core.ProjectMember) bool {
 	if apiequality.Semantic.DeepEqual(oldMembers, members) {
 		return false
 	}
 
-	// If the user submitting this admission request is the owner then it will be/is bound to the `manage-members`
-	// custom verb anyway, so let's allow him to add/remove human users.
-	if userIsOwner(userInfo, owner) {
-		return false
-	}
-
-	var oldNonServiceAccounts, newNonServiceAccounts = findNonServiceAccountsWithRoles(oldMembers), findNonServiceAccountsWithRoles(members)
-	// Remove owner subject from `members` list to always allow it to be added
-	if owner != nil && !isServiceAccountSubject(*owner) {
-		ownerKey := memberSubjectKey(*owner)
-		removeEntriesWithMember(oldNonServiceAccounts, ownerKey)
-		removeEntriesWithMember(newNonServiceAccounts, ownerKey)
-	}
-
-	return !oldNonServiceAccounts.Equal(newNonServiceAccounts)
+	return !findNonServiceAccountsWithRoles(oldMembers).Equal(findNonServiceAccountsWithRoles(members))
 }
 
 // membership is a data structure representing project member with one of its roles.
@@ -364,37 +352,6 @@ func isServiceAccountSubject(subject rbacv1.Subject) bool {
 
 func memberSubjectKey(subject rbacv1.Subject) string {
 	return subject.Kind + subject.Name
-}
-
-func removeEntriesWithMember(set sets.Set[membership], member string) {
-	for membership := range set {
-		if membership.member == member {
-			set.Delete(membership)
-		}
-	}
-}
-
-func userIsOwner(userInfo user.Info, owner *rbacv1.Subject) bool {
-	if owner == nil { // no explicit owner is set, i.e., the creator will be defaulted to the owner
-		return true
-	}
-
-	switch owner.Kind {
-	case rbacv1.ServiceAccountKind:
-		namespace, name, err := serviceaccount.SplitUsername(userInfo.GetName())
-		if err != nil {
-			return false
-		}
-		return owner.Name == name && owner.Namespace == namespace
-
-	case rbacv1.UserKind:
-		return owner.Name == userInfo.GetName()
-
-	case rbacv1.GroupKind:
-		return sets.New(userInfo.GetGroups()...).Has(owner.Name)
-	}
-
-	return false
 }
 
 func mustCheckKubernetes(oldKubernetes, kubernetes *core.KubernetesSettings) bool {

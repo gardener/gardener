@@ -316,6 +316,10 @@ Labels and annotations on the `ResourceQuota` `config` get merged with the respe
 An optional `projectSelector` narrows down the amount of projects that are equipped with the given `config`.
 If multiple configs match for a project, then only the first match in the list is applied to the project namespace.
 
+The controller also ensures that every `Project` has an owner which is a member with the `admin` and `owner` roles.
+If `.spec.owner` is not set, the member with the `owner` role becomes the owner.
+If there is no such member, the placeholder owner `system:gardener:project-owner-removed` is assigned. If the `Project` has no member with the `uam` role either, a Gardener operator must set `.spec.owner` to a real subject before human members can be managed again.
+
 The `.status.phase` of the `Project` resources is set to `Ready` or `Failed` by the reconciler to indicate whether the reconciliation loop was performed successfully.
 Also, it generates `Event`s to provide further information about its operations.
 
