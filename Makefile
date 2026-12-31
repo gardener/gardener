@@ -397,6 +397,9 @@ gardenadm-%: export NETWORK_PROVIDER ?=
 gardenadm-up gardenadm-down: $(SKAFFOLD) $(KUBECTL)
 	$(DEV_SETUP)/gardenadm.sh $(subst gardenadm-,,$@)
 
+gardenadm-restore:
+	SCENARIO=$(SCENARIO) ./hack/gardenadm-restore.sh
+
 # e2e tests
 PARALLEL_E2E_TESTS ?= 5
 
