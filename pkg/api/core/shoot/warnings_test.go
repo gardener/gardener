@@ -270,20 +270,6 @@ var _ = Describe("Warnings", func() {
 			Expect(GetWarnings(ctx, shoot, nil, credentialsRotationInterval, nil)).To(ConsistOf(ContainSubstring("Operation rotate-ssh-keypair is deprecated.")))
 		})
 
-		It("should warn when rotate-etcd-encryption-key-start operation annotation is set", func() {
-			shoot.Annotations = map[string]string{
-				"gardener.cloud/operation": "rotate-etcd-encryption-key-start",
-			}
-			Expect(GetWarnings(ctx, shoot, nil, credentialsRotationInterval, nil)).To(ContainElement(Equal("you are setting the operation annotation to rotate-etcd-encryption-key-start. This annotation has been deprecated and is forbidden to be set starting from Kubernetes 1.34. Instead, use the rotate-etcd-encryption-key annotation, which performs a full rotation of the ETCD encryption key.")))
-		})
-
-		It("should warn when rotate-etcd-encryption-key-complete operation annotation is set", func() {
-			shoot.Annotations = map[string]string{
-				"gardener.cloud/operation": "rotate-etcd-encryption-key-complete",
-			}
-			Expect(GetWarnings(ctx, shoot, nil, credentialsRotationInterval, nil)).To(ContainElement(Equal("you are setting the operation annotation to rotate-etcd-encryption-key-complete. This annotation has been deprecated and is forbidden to be set starting from Kubernetes 1.34. Instead, use the rotate-etcd-encryption-key annotation, which performs a full rotation of the ETCD encryption key.")))
-		})
-
 		DescribeTable("spec.secretBindingName",
 			func(secretBindingName *string, matcher gomegatypes.GomegaMatcher) {
 				shoot.Spec.SecretBindingName = secretBindingName

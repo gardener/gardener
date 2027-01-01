@@ -365,7 +365,7 @@ string
 <td>
 <code>config</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -503,7 +503,7 @@ AuditPolicy contains audit policy for kube-apiserver
 <td>
 <code>configMapRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectreference-v1-core">ObjectReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectreference-v1-core">ObjectReference</a>
 </em>
 </td>
 <td>
@@ -661,7 +661,7 @@ string
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -685,7 +685,7 @@ string
 <td>
 <code>credentialsRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectreference-v1-core">ObjectReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectreference-v1-core">ObjectReference</a>
 </em>
 </td>
 <td>
@@ -731,7 +731,7 @@ BackupBucket holds details about backup bucket
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -849,7 +849,7 @@ BackupBucketSpec is the specification of a Backup Bucket.
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -873,7 +873,7 @@ string
 <td>
 <code>credentialsRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectreference-v1-core">ObjectReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectreference-v1-core">ObjectReference</a>
 </em>
 </td>
 <td>
@@ -885,7 +885,7 @@ string
 <td>
 <code>shootRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectreference-v1-core">ObjectReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectreference-v1-core">ObjectReference</a>
 </em>
 </td>
 <td>
@@ -923,7 +923,7 @@ BackupBucketStatus holds the most recently observed status of the Backup Bucket.
 <td>
 <code>providerStatus</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -971,7 +971,7 @@ integer
 <td>
 <code>generatedSecretRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#secretreference-v1-core">SecretReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#secretreference-v1-core">SecretReference</a>
 </em>
 </td>
 <td>
@@ -1005,7 +1005,7 @@ BackupEntry holds details about shoot backup.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -1089,7 +1089,7 @@ string
 <td>
 <code>shootRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectreference-v1-core">ObjectReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectreference-v1-core">ObjectReference</a>
 </em>
 </td>
 <td>
@@ -1175,7 +1175,7 @@ string
 <td>
 <code>migrationStartTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -1360,7 +1360,7 @@ CARotation contains information about the certificate authority credential rotat
 <td>
 <code>lastCompletionTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -1372,7 +1372,7 @@ CARotation contains information about the certificate authority credential rotat
 <td>
 <code>lastInitiationTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -1384,7 +1384,7 @@ CARotation contains information about the certificate authority credential rotat
 <td>
 <code>lastInitiationFinishedTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -1396,7 +1396,7 @@ CARotation contains information about the certificate authority credential rotat
 <td>
 <code>lastCompletionTriggeredTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -1582,7 +1582,7 @@ CloudProfile represents certain properties about a provider environment.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -1681,7 +1681,7 @@ CloudProfileMachineControllerManagerSettings contains a subset of the MachineCon
 <td>
 <code>machineCreationTimeout</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -1813,7 +1813,7 @@ string
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -1995,7 +1995,7 @@ ClusterAutoscaler contains the configuration flags for the Kubernetes cluster au
 <td>
 <code>scaleDownDelayAfterAdd</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -2007,7 +2007,7 @@ ClusterAutoscaler contains the configuration flags for the Kubernetes cluster au
 <td>
 <code>scaleDownDelayAfterDelete</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -2019,7 +2019,7 @@ ClusterAutoscaler contains the configuration flags for the Kubernetes cluster au
 <td>
 <code>scaleDownDelayAfterFailure</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -2031,7 +2031,7 @@ ClusterAutoscaler contains the configuration flags for the Kubernetes cluster au
 <td>
 <code>scaleDownUnneededTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -2055,7 +2055,7 @@ float
 <td>
 <code>scanInterval</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -2079,7 +2079,7 @@ float
 <td>
 <code>maxNodeProvisionTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -2115,7 +2115,7 @@ string array
 <td>
 <code>newPodScaleUpDelay</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -2199,7 +2199,7 @@ integer
 <td>
 <code>initialNodeGroupBackoffDuration</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -2211,7 +2211,7 @@ integer
 <td>
 <code>maxNodeGroupBackoffDuration</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -2223,7 +2223,7 @@ integer
 <td>
 <code>nodeGroupBackoffResetTimeout</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -2247,7 +2247,7 @@ boolean
 <td>
 <code>maxBinpackingTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -2345,7 +2345,7 @@ float
 <td>
 <code>scaleDownUnneededTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -2357,7 +2357,7 @@ float
 <td>
 <code>scaleDownUnreadyTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -2369,7 +2369,7 @@ float
 <td>
 <code>maxNodeProvisionTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -2443,7 +2443,7 @@ Condition holds the information about the state of a resource based on health ch
 <td>
 <code>lastTransitionTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -2454,7 +2454,7 @@ Condition holds the information about the state of a resource based on health ch
 <td>
 <code>lastUpdateTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -2564,7 +2564,7 @@ string
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -2677,7 +2677,7 @@ object (keys:string, values:string)
 <td>
 <code>externalTrafficPolicy</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#serviceexternaltrafficpolicy-v1-core">ServiceExternalTrafficPolicy</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#serviceexternaltrafficpolicy-v1-core">ServiceExternalTrafficPolicy</a>
 </em>
 </td>
 <td>
@@ -2735,7 +2735,7 @@ ControllerDeployment contains information about how this controller is deployed.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -2757,7 +2757,7 @@ string
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -2816,7 +2816,7 @@ ControllerInstallation represents an installation request for an external contro
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -2877,7 +2877,7 @@ ControllerInstallationSpec is the specification of a ControllerInstallation.
 <td>
 <code>registrationRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectreference-v1-core">ObjectReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectreference-v1-core">ObjectReference</a>
 </em>
 </td>
 <td>
@@ -2888,7 +2888,7 @@ ControllerInstallationSpec is the specification of a ControllerInstallation.
 <td>
 <code>seedRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectreference-v1-core">ObjectReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectreference-v1-core">ObjectReference</a>
 </em>
 </td>
 <td>
@@ -2900,7 +2900,7 @@ ControllerInstallationSpec is the specification of a ControllerInstallation.
 <td>
 <code>shootRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectreference-v1-core">ObjectReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectreference-v1-core">ObjectReference</a>
 </em>
 </td>
 <td>
@@ -2912,7 +2912,7 @@ ControllerInstallationSpec is the specification of a ControllerInstallation.
 <td>
 <code>deploymentRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectreference-v1-core">ObjectReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectreference-v1-core">ObjectReference</a>
 </em>
 </td>
 <td>
@@ -2924,7 +2924,7 @@ ControllerInstallationSpec is the specification of a ControllerInstallation.
 <td>
 <code>resourceRefs</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectreference-v1-core">ObjectReference</a> array
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectreference-v1-core">ObjectReference</a> array
 </em>
 </td>
 <td>
@@ -2974,7 +2974,7 @@ ControllerInstallationStatus is the status of a ControllerInstallation.
 <td>
 <code>providerStatus</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -3008,7 +3008,7 @@ ControllerRegistration represents a registration of an external controller.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -3069,7 +3069,7 @@ ControllerRegistrationDeployment contains information for how this controller is
 <td>
 <code>seedSelector</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#labelselector-v1-meta">LabelSelector</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#labelselector-v1-meta">LabelSelector</a>
 </em>
 </td>
 <td>
@@ -3192,7 +3192,7 @@ string
 <td>
 <code>reconcileTimeout</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -3706,7 +3706,7 @@ string
 <td>
 <code>credentialsRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#crossversionobjectreference-v1-autoscaling">CrossVersionObjectReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#crossversionobjectreference-v1-autoscaling">CrossVersionObjectReference</a>
 </em>
 </td>
 <td>
@@ -3864,7 +3864,7 @@ string
 <td>
 <code>selector</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#labelselector-v1-meta">LabelSelector</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#labelselector-v1-meta">LabelSelector</a>
 </em>
 </td>
 <td>
@@ -4012,7 +4012,7 @@ ETCDEncryptionKeyRotation contains information about the ETCD encryption key cre
 <td>
 <code>lastCompletionTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -4024,7 +4024,7 @@ ETCDEncryptionKeyRotation contains information about the ETCD encryption key cre
 <td>
 <code>lastInitiationTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -4036,7 +4036,7 @@ ETCDEncryptionKeyRotation contains information about the ETCD encryption key cre
 <td>
 <code>lastInitiationFinishedTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -4048,7 +4048,7 @@ ETCDEncryptionKeyRotation contains information about the ETCD encryption key cre
 <td>
 <code>lastCompletionTriggeredTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -4065,7 +4065,7 @@ boolean
 </td>
 <td>
 <em>(Optional)</em>
-<p>AutoCompleteAfterPrepared indicates whether the current ETCD encryption key rotation should be auto completed after the preparation phase has finished.<br />Such rotation can be triggered by the `rotate-etcd-encryption-key` annotation.<br />This field is needed while we support two types of key rotations: two-operation and single operation rotation.<br />Deprecated: This field will be removed in a future release. The field will be no longer needed with<br />the removal `rotate-etcd-encryption-key-start` & `rotate-etcd-encryption-key-complete` annotations.</p>
+<p>AutoCompleteAfterPrepared indicates whether the current ETCD encryption key rotation should be auto completed after the preparation phase has finished.<br />Deprecated: This field is no longer used and will be removed in Gardener v1.161.</p>
 </td>
 </tr>
 
@@ -4324,7 +4324,7 @@ string
 <td>
 <code>expirationDate</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -4480,7 +4480,7 @@ ExposureClass represents a control plane endpoint exposure strategy.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -4601,7 +4601,7 @@ string
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -4823,7 +4823,7 @@ the binding to the extension type is the object's name (metadata.name equals the
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -5115,7 +5115,7 @@ string
 <td>
 <code>state</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -5248,7 +5248,7 @@ string
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -5419,7 +5419,7 @@ string
 <td>
 <code>data</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -5480,7 +5480,7 @@ integer array
 <td>
 <code>values</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#json-v1-apiextensions-k8s-io">JSON</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#json-v1-apiextensions-k8s-io">JSON</a>
 </em>
 </td>
 <td>
@@ -5683,7 +5683,7 @@ Note: Descriptions were taken from the Kubernetes documentation.
 <td>
 <code>cpuInitializationPeriod</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -5695,7 +5695,7 @@ Note: Descriptions were taken from the Kubernetes documentation.
 <td>
 <code>downscaleStabilization</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -5707,7 +5707,7 @@ Note: Descriptions were taken from the Kubernetes documentation.
 <td>
 <code>initialReadinessDelay</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -5719,7 +5719,7 @@ Note: Descriptions were taken from the Kubernetes documentation.
 <td>
 <code>syncPeriod</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -5960,7 +5960,7 @@ string
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -5995,7 +5995,7 @@ the Data field must be less than MaxSecretSize bytes.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -6042,7 +6042,7 @@ object (keys:string, values:string)
 <td>
 <code>type</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#secrettype-v1-core">SecretType</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#secrettype-v1-core">SecretType</a>
 </em>
 </td>
 <td>
@@ -6188,7 +6188,7 @@ boolean
 <td>
 <code>eventTTL</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -6358,7 +6358,7 @@ integer
 <td>
 <code>nodeMonitorGracePeriod</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -6604,7 +6604,7 @@ integer
 <td>
 <code>evictionPressureTransitionPeriod</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -6760,7 +6760,7 @@ boolean
 <td>
 <code>containerLogMaxSize</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#quantity-resource-api">Quantity</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#quantity-resource-api">Quantity</a>
 </em>
 </td>
 <td>
@@ -6796,7 +6796,7 @@ boolean
 <td>
 <code>streamingConnectionIdleTimeout</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -6832,7 +6832,7 @@ integer
 <td>
 <code>imageMinimumGCAge</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -6844,7 +6844,7 @@ integer
 <td>
 <code>imageMaximumGCAge</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -7004,7 +7004,7 @@ KubeletConfigEvictionMinimumReclaim contains configuration for the kubelet evict
 <td>
 <code>memoryAvailable</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#quantity-resource-api">Quantity</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#quantity-resource-api">Quantity</a>
 </em>
 </td>
 <td>
@@ -7016,7 +7016,7 @@ KubeletConfigEvictionMinimumReclaim contains configuration for the kubelet evict
 <td>
 <code>imageFSAvailable</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#quantity-resource-api">Quantity</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#quantity-resource-api">Quantity</a>
 </em>
 </td>
 <td>
@@ -7028,7 +7028,7 @@ KubeletConfigEvictionMinimumReclaim contains configuration for the kubelet evict
 <td>
 <code>imageFSInodesFree</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#quantity-resource-api">Quantity</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#quantity-resource-api">Quantity</a>
 </em>
 </td>
 <td>
@@ -7040,7 +7040,7 @@ KubeletConfigEvictionMinimumReclaim contains configuration for the kubelet evict
 <td>
 <code>nodeFSAvailable</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#quantity-resource-api">Quantity</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#quantity-resource-api">Quantity</a>
 </em>
 </td>
 <td>
@@ -7052,7 +7052,7 @@ KubeletConfigEvictionMinimumReclaim contains configuration for the kubelet evict
 <td>
 <code>nodeFSInodesFree</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#quantity-resource-api">Quantity</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#quantity-resource-api">Quantity</a>
 </em>
 </td>
 <td>
@@ -7090,7 +7090,7 @@ KubeletConfigEvictionSoftGracePeriod contains grace periods for kubelet eviction
 <td>
 <code>memoryAvailable</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -7102,7 +7102,7 @@ KubeletConfigEvictionSoftGracePeriod contains grace periods for kubelet eviction
 <td>
 <code>imageFSAvailable</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -7114,7 +7114,7 @@ KubeletConfigEvictionSoftGracePeriod contains grace periods for kubelet eviction
 <td>
 <code>imageFSInodesFree</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -7126,7 +7126,7 @@ KubeletConfigEvictionSoftGracePeriod contains grace periods for kubelet eviction
 <td>
 <code>nodeFSAvailable</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -7138,7 +7138,7 @@ KubeletConfigEvictionSoftGracePeriod contains grace periods for kubelet eviction
 <td>
 <code>nodeFSInodesFree</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -7176,7 +7176,7 @@ KubeletConfigReserved contains reserved resources for daemons
 <td>
 <code>cpu</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#quantity-resource-api">Quantity</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#quantity-resource-api">Quantity</a>
 </em>
 </td>
 <td>
@@ -7188,7 +7188,7 @@ KubeletConfigReserved contains reserved resources for daemons
 <td>
 <code>memory</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#quantity-resource-api">Quantity</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#quantity-resource-api">Quantity</a>
 </em>
 </td>
 <td>
@@ -7200,7 +7200,7 @@ KubeletConfigReserved contains reserved resources for daemons
 <td>
 <code>ephemeralStorage</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#quantity-resource-api">Quantity</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#quantity-resource-api">Quantity</a>
 </em>
 </td>
 <td>
@@ -7212,7 +7212,7 @@ KubeletConfigReserved contains reserved resources for daemons
 <td>
 <code>pid</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#quantity-resource-api">Quantity</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#quantity-resource-api">Quantity</a>
 </em>
 </td>
 <td>
@@ -7585,7 +7585,7 @@ string
 <td>
 <code>lastUpdateTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -7634,7 +7634,7 @@ string
 <td>
 <code>triggeredTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -7668,7 +7668,7 @@ string
 <td>
 <code>lastUpdateTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -7718,7 +7718,7 @@ string
 <td>
 <code>lastUpdateTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -7829,7 +7829,7 @@ and the time at which this classification becomes effective.
 <td>
 <code>startTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -8042,7 +8042,7 @@ MachineControllerManagerSettings contains configurations for different worker-po
 <td>
 <code>machineDrainTimeout</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -8054,7 +8054,7 @@ MachineControllerManagerSettings contains configurations for different worker-po
 <td>
 <code>machineHealthTimeout</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -8066,7 +8066,7 @@ MachineControllerManagerSettings contains configurations for different worker-po
 <td>
 <code>machineCreationTimeout</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -8102,7 +8102,7 @@ string array
 <td>
 <code>inPlaceUpdateTimeout</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -8126,7 +8126,7 @@ boolean
 <td>
 <code>machinePreserveTimeout</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -8324,7 +8324,7 @@ string
 <td>
 <code>expirationDate</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -8446,7 +8446,7 @@ MachineType contains certain properties of a machine type.
 <td>
 <code>cpu</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#quantity-resource-api">Quantity</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#quantity-resource-api">Quantity</a>
 </em>
 </td>
 <td>
@@ -8457,7 +8457,7 @@ MachineType contains certain properties of a machine type.
 <td>
 <code>gpu</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#quantity-resource-api">Quantity</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#quantity-resource-api">Quantity</a>
 </em>
 </td>
 <td>
@@ -8468,7 +8468,7 @@ MachineType contains certain properties of a machine type.
 <td>
 <code>memory</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#quantity-resource-api">Quantity</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#quantity-resource-api">Quantity</a>
 </em>
 </td>
 <td>
@@ -8587,7 +8587,7 @@ string
 <td>
 <code>size</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#quantity-resource-api">Quantity</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#quantity-resource-api">Quantity</a>
 </em>
 </td>
 <td>
@@ -8610,7 +8610,7 @@ string
 <td>
 <code>minSize</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#quantity-resource-api">Quantity</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#quantity-resource-api">Quantity</a>
 </em>
 </td>
 <td>
@@ -8886,7 +8886,7 @@ MaintenanceRotationConfig contains configuration for automatic rotation.
 <td>
 <code>rotationPeriod</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -9098,7 +9098,7 @@ string
 <td>
 <code>resourceRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#crossversionobjectreference-v1-autoscaling">CrossVersionObjectReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#crossversionobjectreference-v1-autoscaling">CrossVersionObjectReference</a>
 </em>
 </td>
 <td>
@@ -9131,7 +9131,7 @@ NamespacedCloudProfile represents certain properties about a provider environmen
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -9263,7 +9263,7 @@ string
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -9375,7 +9375,7 @@ string
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -9656,7 +9656,7 @@ string
 <td>
 <code>pullSecretRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#localobjectreference-v1-core">LocalObjectReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#localobjectreference-v1-core">LocalObjectReference</a>
 </em>
 </td>
 <td>
@@ -9668,7 +9668,7 @@ string
 <td>
 <code>caBundleSecretRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#localobjectreference-v1-core">LocalObjectReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#localobjectreference-v1-core">LocalObjectReference</a>
 </em>
 </td>
 <td>
@@ -9706,7 +9706,7 @@ ObservabilityRotation contains information about the observability credential ro
 <td>
 <code>lastInitiationTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -9718,7 +9718,7 @@ ObservabilityRotation contains information about the observability credential ro
 <td>
 <code>lastCompletionTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -9817,7 +9817,7 @@ string
 <td>
 <code>lastInitiationTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -9851,7 +9851,7 @@ Project holds certain properties about a Gardener project.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -10021,7 +10021,7 @@ ProjectSpec is the specification of a Project.
 <td>
 <code>createdBy</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#subject-v1-rbac">Subject</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#subject-v1-rbac">Subject</a>
 </em>
 </td>
 <td>
@@ -10045,7 +10045,7 @@ string
 <td>
 <code>owner</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#subject-v1-rbac">Subject</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#subject-v1-rbac">Subject</a>
 </em>
 </td>
 <td>
@@ -10167,7 +10167,7 @@ integer
 <td>
 <code>staleSinceTimestamp</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -10179,7 +10179,7 @@ integer
 <td>
 <code>staleAutoDeleteTimestamp</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -10191,7 +10191,7 @@ integer
 <td>
 <code>lastActivityTimestamp</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -10303,7 +10303,7 @@ string
 <td>
 <code>controlPlaneConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -10315,7 +10315,7 @@ string
 <td>
 <code>infrastructureConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -10391,7 +10391,7 @@ Quota represents a quota on resources consumed by shoot clusters either per proj
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -10452,7 +10452,7 @@ integer
 <td>
 <code>scope</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectreference-v1-core">ObjectReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectreference-v1-core">ObjectReference</a>
 </em>
 </td>
 <td>
@@ -10596,7 +10596,7 @@ string
 <td>
 <code>data</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -10742,7 +10742,7 @@ Deprecated: Use CredentialsBinding instead. See https://github.com/gardener/gard
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -10753,7 +10753,7 @@ Refer to the Kubernetes API documentation for the fields of the <code>metadata</
 <td>
 <code>secretRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#secretreference-v1-core">SecretReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#secretreference-v1-core">SecretReference</a>
 </em>
 </td>
 <td>
@@ -10764,7 +10764,7 @@ Refer to the Kubernetes API documentation for the fields of the <code>metadata</
 <td>
 <code>quotas</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectreference-v1-core">ObjectReference</a> array
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectreference-v1-core">ObjectReference</a> array
 </em>
 </td>
 <td>
@@ -10849,7 +10849,7 @@ Seed represents an installation request for an external controller.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -10983,7 +10983,7 @@ string
 <td>
 <code>credentialsRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectreference-v1-core">ObjectReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectreference-v1-core">ObjectReference</a>
 </em>
 </td>
 <td>
@@ -11055,7 +11055,7 @@ string
 <td>
 <code>credentialsRef</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectreference-v1-core">ObjectReference</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectreference-v1-core">ObjectReference</a>
 </em>
 </td>
 <td>
@@ -11199,7 +11199,7 @@ string
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -11272,7 +11272,7 @@ object (keys:string, values:string)
 <td>
 <code>matchExpressions</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#labelselectorrequirement-v1-meta">LabelSelectorRequirement</a> array
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#labelselectorrequirement-v1-meta">LabelSelectorRequirement</a> array
 </em>
 </td>
 <td>
@@ -11508,7 +11508,7 @@ object (keys:string, values:string)
 <td>
 <code>tolerations</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#toleration-v1-core">Toleration</a> array
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#toleration-v1-core">Toleration</a> array
 </em>
 </td>
 <td>
@@ -11559,7 +11559,7 @@ object (keys:string, values:string)
 <td>
 <code>externalTrafficPolicy</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#serviceexternaltrafficpolicy-v1-core">ServiceExternalTrafficPolicy</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#serviceexternaltrafficpolicy-v1-core">ServiceExternalTrafficPolicy</a>
 </em>
 </td>
 <td>
@@ -11707,7 +11707,7 @@ object (keys:string, values:string)
 <td>
 <code>externalTrafficPolicy</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#serviceexternaltrafficpolicy-v1-core">ServiceExternalTrafficPolicy</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#serviceexternaltrafficpolicy-v1-core">ServiceExternalTrafficPolicy</a>
 </em>
 </td>
 <td>
@@ -12295,7 +12295,7 @@ string
 <td>
 <code>clientCertificateExpirationTimestamp</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -12402,7 +12402,7 @@ SeedTemplate is a template for creating a Seed object.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -12451,7 +12451,7 @@ SeedVolume contains settings for persistentvolumes created in the seed cluster.
 <td>
 <code>minimumSize</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#quantity-resource-api">Quantity</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#quantity-resource-api">Quantity</a>
 </em>
 </td>
 <td>
@@ -12573,7 +12573,7 @@ boolean
 <td>
 <code>maxTokenExpiration</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -12634,7 +12634,7 @@ ServiceAccountKeyRotation contains information about the service account key cre
 <td>
 <code>lastCompletionTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -12646,7 +12646,7 @@ ServiceAccountKeyRotation contains information about the service account key cre
 <td>
 <code>lastInitiationTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -12658,7 +12658,7 @@ ServiceAccountKeyRotation contains information about the service account key cre
 <td>
 <code>lastInitiationFinishedTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -12670,7 +12670,7 @@ ServiceAccountKeyRotation contains information about the service account key cre
 <td>
 <code>lastCompletionTriggeredTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -12716,7 +12716,7 @@ Shoot represents a Shoot cluster created and managed by Gardener.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -13042,7 +13042,7 @@ ShootKubeconfigRotation contains information about the kubeconfig credential rot
 <td>
 <code>lastInitiationTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -13054,7 +13054,7 @@ ShootKubeconfigRotation contains information about the kubeconfig credential rot
 <td>
 <code>lastCompletionTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -13104,7 +13104,7 @@ string
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -13230,7 +13230,7 @@ ShootSSHKeypairRotation contains information about the ssh-keypair credential ro
 <td>
 <code>lastInitiationTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -13242,7 +13242,7 @@ ShootSSHKeypairRotation contains information about the ssh-keypair credential ro
 <td>
 <code>lastCompletionTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -13254,7 +13254,7 @@ ShootSSHKeypairRotation contains information about the ssh-keypair credential ro
 <td>
 <code>lastInitiationFinishedTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -13266,7 +13266,7 @@ ShootSSHKeypairRotation contains information about the ssh-keypair credential ro
 <td>
 <code>lastCompletionTriggeredTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -13611,7 +13611,7 @@ ShootState contains a snapshot of the Shoot's state required to migrate the Shoo
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -13804,7 +13804,7 @@ integer
 <td>
 <code>retryCycleStartTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -13839,7 +13839,7 @@ string
 <td>
 <code>uid</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#uid-types-pkg">UID</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#uid-types-pkg">UID</a>
 </em>
 </td>
 <td>
@@ -13874,7 +13874,7 @@ string
 <td>
 <code>migrationStartTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -13898,7 +13898,7 @@ string
 <td>
 <code>lastHibernationTriggerTime</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#time-v1-meta">Time</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#time-v1-meta">Time</a>
 </em>
 </td>
 <td>
@@ -13992,7 +13992,7 @@ ShootTemplate is a template for creating a Shoot object.
 <td>
 <code>metadata</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#objectmeta-v1-meta">ObjectMeta</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#objectmeta-v1-meta">ObjectMeta</a>
 </em>
 </td>
 <td>
@@ -14219,8 +14219,7 @@ string
 
 
 <p>
-UpdateStrategy is the update strategy to use for versioned entities. It shares the vocabulary
-(patch/minor/major) with MachineImageUpdateStrategy and is used for extension components.
+
 </p>
 
 
@@ -14274,7 +14273,7 @@ boolean
 <td>
 <code>evictAfterOOMThreshold</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -14334,7 +14333,7 @@ float
 <td>
 <code>updaterInterval</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -14346,7 +14345,7 @@ float
 <td>
 <code>recommenderInterval</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -14430,7 +14429,7 @@ float
 <td>
 <code>cpuHistogramDecayHalfLife</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -14442,7 +14441,7 @@ float
 <td>
 <code>memoryHistogramDecayHalfLife</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -14454,7 +14453,7 @@ float
 <td>
 <code>memoryAggregationInterval</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#duration-v1-meta">Duration</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#duration-v1-meta">Duration</a>
 </em>
 </td>
 <td>
@@ -14635,7 +14634,7 @@ boolean
 <td>
 <code>minSize</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#quantity-resource-api">Quantity</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#quantity-resource-api">Quantity</a>
 </em>
 </td>
 <td>
@@ -14827,7 +14826,7 @@ integer
 <td>
 <code>maxSurge</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#intorstring-intstr-util">IntOrString</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#intorstring-intstr-util">IntOrString</a>
 </em>
 </td>
 <td>
@@ -14839,7 +14838,7 @@ integer
 <td>
 <code>maxUnavailable</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#intorstring-intstr-util">IntOrString</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#intorstring-intstr-util">IntOrString</a>
 </em>
 </td>
 <td>
@@ -14851,7 +14850,7 @@ integer
 <td>
 <code>providerConfig</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#rawextension-runtime-pkg">RawExtension</a>
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#rawextension-runtime-pkg">RawExtension</a>
 </em>
 </td>
 <td>
@@ -14863,7 +14862,7 @@ integer
 <td>
 <code>taints</code></br>
 <em>
-<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.33/#taint-v1-core">Taint</a> array
+<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.37/#taint-v1-core">Taint</a> array
 </em>
 </td>
 <td>

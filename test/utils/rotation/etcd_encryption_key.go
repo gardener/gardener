@@ -105,7 +105,6 @@ func (v *ETCDEncryptionKeyVerifier) ExpectPreparingStatus(g Gomega) {
 	g.Expect(time.Now().UTC().Sub(etcdEncryptionKeyRotation.LastInitiationTime.Time.UTC())).To(BeNumerically("<=", time.Minute))
 	g.Expect(etcdEncryptionKeyRotation.LastInitiationFinishedTime).To(BeNil())
 	g.Expect(etcdEncryptionKeyRotation.LastCompletionTriggeredTime).To(BeNil())
-	g.Expect(etcdEncryptionKeyRotation.AutoCompleteAfterPrepared).To(Equal(new(true)))
 }
 
 // ExpectPreparingWithoutWorkersRolloutStatus is called while waiting for the PreparingWithoutWorkersRollout status.
@@ -133,7 +132,6 @@ func (v *ETCDEncryptionKeyVerifier) afterCompleted(ctx context.Context) {
 	Expect(etcdEncryptionKeyRotation.LastCompletionTime.Time.UTC().After(etcdEncryptionKeyRotation.LastInitiationTime.Time.UTC())).To(BeTrue())
 	Expect(etcdEncryptionKeyRotation.LastInitiationFinishedTime).To(BeNil())
 	Expect(etcdEncryptionKeyRotation.LastCompletionTriggeredTime).To(BeNil())
-	Expect(etcdEncryptionKeyRotation.AutoCompleteAfterPrepared).To(BeNil())
 
 	var newKeySecret corev1.Secret
 	runtimeClient := v.GetRuntimeClient()

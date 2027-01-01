@@ -43,7 +43,6 @@ import (
 	fakesecretsmanager "github.com/gardener/gardener/pkg/utils/secrets/manager/fake"
 	"github.com/gardener/gardener/pkg/utils/test"
 	. "github.com/gardener/gardener/pkg/utils/test/matchers"
-	"github.com/gardener/gardener/pkg/utils/version"
 )
 
 var _ = Describe("GardenerAPIServer", func() {
@@ -105,12 +104,12 @@ var _ = Describe("GardenerAPIServer", func() {
 			}
 		}
 		serviceVirtual                   *corev1.Service
-		endpointsResources               []client.Object
 		clusterRole                      *rbacv1.ClusterRole
 		clusterRoleBinding               *rbacv1.ClusterRoleBinding
 		clusterRoleBindingAuthDelegation *rbacv1.ClusterRoleBinding
 		roleBindingAuthReader            *rbacv1.RoleBinding
 		serviceMonitor                   *monitoringv1.ServiceMonitor
+		endpointSlice                    *discoveryv1.EndpointSlice
 	)
 
 	BeforeEach(func() {
@@ -131,7 +130,7 @@ var _ = Describe("GardenerAPIServer", func() {
 				ETCDEncryption: apiserver.ETCDEncryptionConfig{
 					ResourcesToEncrypt: []string{"shootstates.core.gardener.cloud"},
 				},
-				RuntimeVersion: semver.MustParse("1.33.1"),
+				RuntimeVersion: semver.MustParse("1.37.1"),
 			},
 			Autoscaling: AutoscalingConfig{
 				Replicas:           &replicas,
@@ -145,7 +144,7 @@ var _ = Describe("GardenerAPIServer", func() {
 			ShootAdminKubeconfigMaxExpiration: &metav1.Duration{Duration: 1 * time.Hour},
 			TopologyAwareRoutingEnabled:       true,
 			WorkloadIdentityTokenIssuer:       workloadIdentityIssuer,
-			TargetVersion:                     semver.MustParse("1.33.1"),
+			TargetVersion:                     semver.MustParse("1.37.1"),
 		}
 		deployer = New(fakeClient, fakeAPIReader, namespace, fakeSecretManager, values)
 		consistOf = NewManagedResourceConsistOfObjectsMatcher(fakeClient)
@@ -550,7 +549,7 @@ var _ = Describe("GardenerAPIServer", func() {
 				}},
 			},
 		}
-		endpointSlice := &discoveryv1.EndpointSlice{
+		endpointSlice = &discoveryv1.EndpointSlice{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      "gardener-apiserver",
 				Namespace: "kube-system",
@@ -569,30 +568,7 @@ var _ = Describe("GardenerAPIServer", func() {
 				Addresses: []string{clusterIP},
 			}},
 		}
-		endpoints := &corev1.Endpoints{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      "gardener-apiserver",
-				Namespace: "kube-system",
-				Labels: map[string]string{
-					"app":  "gardener",
-					"role": "apiserver",
-				},
-			},
-			Subsets: []corev1.EndpointSubset{{
-				Ports: []corev1.EndpointPort{{
-					Port:     443,
-					Protocol: corev1.ProtocolTCP,
-				}},
-				Addresses: []corev1.EndpointAddress{{
-					IP: clusterIP,
-				}},
-			}},
-		}
-		if version.ConstraintK8sGreaterEqual134.Check(values.TargetVersion) {
-			endpointsResources = []client.Object{endpointSlice}
-		} else {
-			endpointsResources = []client.Object{endpoints, endpointSlice}
-		}
+
 		clusterRole = &rbacv1.ClusterRole{
 			ObjectMeta: metav1.ObjectMeta{
 				Name: "gardener.cloud:system:apiserver",
@@ -897,9 +873,9 @@ resources:
 							deployer = New(fakeClient, fakeAPIReader, namespace, fakeSecretManager, Values{
 								Values: apiserver.Values{
 									ETCDEncryption: apiserver.ETCDEncryptionConfig{EncryptWithCurrentKey: encryptWithCurrentKey, ResourcesToEncrypt: []string{"shootstates.core.gardener.cloud"}},
-									RuntimeVersion: semver.MustParse("1.33.1"),
+									RuntimeVersion: semver.MustParse("1.37.1"),
 								},
-								TargetVersion: semver.MustParse("1.33.1"),
+								TargetVersion: semver.MustParse("1.37.1"),
 							})
 
 							oldKeyName, oldKeySecret := "key-old", "old-secret"
@@ -1015,9 +991,9 @@ resources:
 					deployer = New(fakeClient, fakeAPIReader, namespace, fakeSecretManager, Values{
 						Values: apiserver.Values{
 							Audit:          auditConfig,
-							RuntimeVersion: semver.MustParse("1.33.1"),
+							RuntimeVersion: semver.MustParse("1.37.1"),
 						},
-						TargetVersion: semver.MustParse("1.33.1"),
+						TargetVersion: semver.MustParse("1.37.1"),
 					})
 
 					expectedSecret := &corev1.Secret{
@@ -1076,9 +1052,9 @@ resources:
 						deployer = New(fakeClient, fakeAPIReader, namespace, fakeSecretManager, Values{
 							Values: apiserver.Values{
 								EnabledAdmissionPlugins: admissionPlugins,
-								RuntimeVersion:          semver.MustParse("1.33.1"),
+								RuntimeVersion:          semver.MustParse("1.37.1"),
 							},
-							TargetVersion: semver.MustParse("1.33.1"),
+							TargetVersion: semver.MustParse("1.37.1"),
 						})
 
 						secretAdmissionKubeconfigs := &corev1.Secret{
@@ -1144,9 +1120,9 @@ rules:
 						deployer = New(fakeClient, fakeAPIReader, namespace, fakeSecretManager, Values{
 							Values: apiserver.Values{
 								Audit:          auditConfig,
-								RuntimeVersion: semver.MustParse("1.33.1"),
+								RuntimeVersion: semver.MustParse("1.37.1"),
 							},
-							TargetVersion: semver.MustParse("1.33.1"),
+							TargetVersion: semver.MustParse("1.37.1"),
 						})
 
 						configMapAuditPolicy := &corev1.ConfigMap{
@@ -1226,9 +1202,9 @@ kubeConfigFile: /etc/kubernetes/foobar.yaml
 						deployer = New(fakeClient, fakeAPIReader, namespace, fakeSecretManager, Values{
 							Values: apiserver.Values{
 								EnabledAdmissionPlugins: admissionPlugins,
-								RuntimeVersion:          semver.MustParse("1.33.1"),
+								RuntimeVersion:          semver.MustParse("1.37.1"),
 							},
-							TargetVersion: semver.MustParse("1.33.1"),
+							TargetVersion: semver.MustParse("1.37.1"),
 						})
 
 						configMapAdmission := &corev1.ConfigMap{
@@ -1300,9 +1276,9 @@ kubeConfigFile: /etc/kubernetes/foobar.yaml
 						deployer = New(fakeClient, fakeAPIReader, namespace, fakeSecretManager, Values{
 							Values: apiserver.Values{
 								EnabledAdmissionPlugins: admissionPlugins,
-								RuntimeVersion:          semver.MustParse("1.33.1"),
+								RuntimeVersion:          semver.MustParse("1.37.1"),
 							},
-							TargetVersion: semver.MustParse("1.33.1"),
+							TargetVersion: semver.MustParse("1.37.1"),
 						})
 
 						configMapAdmission := &corev1.ConfigMap{
@@ -1364,9 +1340,9 @@ kubeConfigFile: ""
 						deployer = New(fakeClient, fakeAPIReader, namespace, fakeSecretManager, Values{
 							Values: apiserver.Values{
 								EnabledAdmissionPlugins: admissionPlugins,
-								RuntimeVersion:          semver.MustParse("1.33.1"),
+								RuntimeVersion:          semver.MustParse("1.37.1"),
 							},
-							TargetVersion: semver.MustParse("1.33.1"),
+							TargetVersion: semver.MustParse("1.37.1"),
 						})
 
 						configMapAdmission := &corev1.ConfigMap{
@@ -1425,7 +1401,10 @@ kubeConfigFile: /etc/kubernetes/admission-kubeconfigs/validatingadmissionwebhook
 			Context("resources generation", func() {
 				var expectedRuntimeObjects []client.Object
 
-				JustBeforeEach(func() {
+				It("should successfully deploy all resources", func() {
+					values.RuntimeVersion = semver.MustParse("1.34.0")
+					deployer = New(fakeClient, fakeAPIReader, namespace, fakeSecretManager, values)
+
 					Expect(deployer.Deploy(ctx)).To(Succeed())
 
 					Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(managedResourceRuntime), managedResourceRuntime)).To(Succeed())
@@ -1492,29 +1471,20 @@ kubeConfigFile: /etc/kubernetes/admission-kubeconfigs/validatingadmissionwebhook
 						clusterRoleBinding,
 						clusterRoleBindingAuthDelegation,
 						roleBindingAuthReader,
+						endpointSlice,
 					}
-					expectedVirtualObjects = append(expectedVirtualObjects, endpointsResources...)
 					Expect(managedResourceVirtual).To(consistOf(expectedVirtualObjects...))
 					Expect(managedResourceSecretVirtual.Type).To(Equal(corev1.SecretTypeOpaque))
 					Expect(managedResourceSecretVirtual.Immutable).To(Equal(new(true)))
 					Expect(managedResourceSecretVirtual.Labels["resources.gardener.cloud/garbage-collectable-reference"]).To(Equal("true"))
-				})
 
-				Context("Kubernetes version >= 1.34", func() {
-					BeforeEach(func() {
-						values.RuntimeVersion = semver.MustParse("1.34.0")
-						deployer = New(fakeClient, fakeAPIReader, namespace, fakeSecretManager, values)
-					})
+					expectedRuntimeObjects = append(
+						expectedRuntimeObjects,
+						podDisruptionBudget,
+						serviceRuntime,
+					)
 
-					It("should successfully deploy all resources", func() {
-						expectedRuntimeObjects = append(
-							expectedRuntimeObjects,
-							podDisruptionBudget,
-							serviceRuntime,
-						)
-
-						Expect(managedResourceRuntime).To(consistOf(expectedRuntimeObjects...))
-					})
+					Expect(managedResourceRuntime).To(consistOf(expectedRuntimeObjects...))
 				})
 			})
 		})

@@ -20,7 +20,6 @@ import (
 
 	"github.com/gardener/gardener/pkg/client/kubernetes"
 	"github.com/gardener/gardener/pkg/utils/graph"
-	authorizerwebhook "github.com/gardener/gardener/pkg/webhook/authorizer"
 )
 
 // CheckVerb checks if the verbs in the attributes is allowed for the resource type.
@@ -144,9 +143,8 @@ func WithLabelSelectors(labels map[string]string) configFunc {
 
 // RequestAuthorizer contains common fields that can be used to authorize requests based on graph relationships.
 type RequestAuthorizer struct {
-	Log                    logr.Logger
-	Graph                  graph.Interface
-	AuthorizeWithSelectors authorizerwebhook.WithSelectorsChecker
+	Log   logr.Logger
+	Graph graph.Interface
 
 	// Reader is used for live existence checks. It should be uncached (an APIReader) so that the idempotent delete
 	// carve-out in hasPathFrom does not rely on the potentially stale informer cache.
@@ -241,17 +239,10 @@ func (a *RequestAuthorizer) Check(ctx context.Context, fromType graph.VertexType
 		// list/watch the resource with the object name as field selector. This is a valid scenario and needs to be
 		// handled by the below check function.
 		(attrs.GetName() == "" || req.listWatchSelector.fields[metav1.ObjectNameField] != "") {
-		if canAuthorizeWithSelectors, err := a.AuthorizeWithSelectors.IsPossible(); err != nil {
-			return auth.DecisionNoOpinion, "", fmt.Errorf("failed checking if authorization with selectors is possible: %w", err)
-		} else if canAuthorizeWithSelectors {
-			if ok, reason := a.checkListWatchRequests(attrs, req.listWatchSelector); !ok {
-				log.Info("Denying list/watch request because field/label selectors don't match the 'to object'", "fields", req.listWatchSelector.fields, "labels", req.listWatchSelector.labels)
-				return auth.DecisionNoOpinion, reason, nil
-			} else {
-				return auth.DecisionAllow, "", nil
-			}
-		} else if len(req.listWatchSelector.labels) > 0 || len(req.listWatchSelector.fields) > 0 {
-			// TODO(rfranzke): Remove this else-if branch once the lowest supported Kubernetes version is 1.34.
+		if ok, reason := a.checkListWatchRequests(attrs, req.listWatchSelector); !ok {
+			log.Info("Denying list/watch request because field/label selectors don't match the 'to object'", "fields", req.listWatchSelector.fields, "labels", req.listWatchSelector.labels)
+			return auth.DecisionNoOpinion, reason, nil
+		} else {
 			return auth.DecisionAllow, "", nil
 		}
 	}

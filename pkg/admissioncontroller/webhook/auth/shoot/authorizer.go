@@ -40,18 +40,16 @@ import (
 	gardenletutils "github.com/gardener/gardener/pkg/utils/gardener/gardenlet"
 	"github.com/gardener/gardener/pkg/utils/graph"
 	"github.com/gardener/gardener/pkg/utils/kubernetes/bootstraptoken"
-	authorizerwebhook "github.com/gardener/gardener/pkg/webhook/authorizer"
 )
 
 // NewAuthorizer returns a new authorizer for requests from gardenlets running in self-hosted shoots.
-func NewAuthorizer(logger logr.Logger, c client.Client, reader client.Reader, graph graph.Interface, authorizeWithSelectors authorizerwebhook.WithSelectorsChecker, seedAuthorizer auth.Authorizer) *authorizer {
+func NewAuthorizer(logger logr.Logger, c client.Client, reader client.Reader, graph graph.Interface, seedAuthorizer auth.Authorizer) *authorizer {
 	return &authorizer{
-		logger:                 logger,
-		client:                 c,
-		reader:                 reader,
-		graph:                  graph,
-		authorizeWithSelectors: authorizeWithSelectors,
-		seedAuthorizer:         seedAuthorizer,
+		logger:         logger,
+		client:         c,
+		reader:         reader,
+		graph:          graph,
+		seedAuthorizer: seedAuthorizer,
 	}
 }
 
@@ -60,9 +58,8 @@ type authorizer struct {
 	// client is the cached client used for looking up the shoot meta from bootstrap tokens.
 	client client.Client
 	// reader is uncached (an APIReader) and used for the live existence check in the idempotent delete carve-out.
-	reader                 client.Reader
-	graph                  graph.Interface
-	authorizeWithSelectors authorizerwebhook.WithSelectorsChecker
+	reader client.Reader
+	graph  graph.Interface
 
 	// seedAuthorizer is used when the self-hosted shoot has been promoted to a seed cluster. The extensions still run
 	// with their self-hosted shoot identity, but we want them to have the same privileges that are granted by the seed
@@ -111,13 +108,12 @@ func (a *authorizer) Authorize(ctx context.Context, attrs auth.Attributes) (auth
 	var (
 		log               = a.logger.WithValues("shootNamespace", shootNamespace, "shootName", shootName, "attributes", fmt.Sprintf("%#v", attrs), "userType", userType)
 		requestAuthorizer = &authwebhook.RequestAuthorizer{
-			Log:                    log,
-			Graph:                  a.graph,
-			AuthorizeWithSelectors: a.authorizeWithSelectors,
-			Reader:                 a.reader,
-			ToType:                 graph.VertexTypeShoot,
-			ToNamespace:            shootNamespace,
-			ToName:                 shootName,
+			Log:         log,
+			Graph:       a.graph,
+			Reader:      a.reader,
+			ToType:      graph.VertexTypeShoot,
+			ToNamespace: shootNamespace,
+			ToName:      shootName,
 		}
 	)
 

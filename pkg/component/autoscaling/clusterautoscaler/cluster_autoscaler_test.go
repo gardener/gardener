@@ -725,12 +725,12 @@ var _ = Describe("ClusterAutoscaler", func() {
 					shootWorkerConfig = workerConfig
 				}
 
-				shootVersion := "1.33.1"
+				shootVersion := "1.34.1"
 				if k8sVersionGreaterEqual135 {
 					shootVersion = "1.35.0"
 				}
 
-				clusterAutoscaler = New(fakeClient, namespace, sm, image, replicas, config, shootWorkerConfig, semver.MustParse("1.33.1"), semver.MustParse(shootVersion))
+				clusterAutoscaler = New(fakeClient, namespace, sm, image, replicas, config, shootWorkerConfig, semver.MustParse("1.34.1"), semver.MustParse(shootVersion))
 				clusterAutoscaler.SetMachineDeployments(machineDeployments)
 
 				Expect(clusterAutoscaler.Deploy(ctx)).To(Succeed())
@@ -805,7 +805,7 @@ var _ = Describe("ClusterAutoscaler", func() {
 					},
 				}
 
-				clusterAutoscaler = New(fakeClient, namespace, sm, image, replicas, config, nil, semver.MustParse("1.33.1"), semver.MustParse("1.33.1"))
+				clusterAutoscaler = New(fakeClient, namespace, sm, image, replicas, config, nil, semver.MustParse("1.34.1"), semver.MustParse("1.34.1"))
 				clusterAutoscaler.SetMachineDeployments(machineDeployments)
 
 				Expect(clusterAutoscaler.Deploy(ctx)).To(Succeed())

@@ -66,7 +66,7 @@ var _ = Describe("Shoot", func() {
 			fakeShootClient = fakeclient.NewClientBuilder().WithScheme(kubernetes.SeedScheme).Build()
 			shoot = &gardencorev1beta1.Shoot{
 				ObjectMeta: metav1.ObjectMeta{Name: "root", Namespace: "garden", Labels: map[string]string{"foo": "bar"}},
-				Spec:       gardencorev1beta1.ShootSpec{Kubernetes: gardencorev1beta1.Kubernetes{Version: "1.33.0"}},
+				Spec:       gardencorev1beta1.ShootSpec{Kubernetes: gardencorev1beta1.Kubernetes{Version: "1.37.0"}},
 				Status:     gardencorev1beta1.ShootStatus{TechnicalID: "shoot--garden--root"},
 			}
 
@@ -90,7 +90,7 @@ var _ = Describe("Shoot", func() {
 			Expect(current.Status.TechnicalID).To(Equal("shoot--garden--root"))
 			Expect(current.Status.Credentials.Rotation.CertificateAuthorities.Phase).To(Equal(gardencorev1beta1.RotationCompleted))
 			// The given Shoot is not changed.
-			Expect(shoot.Spec.Kubernetes.Version).To(Equal("1.33.0"))
+			Expect(shoot.Spec.Kubernetes.Version).To(Equal("1.37.0"))
 		})
 
 		It("should fail if the Cluster belongs to another Shoot", func(ctx SpecContext) {

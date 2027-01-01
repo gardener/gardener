@@ -784,7 +784,7 @@ func (r *resourceManager) ensureService(ctx context.Context) error {
 
 		// TODO: Consider enabling TAR even for seed/garden runtime/self-hosted shoots.
 		topologyAwareRoutingEnabled := r.values.TopologyAwareRoutingEnabled && r.values.ResponsibilityMode == ForShootOrVirtualGarden
-		gardenerutils.ReconcileTopologyAwareRoutingSettings(service, topologyAwareRoutingEnabled, r.values.RuntimeKubernetesVersion)
+		gardenerutils.ReconcileTopologyAwareRoutingSettings(service, topologyAwareRoutingEnabled)
 
 		service.Spec.Selector = r.appLabel()
 		service.Spec.Type = corev1.ServiceTypeClusterIP

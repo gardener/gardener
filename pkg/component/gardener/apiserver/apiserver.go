@@ -30,7 +30,6 @@ import (
 	"github.com/gardener/gardener/pkg/utils/managedresources"
 	"github.com/gardener/gardener/pkg/utils/retry"
 	secretsmanager "github.com/gardener/gardener/pkg/utils/secrets/manager"
-	"github.com/gardener/gardener/pkg/utils/version"
 )
 
 const (
@@ -249,6 +248,7 @@ func (g *gardenerAPIServer) Deploy(ctx context.Context) error {
 		g.apiService(secretCAGardener, operationsv1alpha1.SchemeGroupVersion.Group, operationsv1alpha1.SchemeGroupVersion.Version),
 		g.apiService(secretCAGardener, securityv1alpha1.SchemeGroupVersion.Group, securityv1alpha1.SchemeGroupVersion.Version),
 		g.service(),
+		g.endpointSlice(serviceRuntime.Spec.ClusterIP),
 		g.clusterRole(),
 		g.clusterRoleBinding(secretVirtualGardenAccess.ServiceAccountName),
 		g.clusterRoleBindingAuthDelegation(secretVirtualGardenAccess.ServiceAccountName),
@@ -258,17 +258,7 @@ func (g *gardenerAPIServer) Deploy(ctx context.Context) error {
 		return err
 	}
 
-	var endpointsResources []client.Object
-	if version.ConstraintK8sGreaterEqual134.Check(g.GetValues().TargetVersion) {
-		endpointsResources = []client.Object{g.endpointSlice(serviceRuntime.Spec.ClusterIP)}
-	} else {
-		// For Kubernetes 1.33, we create both Endpoints and EndpointSlice resources. This is required so we can safely
-		// switch to EndpointSlices only in 1.34. Otherwise, there can be unwanted downtime of the Gardener API server if
-		// some issue occurs during the process of removing the Endpoints and creating the EndpointSlice in one go.
-		endpointsResources = []client.Object{g.endpoints(serviceRuntime.Spec.ClusterIP), g.endpointSlice(serviceRuntime.Spec.ClusterIP)}
-	}
-
-	virtualResources, err := virtualRegistry.AddAllAndSerialize(endpointsResources...)
+	virtualResources, err := virtualRegistry.AddAllAndSerialize()
 	if err != nil {
 		return err
 	}

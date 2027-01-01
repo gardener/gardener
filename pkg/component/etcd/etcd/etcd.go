@@ -378,7 +378,7 @@ func (e *etcd) Deploy(ctx context.Context) error {
 	}
 
 	clientService := &corev1.Service{}
-	gardenerutils.ReconcileTopologyAwareRoutingSettings(clientService, e.values.TopologyAwareRoutingEnabled, e.values.RuntimeKubernetesVersion)
+	gardenerutils.ReconcileTopologyAwareRoutingSettings(clientService, e.values.TopologyAwareRoutingEnabled)
 
 	ports := []networkingv1.NetworkPolicyPort{
 		{Port: new(intstr.FromInt32(etcdconstants.PortEtcdClient)), Protocol: new(corev1.ProtocolTCP)},

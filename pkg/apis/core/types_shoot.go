@@ -359,12 +359,9 @@ type ETCDEncryptionKeyRotation struct {
 	// triggered.
 	LastCompletionTriggeredTime *metav1.Time
 	// AutoCompleteAfterPrepared indicates whether the current ETCD encryption key rotation should be auto completed after the preparation phase has finished.
-	// Such rotation can be triggered by the `rotate-etcd-encryption-key` annotation.
-	// This field is needed while we support two types of key rotations: two-operation and single operation rotation.
 	//
-	// Deprecated: This field will be removed in a future release. The field will be no longer needed with
-	// the removal `rotate-etcd-encryption-key-start` & `rotate-etcd-encryption-key-complete` annotations.
-	// TODO(AleksandarSavchev): Remove this after support for Kubernetes v1.33 is dropped.
+	// Deprecated: This field is no longer used and will be removed in Gardener v1.161.
+	// TODO(shafeeqes): Drop this field in Gardener v1.161.
 	AutoCompleteAfterPrepared *bool
 }
 

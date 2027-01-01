@@ -49,7 +49,6 @@ import (
 	fakesecretsmanager "github.com/gardener/gardener/pkg/utils/secrets/manager/fake"
 	"github.com/gardener/gardener/pkg/utils/test"
 	. "github.com/gardener/gardener/pkg/utils/test/matchers"
-	versionutils "github.com/gardener/gardener/pkg/utils/version"
 	"github.com/gardener/gardener/third_party/mock/client-go/rest"
 )
 
@@ -129,7 +128,6 @@ var _ = Describe("Etcd", func() {
 			peerCASecretName *string,
 			peerServerSecretName *string,
 			topologyAwareRoutingEnabled bool,
-			runtimeKubernetesVersion *semver.Version,
 			staticPodConfig *StaticPodConfig,
 		) *druidcorev1alpha1.Etcd {
 			defragSchedule := defragmentationSchedule
@@ -167,12 +165,7 @@ var _ = Describe("Etcd", func() {
 				},
 			}
 			if topologyAwareRoutingEnabled {
-				if versionutils.ConstraintK8sGreaterEqual134.Check(runtimeKubernetesVersion) {
-					clientService.Spec.TrafficDistribution = new(corev1.ServiceTrafficDistributionPreferSameZone)
-				} else {
-					// For Kubernetes < 1.34, use PreferClose
-					clientService.Spec.TrafficDistribution = new(corev1.ServiceTrafficDistributionPreferClose)
-				}
+				clientService.Spec.TrafficDistribution = new(corev1.ServiceTrafficDistributionPreferSameZone)
 			}
 
 			obj := &druidcorev1alpha1.Etcd{
@@ -873,7 +866,7 @@ var _ = Describe("Etcd", func() {
 			etcd := &druidcorev1alpha1.Etcd{}
 			Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: etcdName}, etcd)).To(Succeed())
 			etcd.ResourceVersion = ""
-			Expect(etcd).To(DeepEqual(etcdObjFor(class, role, 1, nil, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, nil, staticPodConfig)))
+			Expect(etcd).To(DeepEqual(etcdObjFor(class, role, 1, nil, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, staticPodConfig)))
 
 			vpa := &vpaautoscalingv1.VerticalPodAutoscaler{}
 			Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: vpaName}, vpa)).To(Succeed())
@@ -915,7 +908,7 @@ var _ = Describe("Etcd", func() {
 			etcd := &druidcorev1alpha1.Etcd{}
 			Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: etcdName}, etcd)).To(Succeed())
 			etcd.ResourceVersion = ""
-			Expect(etcd).To(DeepEqual(etcdObjFor(class, role, existingReplicas, nil, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, nil, staticPodConfig)))
+			Expect(etcd).To(DeepEqual(etcdObjFor(class, role, existingReplicas, nil, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, staticPodConfig)))
 
 			vpa := &vpaautoscalingv1.VerticalPodAutoscaler{}
 			Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: vpaName}, vpa)).To(Succeed())
@@ -961,7 +954,7 @@ var _ = Describe("Etcd", func() {
 			Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: etcdName}, etcd)).To(Succeed())
 			etcd.ResourceVersion = ""
 
-			expectedEtcd := etcdObjFor(class, role, existingReplicas, nil, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, nil, staticPodConfig)
+			expectedEtcd := etcdObjFor(class, role, existingReplicas, nil, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, staticPodConfig)
 			expectedEtcd.Status = druidcorev1alpha1.EtcdStatus{
 				Etcd: &druidcorev1alpha1.CrossVersionObjectReference{Name: etcdName},
 			}
@@ -1296,7 +1289,7 @@ var _ = Describe("Etcd", func() {
 				etcd := &druidcorev1alpha1.Etcd{}
 				Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: etcdName}, etcd)).To(Succeed())
 				etcd.ResourceVersion = ""
-				Expect(etcd).To(DeepEqual(etcdObjFor(class, role, 1, nil, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, nil, staticPodConfig)))
+				Expect(etcd).To(DeepEqual(etcdObjFor(class, role, 1, nil, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, staticPodConfig)))
 
 				vpa := &vpaautoscalingv1.VerticalPodAutoscaler{}
 				Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: vpaName}, vpa)).To(Succeed())
@@ -1335,7 +1328,7 @@ var _ = Describe("Etcd", func() {
 				etcd := &druidcorev1alpha1.Etcd{}
 				Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: etcdName}, etcd)).To(Succeed())
 				etcd.ResourceVersion = ""
-				Expect(etcd).To(Equal(etcdObjFor(class, role, 1, backupConfig, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, nil, staticPodConfig)))
+				Expect(etcd).To(Equal(etcdObjFor(class, role, 1, backupConfig, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, staticPodConfig)))
 
 				vpa := &vpaautoscalingv1.VerticalPodAutoscaler{}
 				Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: vpaName}, vpa)).To(Succeed())
@@ -1386,7 +1379,7 @@ var _ = Describe("Etcd", func() {
 					etcd := &druidcorev1alpha1.Etcd{}
 					Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: etcdName}, etcd)).To(Succeed())
 					etcd.ResourceVersion = ""
-					Expect(etcd).To(DeepEqual(etcdObjFor(class, role, 1, backupConfig, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, nil, staticPodConfig)))
+					Expect(etcd).To(DeepEqual(etcdObjFor(class, role, 1, backupConfig, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, staticPodConfig)))
 
 					vpa := &vpaautoscalingv1.VerticalPodAutoscaler{}
 					Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: vpaName}, vpa)).To(Succeed())
@@ -1526,7 +1519,7 @@ var _ = Describe("Etcd", func() {
 					etcd := &druidcorev1alpha1.Etcd{}
 					Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: etcdName}, etcd)).To(Succeed())
 					etcd.ResourceVersion = ""
-					Expect(etcd).To(DeepEqual(etcdObjFor(class, role, 1, backupConfig, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, nil, staticPodConfig)))
+					Expect(etcd).To(DeepEqual(etcdObjFor(class, role, 1, backupConfig, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, staticPodConfig)))
 
 					vpa := &vpaautoscalingv1.VerticalPodAutoscaler{}
 					Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: vpaName}, vpa)).To(Succeed())
@@ -1606,7 +1599,7 @@ var _ = Describe("Etcd", func() {
 				etcd := &druidcorev1alpha1.Etcd{}
 				Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: etcdName}, etcd)).To(Succeed())
 				etcd.ResourceVersion = ""
-				Expect(etcd).To(DeepEqual(etcdObjFor(class, role, 3, nil, caSecretName, clientSecretName, serverSecretName, &peerCASecretName, &peerServerSecretName, false, nil, staticPodConfig)))
+				Expect(etcd).To(DeepEqual(etcdObjFor(class, role, 3, nil, caSecretName, clientSecretName, serverSecretName, &peerCASecretName, &peerServerSecretName, false, staticPodConfig)))
 
 				vpa := &vpaautoscalingv1.VerticalPodAutoscaler{}
 				Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: vpaName}, vpa)).To(Succeed())
@@ -1777,41 +1770,35 @@ var _ = Describe("Etcd", func() {
 		})
 
 		When("TopologyAwareRoutingEnabled=true", func() {
-			DescribeTable("should successfully deploy with expected etcd client service annotation, label and spec field",
-				func(runtimeKubernetesVersion *semver.Version) {
-					oldTimeNow := TimeNow
-					defer func() { TimeNow = oldTimeNow }()
-					TimeNow = func() time.Time { return now }
+			It("should successfully deploy with expected etcd client service annotation, label and spec field", func() {
+				oldTimeNow := TimeNow
+				defer func() { TimeNow = oldTimeNow }()
+				TimeNow = func() time.Time { return now }
 
-					class := ClassImportant
+				class := ClassImportant
 
-					replicas = new(int32(1))
+				replicas = new(int32(1))
 
-					etcd = New(log, c, c, testNamespace, sm, Values{
-						Role:                        testRole,
-						Class:                       class,
-						Replicas:                    replicas,
-						StorageCapacity:             storageCapacity,
-						StorageClassName:            &storageClassName,
-						DefragmentationSchedule:     &defragmentationSchedule,
-						RuntimeKubernetesVersion:    runtimeKubernetesVersion,
-						PriorityClassName:           priorityClassName,
-						MaintenanceTimeWindow:       maintenanceTimeWindow,
-						TopologyAwareRoutingEnabled: true,
-					})
+				etcd = New(log, c, c, testNamespace, sm, Values{
+					Role:                        testRole,
+					Class:                       class,
+					Replicas:                    replicas,
+					StorageCapacity:             storageCapacity,
+					StorageClassName:            &storageClassName,
+					DefragmentationSchedule:     &defragmentationSchedule,
+					RuntimeKubernetesVersion:    semver.MustParse("1.34.0"),
+					PriorityClassName:           priorityClassName,
+					MaintenanceTimeWindow:       maintenanceTimeWindow,
+					TopologyAwareRoutingEnabled: true,
+				})
 
-					Expect(etcd.Deploy(ctx)).To(Succeed())
+				Expect(etcd.Deploy(ctx)).To(Succeed())
 
-					etcd := &druidcorev1alpha1.Etcd{}
-					Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: etcdName}, etcd)).To(Succeed())
-					etcd.ResourceVersion = ""
-					Expect(etcd).To(DeepEqual(etcdObjFor(class, role, 1, nil, secretNameCA, secretNameClient, secretNameServer, nil, nil, true, runtimeKubernetesVersion, staticPodConfig)))
-				},
-
-				Entry("when runtime Kubernetes version is >= 1.34", semver.MustParse("1.34.0")),
-				Entry("when runtime Kubernetes version is >= 1.32, < 1.34", semver.MustParse("1.32.1")),
-				Entry("when runtime Kubernetes version is 1.31", semver.MustParse("1.31.2")),
-			)
+				etcd := &druidcorev1alpha1.Etcd{}
+				Expect(c.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: etcdName}, etcd)).To(Succeed())
+				etcd.ResourceVersion = ""
+				Expect(etcd).To(DeepEqual(etcdObjFor(class, role, 1, nil, secretNameCA, secretNameClient, secretNameServer, nil, nil, true, staticPodConfig)))
+			})
 		})
 
 		When("name prefix is set", func() {
@@ -1837,7 +1824,7 @@ var _ = Describe("Etcd", func() {
 
 				Expect(etcd.Deploy(ctx)).To(Succeed())
 
-				expected := etcdObjFor(class, role, 1, nil, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, nil, staticPodConfig)
+				expected := etcdObjFor(class, role, 1, nil, secretNameCA, secretNameClient, secretNameServer, nil, nil, false, staticPodConfig)
 				expected.Name = etcdName
 				expected.Spec.VolumeClaimTemplate = new(testRole + "-virtual-garden-etcd")
 				delete(expected.Spec.Etcd.ClientService.Annotations, "networking.resources.gardener.cloud/from-all-scrape-targets-allowed-ports")

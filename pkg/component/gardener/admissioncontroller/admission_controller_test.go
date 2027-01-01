@@ -50,7 +50,6 @@ import (
 	fakesecretsmanager "github.com/gardener/gardener/pkg/utils/secrets/manager/fake"
 	"github.com/gardener/gardener/pkg/utils/test"
 	. "github.com/gardener/gardener/pkg/utils/test/matchers"
-	versionutils "github.com/gardener/gardener/pkg/utils/version"
 )
 
 const (
@@ -745,12 +744,7 @@ func service(namespace string, testValues Values) *corev1.Service {
 	}
 
 	if testValues.TopologyAwareRoutingEnabled {
-		if versionutils.ConstraintK8sGreaterEqual134.Check(testValues.RuntimeVersion) {
-			svc.Spec.TrafficDistribution = new(corev1.ServiceTrafficDistributionPreferSameZone)
-		} else {
-			// For Kubernetes >= 1.32 (minimum supported version), use PreferClose
-			svc.Spec.TrafficDistribution = new(corev1.ServiceTrafficDistributionPreferClose)
-		}
+		svc.Spec.TrafficDistribution = new(corev1.ServiceTrafficDistributionPreferSameZone)
 	}
 
 	return svc

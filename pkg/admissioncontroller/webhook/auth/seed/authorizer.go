@@ -36,24 +36,21 @@ import (
 	gardenerutils "github.com/gardener/gardener/pkg/utils/gardener"
 	"github.com/gardener/gardener/pkg/utils/graph"
 	"github.com/gardener/gardener/pkg/utils/kubernetes/bootstraptoken"
-	authorizerwebhook "github.com/gardener/gardener/pkg/webhook/authorizer"
 )
 
 // NewAuthorizer returns a new authorizer for requests from gardenlets. It never has an opinion on the request.
-func NewAuthorizer(logger logr.Logger, reader client.Reader, graph graph.Interface, authorizeWithSelectors authorizerwebhook.WithSelectorsChecker) *authorizer {
+func NewAuthorizer(logger logr.Logger, reader client.Reader, graph graph.Interface) *authorizer {
 	return &authorizer{
-		logger:                 logger,
-		reader:                 reader,
-		graph:                  graph,
-		authorizeWithSelectors: authorizeWithSelectors,
+		logger: logger,
+		reader: reader,
+		graph:  graph,
 	}
 }
 
 type authorizer struct {
-	logger                 logr.Logger
-	reader                 client.Reader
-	graph                  graph.Interface
-	authorizeWithSelectors authorizerwebhook.WithSelectorsChecker
+	logger logr.Logger
+	reader client.Reader
+	graph  graph.Interface
 }
 
 var _ = auth.Authorizer(&authorizer{})
@@ -104,12 +101,11 @@ func (a *authorizer) Authorize(ctx context.Context, attrs auth.Attributes) (auth
 	var (
 		log               = a.logger.WithValues("seedName", seedName, "attributes", fmt.Sprintf("%#v", attrs), "userType", userType)
 		requestAuthorizer = &authwebhook.RequestAuthorizer{
-			Log:                    log,
-			Graph:                  a.graph,
-			AuthorizeWithSelectors: a.authorizeWithSelectors,
-			Reader:                 a.reader,
-			ToType:                 graph.VertexTypeSeed,
-			ToName:                 seedName,
+			Log:    log,
+			Graph:  a.graph,
+			Reader: a.reader,
+			ToType: graph.VertexTypeSeed,
+			ToName: seedName,
 		}
 	)
 

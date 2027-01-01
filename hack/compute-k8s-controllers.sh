@@ -10,7 +10,7 @@ usage() {
   echo "Usage:"
   echo "> compute-k8s-controllers.sh [ -h | <old version> <new version> ]"
   echo
-  echo ">> For example: compute-k8s-controllers.sh 1.32 1.33"
+  echo ">> For example: compute-k8s-controllers.sh 1.35 1.36"
 
   exit 0
 }

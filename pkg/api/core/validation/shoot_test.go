@@ -153,10 +153,10 @@ var _ = Describe("Shoot Validation Tests", func() {
 					Namespace: shootNamespace,
 				},
 				Spec: core.ShootSpec{
-					CloudProfileName:  new("test-profile"),
-					Region:            region,
-					SecretBindingName: new("my-secret"),
-					Purpose:           &purpose,
+					CloudProfile:           &core.CloudProfileReference{Kind: "CloudProfile", Name: "test-profile"},
+					Region:                 region,
+					CredentialsBindingName: new("my-secret"),
+					Purpose:                &purpose,
 					DNS: &core.DNS{
 						Providers: []core.DNSProvider{
 							{
@@ -167,7 +167,7 @@ var _ = Describe("Shoot Validation Tests", func() {
 						Domain: &domain,
 					},
 					Kubernetes: core.Kubernetes{
-						Version: "1.31.0",
+						Version: "1.34.0",
 						ETCD: &core.ETCD{
 							Main: &core.ETCDConfig{
 								Autoscaling: &core.ControlPlaneAutoscaling{
@@ -784,9 +784,9 @@ var _ = Describe("Shoot Validation Tests", func() {
 		})
 
 		It("should forbid unsupported specification (provider independent)", func() {
-			shoot.Spec.CloudProfileName = nil
+			shoot.Spec.CloudProfile = nil
 			shoot.Spec.Region = ""
-			shoot.Spec.SecretBindingName = new("")
+			shoot.Spec.CredentialsBindingName = nil
 			shoot.Spec.SeedName = new("")
 			shoot.Spec.SeedSelector = &core.SeedSelector{
 				LabelSelector: metav1.LabelSelector{MatchLabels: map[string]string{"foo": "no/slash/allowed"}},
@@ -854,6 +854,7 @@ var _ = Describe("Shoot Validation Tests", func() {
 				shoot.Spec.Provider.Workers = nil
 				shoot.Spec.Addons = nil
 				shoot.Spec.SecretBindingName = nil
+				shoot.Spec.CredentialsBindingName = nil
 				shoot.Spec.Kubernetes.KubeControllerManager = nil
 				shoot.Spec.Networking = nil
 				shoot.Spec.Kubernetes.KubeControllerManager = nil
@@ -904,6 +905,9 @@ var _ = Describe("Shoot Validation Tests", func() {
 			})
 
 			It("should forbid updating secretBindingName when not migrating to credentialsBindingName", func() {
+				shoot.Spec.Kubernetes.Version = "1.33.0"
+				shoot.Spec.CredentialsBindingName = nil
+				shoot.Spec.SecretBindingName = new("my-secret")
 				newShoot := prepareShootForUpdate(shoot)
 				shoot.Spec.SecretBindingName = new("another-reference")
 
@@ -929,6 +933,8 @@ var _ = Describe("Shoot Validation Tests", func() {
 			})
 
 			It("should allow switching from secretBindingName to credentialsBindingName", func() {
+				shoot.Spec.CredentialsBindingName = nil
+				shoot.Spec.SecretBindingName = new("my-secret")
 				newShoot := prepareShootForUpdate(shoot)
 				newShoot.Spec.SecretBindingName = nil
 				newShoot.Spec.CredentialsBindingName = new("another-reference")
@@ -939,6 +945,7 @@ var _ = Describe("Shoot Validation Tests", func() {
 			})
 
 			It("should not allow switching from credentialsBindingName to secretBindingName", func() {
+				shoot.Spec.Kubernetes.Version = "1.33.0"
 				shoot.Spec.SecretBindingName = nil
 				shoot.Spec.CredentialsBindingName = new("another-reference")
 				newShoot := prepareShootForUpdate(shoot)
@@ -5464,7 +5471,7 @@ var _ = Describe("Shoot Validation Tests", func() {
 		Context("worker pool kubernetes version", func() {
 			It("should forbid worker pool kubernetes version higher than control plane", func() {
 				newShoot := prepareShootForUpdate(shoot)
-				newShoot.Spec.Provider.Workers[0].Kubernetes = &core.WorkerKubernetes{Version: new("1.31.1")}
+				newShoot.Spec.Provider.Workers[0].Kubernetes = &core.WorkerKubernetes{Version: new("1.34.1")}
 
 				Expect(ValidateShootUpdate(newShoot, shoot)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
 					"Type":   Equal(field.ErrorTypeForbidden),
@@ -5576,7 +5583,7 @@ var _ = Describe("Shoot Validation Tests", func() {
 			Context("Workerless Shoots", func() {
 				It("should forbid setting networking.type, networking.providerConfig, networking.pods, networking.nodes", func() {
 					shoot.Spec.Provider.Workers = nil
-					shoot.Spec.SecretBindingName = nil
+					shoot.Spec.CredentialsBindingName = nil
 					shoot.Spec.Addons = nil
 					shoot.Spec.Kubernetes.KubeControllerManager = nil
 					shoot.Spec.Networking = &core.Networking{
@@ -6633,24 +6640,6 @@ var _ = Describe("Shoot Validation Tests", func() {
 						},
 					},
 				}),
-				Entry("etcd key rotation phase is preparing", false, core.ShootStatus{
-					LastOperation: &core.LastOperation{
-						Type: core.LastOperationTypeReconcile,
-					},
-					Credentials: &core.ShootCredentials{
-						Rotation: &core.ShootCredentialsRotation{
-							CertificateAuthorities: &core.CARotation{
-								Phase: core.RotationPrepared,
-							},
-							ServiceAccountKey: &core.ServiceAccountKeyRotation{
-								Phase: core.RotationPrepared,
-							},
-							ETCDEncryptionKey: &core.ETCDEncryptionKeyRotation{
-								Phase: core.RotationPreparing,
-							},
-						},
-					},
-				}),
 				Entry("all rotation phases are prepared", true, core.ShootStatus{
 					LastOperation: &core.LastOperation{
 						Type: core.LastOperationTypeReconcile,
@@ -6705,24 +6694,6 @@ var _ = Describe("Shoot Validation Tests", func() {
 						},
 					},
 				}),
-				Entry("etcd key rotation phase is completing", false, core.ShootStatus{
-					LastOperation: &core.LastOperation{
-						Type: core.LastOperationTypeReconcile,
-					},
-					Credentials: &core.ShootCredentials{
-						Rotation: &core.ShootCredentialsRotation{
-							CertificateAuthorities: &core.CARotation{
-								Phase: core.RotationPrepared,
-							},
-							ServiceAccountKey: &core.ServiceAccountKeyRotation{
-								Phase: core.RotationPrepared,
-							},
-							ETCDEncryptionKey: &core.ETCDEncryptionKeyRotation{
-								Phase: core.RotationCompleting,
-							},
-						},
-					},
-				}),
 				Entry("ca rotation phase is completed", false, core.ShootStatus{
 					LastOperation: &core.LastOperation{
 						Type: core.LastOperationTypeReconcile,
@@ -6755,24 +6726,6 @@ var _ = Describe("Shoot Validation Tests", func() {
 							},
 							ETCDEncryptionKey: &core.ETCDEncryptionKeyRotation{
 								Phase: core.RotationPrepared,
-							},
-						},
-					},
-				}),
-				Entry("etcd key rotation phase is completed", false, core.ShootStatus{
-					LastOperation: &core.LastOperation{
-						Type: core.LastOperationTypeReconcile,
-					},
-					Credentials: &core.ShootCredentials{
-						Rotation: &core.ShootCredentialsRotation{
-							CertificateAuthorities: &core.CARotation{
-								Phase: core.RotationPrepared,
-							},
-							ServiceAccountKey: &core.ServiceAccountKeyRotation{
-								Phase: core.RotationPrepared,
-							},
-							ETCDEncryptionKey: &core.ETCDEncryptionKeyRotation{
-								Phase: core.RotationCompleted,
 							},
 						},
 					},
@@ -7161,7 +7114,7 @@ var _ = Describe("Shoot Validation Tests", func() {
 				}),
 			)
 
-			It("should allow to complete credentials rotation when etcd rotation is not prepared and k8s version is >= 1.34", func() {
+			It("should allow to complete credentials rotation when etcd rotation is not prepared", func() {
 				shoot.Spec.Kubernetes.Version = "1.34.0"
 				shoot.Spec.CloudProfileName = nil
 				shoot.Spec.CloudProfile = &core.CloudProfileReference{
@@ -7196,184 +7149,23 @@ var _ = Describe("Shoot Validation Tests", func() {
 				Expect(ValidateShoot(shoot)).To(BeEmpty())
 			})
 
-			It("should forbid setting rotate-etcd-encryption-key-start annotation when k8s version is >= v1.34", func() {
-				shoot.Spec.Kubernetes.Version = "1.34.0"
-				metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, "gardener.cloud/operation", "rotate-etcd-encryption-key-start")
-				Expect(ValidateShoot(shoot)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
-					"Type":   Equal(field.ErrorTypeForbidden),
-					"Field":  Equal("metadata.annotations[gardener.cloud/operation]"),
-					"Detail": Equal("for Kubernetes versions >= 1.34, operation 'rotate-etcd-encryption-key-start' is no longer supported, please use 'rotate-etcd-encryption-key' instead, which performs a complete etcd encryption key rotation"),
-				}))))
-			})
+			DescribeTable("should reject the removed two-step ETCD encryption key rotation annotations",
+				func(operation string) {
+					metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, "gardener.cloud/operation", operation)
+					Expect(ValidateShoot(shoot)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
+						"Type":     Equal(field.ErrorTypeNotSupported),
+						"Field":    Equal("metadata.annotations[gardener.cloud/operation]"),
+						"BadValue": Equal(operation),
+					}))))
+				},
 
-			It("should forbid setting rotate-etcd-encryption-key-complete annotation when k8s version is >= v1.34", func() {
-				shoot.Spec.Kubernetes.Version = "1.34.0"
-				metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, "gardener.cloud/operation", "rotate-etcd-encryption-key-complete")
-				Expect(ValidateShoot(shoot)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
-					"Type":   Equal(field.ErrorTypeForbidden),
-					"Field":  Equal("metadata.annotations[gardener.cloud/operation]"),
-					"Detail": Equal("for Kubernetes versions >= 1.34, operation 'rotate-etcd-encryption-key-complete' is no longer supported, please use 'rotate-etcd-encryption-key' instead, which performs a complete etcd encryption key rotation"),
-				}))))
-			})
+				Entry("rotate-etcd-encryption-key-start", "rotate-etcd-encryption-key-start"),
+				Entry("rotate-etcd-encryption-key-complete", "rotate-etcd-encryption-key-complete"),
+			)
 
 			DescribeTable("starting ETCD encryption key rotation with automatic completion",
 				func(allowed bool, encryptionResources []string, status core.ShootStatus) {
 					metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, "maintenance.gardener.cloud/operation", "rotate-etcd-encryption-key")
-					if encryptionResources != nil {
-						shoot.Spec.Kubernetes.KubeAPIServer = &core.KubeAPIServerConfig{
-							EncryptionConfig: &core.EncryptionConfig{
-								Resources: encryptionResources,
-							},
-						}
-					}
-					shoot.Status = status
-
-					matcher := BeEmpty()
-					if !allowed {
-						matcher = ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
-							"Type":  Equal(field.ErrorTypeForbidden),
-							"Field": Equal("metadata.annotations[maintenance.gardener.cloud/operation]"),
-						})))
-					}
-
-					Expect(ValidateShoot(shoot)).To(matcher)
-				},
-
-				Entry("shoot was never created successfully", false, nil, core.ShootStatus{}),
-				Entry("shoot is still being created", false, nil, core.ShootStatus{
-					LastOperation: &core.LastOperation{
-						Type:  core.LastOperationTypeCreate,
-						State: core.LastOperationStateProcessing,
-					},
-				}),
-				Entry("shoot was created successfully", true, nil, core.ShootStatus{
-					LastOperation: &core.LastOperation{
-						Type:  core.LastOperationTypeCreate,
-						State: core.LastOperationStateSucceeded,
-					},
-				}),
-				Entry("shoot is in reconciliation phase", true, nil, core.ShootStatus{
-					LastOperation: &core.LastOperation{
-						Type: core.LastOperationTypeReconcile,
-					},
-				}),
-				Entry("shoot is in deletion phase", false, nil, core.ShootStatus{
-					LastOperation: &core.LastOperation{
-						Type: core.LastOperationTypeDelete,
-					},
-				}),
-				Entry("shoot is in migration phase", false, nil, core.ShootStatus{
-					LastOperation: &core.LastOperation{
-						Type: core.LastOperationTypeMigrate,
-					},
-				}),
-				Entry("shoot is in restoration phase", false, nil, core.ShootStatus{
-					LastOperation: &core.LastOperation{
-						Type: core.LastOperationTypeRestore,
-					},
-				}),
-				Entry("shoot was restored successfully", true, nil, core.ShootStatus{
-					LastOperation: &core.LastOperation{
-						Type:  core.LastOperationTypeRestore,
-						State: core.LastOperationStateSucceeded,
-					},
-				}),
-				Entry("rotation phase is prepare", false, nil, core.ShootStatus{
-					LastOperation: &core.LastOperation{
-						Type: core.LastOperationTypeReconcile,
-					},
-					Credentials: &core.ShootCredentials{
-						Rotation: &core.ShootCredentialsRotation{
-							ETCDEncryptionKey: &core.ETCDEncryptionKeyRotation{
-								Phase: core.RotationPreparing,
-							},
-						},
-					},
-				}),
-				Entry("rotation phase is prepared", false, nil, core.ShootStatus{
-					LastOperation: &core.LastOperation{
-						Type: core.LastOperationTypeReconcile,
-					},
-					Credentials: &core.ShootCredentials{
-						Rotation: &core.ShootCredentialsRotation{
-							ETCDEncryptionKey: &core.ETCDEncryptionKeyRotation{
-								Phase: core.RotationPrepared,
-							},
-						},
-					},
-				}),
-				Entry("rotation phase is complete", false, nil, core.ShootStatus{
-					LastOperation: &core.LastOperation{
-						Type: core.LastOperationTypeReconcile,
-					},
-					Credentials: &core.ShootCredentials{
-						Rotation: &core.ShootCredentialsRotation{
-							ETCDEncryptionKey: &core.ETCDEncryptionKeyRotation{
-								Phase: core.RotationCompleting,
-							},
-						},
-					},
-				}),
-				Entry("rotation phase is completed", true, nil, core.ShootStatus{
-					LastOperation: &core.LastOperation{
-						Type: core.LastOperationTypeReconcile,
-					},
-					Credentials: &core.ShootCredentials{
-						Rotation: &core.ShootCredentialsRotation{
-							ETCDEncryptionKey: &core.ETCDEncryptionKeyRotation{
-								Phase: core.RotationCompleted,
-							},
-						},
-					},
-				}),
-				Entry("when shoot spec encrypted resources and status encrypted resources are not equal", false, nil, core.ShootStatus{
-					LastOperation: &core.LastOperation{
-						Type: core.LastOperationTypeReconcile,
-					},
-					Credentials: &core.ShootCredentials{
-						EncryptionAtRest: &core.EncryptionAtRest{
-							Resources: []string{"configmaps"},
-						},
-					},
-				}),
-				Entry("when shoot spec encrypted resources and status encrypted resources are not equal", false,
-					[]string{"pods"}, core.ShootStatus{
-						LastOperation: &core.LastOperation{
-							Type: core.LastOperationTypeReconcile,
-						},
-						Credentials: &core.ShootCredentials{
-							EncryptionAtRest: &core.EncryptionAtRest{
-								Resources: []string{"configmaps"},
-							},
-						},
-					}),
-				Entry("when shoot spec encrypted resources and status encrypted resources are equal", true,
-					[]string{"configmaps"}, core.ShootStatus{
-						LastOperation: &core.LastOperation{
-							Type: core.LastOperationTypeReconcile,
-						},
-						Credentials: &core.ShootCredentials{
-							EncryptionAtRest: &core.EncryptionAtRest{
-								Resources: []string{"configmaps"},
-							},
-						},
-					}),
-				Entry("when shoot spec encrypted resources and status encrypted resources are equal", true,
-					[]string{"configmaps"}, core.ShootStatus{
-						LastOperation: &core.LastOperation{
-							Type: core.LastOperationTypeReconcile,
-						},
-						Credentials: &core.ShootCredentials{
-							EncryptionAtRest: &core.EncryptionAtRest{
-								Resources: []string{"configmaps."},
-							},
-						},
-					}),
-			)
-
-			DescribeTable("starting ETCD encryption key rotation",
-				func(allowed bool, encryptionResources []string, status core.ShootStatus) {
-					metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, "maintenance.gardener.cloud/operation", "rotate-etcd-encryption-key-start")
 					if encryptionResources != nil {
 						shoot.Spec.Kubernetes.KubeAPIServer = &core.KubeAPIServerConfig{
 							EncryptionConfig: &core.EncryptionConfig{
@@ -7645,72 +7437,6 @@ var _ = Describe("Shoot Validation Tests", func() {
 				Entry("reverse order", "rotate-ssh-keypair-start;rotate-credentials-complete", &core.ShootSSHKeypairRotation{}),
 			)
 
-			DescribeTable("completing ETCD encryption key rotation",
-				func(allowed bool, status core.ShootStatus) {
-					metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, "gardener.cloud/operation", "rotate-etcd-encryption-key-complete")
-					shoot.Status = status
-
-					matcher := BeEmpty()
-					if !allowed {
-						matcher = ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
-							"Type":  Equal(field.ErrorTypeForbidden),
-							"Field": Equal("metadata.annotations[gardener.cloud/operation]"),
-						})))
-					}
-
-					Expect(ValidateShoot(shoot)).To(matcher)
-				},
-
-				Entry("rotation phase is prepare", false, core.ShootStatus{
-					LastOperation: &core.LastOperation{
-						Type: core.LastOperationTypeReconcile,
-					},
-					Credentials: &core.ShootCredentials{
-						Rotation: &core.ShootCredentialsRotation{
-							ETCDEncryptionKey: &core.ETCDEncryptionKeyRotation{
-								Phase: core.RotationPreparing,
-							},
-						},
-					},
-				}),
-				Entry("rotation phase is prepared", true, core.ShootStatus{
-					LastOperation: &core.LastOperation{
-						Type: core.LastOperationTypeReconcile,
-					},
-					Credentials: &core.ShootCredentials{
-						Rotation: &core.ShootCredentialsRotation{
-							ETCDEncryptionKey: &core.ETCDEncryptionKeyRotation{
-								Phase: core.RotationPrepared,
-							},
-						},
-					},
-				}),
-				Entry("rotation phase is complete", false, core.ShootStatus{
-					LastOperation: &core.LastOperation{
-						Type: core.LastOperationTypeReconcile,
-					},
-					Credentials: &core.ShootCredentials{
-						Rotation: &core.ShootCredentialsRotation{
-							ETCDEncryptionKey: &core.ETCDEncryptionKeyRotation{
-								Phase: core.RotationCompleting,
-							},
-						},
-					},
-				}),
-				Entry("rotation phase is completed", false, core.ShootStatus{
-					LastOperation: &core.LastOperation{
-						Type: core.LastOperationTypeReconcile,
-					},
-					Credentials: &core.ShootCredentials{
-						Rotation: &core.ShootCredentialsRotation{
-							ETCDEncryptionKey: &core.ETCDEncryptionKeyRotation{
-								Phase: core.RotationCompleted,
-							},
-						},
-					},
-				}),
-			)
-
 			It("should return an error if the operation annotation is invalid", func() {
 				metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, "gardener.cloud/operation", "foo-bar")
 				Expect(ValidateShoot(shoot)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
@@ -7746,7 +7472,7 @@ var _ = Describe("Shoot Validation Tests", func() {
 			})
 
 			It("should return an error if maintenance annotation is not allowed in this context", func() {
-				metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, "maintenance.gardener.cloud/operation", "rotate-etcd-encryption-key-complete")
+				metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, "maintenance.gardener.cloud/operation", "rotate-ca-complete")
 				shoot.Status = core.ShootStatus{
 					LastOperation: &core.LastOperation{
 						Type:  core.LastOperationTypeCreate,
@@ -7760,8 +7486,8 @@ var _ = Describe("Shoot Validation Tests", func() {
 			})
 
 			It("should return an error if both operation annotations have the same value", func() {
-				metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, "gardener.cloud/operation", "rotate-etcd-encryption-key-start")
-				metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, "maintenance.gardener.cloud/operation", "rotate-etcd-encryption-key-start")
+				metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, "gardener.cloud/operation", "rotate-etcd-encryption-key")
+				metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, "maintenance.gardener.cloud/operation", "rotate-etcd-encryption-key")
 				shoot.Status = core.ShootStatus{
 					LastOperation: &core.LastOperation{
 						Type:  core.LastOperationTypeCreate,
@@ -7781,7 +7507,7 @@ var _ = Describe("Shoot Validation Tests", func() {
 
 			It("should return nothing if both operation annotations are valid and do not have the same value", func() {
 				metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, "gardener.cloud/operation", "rotate-serviceaccount-key-start")
-				metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, "maintenance.gardener.cloud/operation", "rotate-etcd-encryption-key-start")
+				metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, "maintenance.gardener.cloud/operation", "rotate-etcd-encryption-key")
 				shoot.Status = core.ShootStatus{
 					LastOperation: &core.LastOperation{
 						Type:  core.LastOperationTypeCreate,
@@ -7806,7 +7532,7 @@ var _ = Describe("Shoot Validation Tests", func() {
 					if sets.New(v1beta1constants.OperationRotateCredentialsComplete,
 						v1beta1constants.OperationRotateCAComplete,
 						v1beta1constants.OperationRotateServiceAccountKeyComplete,
-						v1beta1constants.OperationRotateETCDEncryptionKeyComplete).HasAny(utils.SplitAndTrimString(maintenanceOpAnnotation, v1beta1constants.GardenerOperationsSeparator)...) {
+					).HasAny(utils.SplitAndTrimString(maintenanceOpAnnotation, v1beta1constants.GardenerOperationsSeparator)...) {
 						shoot.Status.Credentials = &core.ShootCredentials{
 							Rotation: &core.ShootCredentialsRotation{
 								CertificateAuthorities: &core.CARotation{
@@ -7839,28 +7565,23 @@ var _ = Describe("Shoot Validation Tests", func() {
 				Entry("rotate-ca-start-without-workers-rollout", "rotate-credentials-start", "rotate-ca-start-without-workers-rollout", "operation 'rotate-ca-start-without-workers-rollout' is not permitted when maintenance operation is 'rotate-credentials-start'"),
 				Entry("rotate-serviceaccount-key-start", "rotate-credentials-start", "rotate-serviceaccount-key-start", "operation 'rotate-serviceaccount-key-start' is not permitted when maintenance operation is 'rotate-credentials-start'"),
 				Entry("rotate-serviceaccount-key-start-without-workers-rollout", "rotate-credentials-start", "rotate-serviceaccount-key-start-without-workers-rollout", "operation 'rotate-serviceaccount-key-start-without-workers-rollout' is not permitted when maintenance operation is 'rotate-credentials-start'"),
-				Entry("rotate-etcd-encryption-key-start", "rotate-credentials-start", "rotate-etcd-encryption-key-start", "operation 'rotate-etcd-encryption-key-start' is not permitted when maintenance operation is 'rotate-credentials-start'"),
 				Entry("rotate-etcd-encryption-key", "rotate-credentials-start", "rotate-etcd-encryption-key", "operation 'rotate-etcd-encryption-key' is not permitted when maintenance operation is 'rotate-credentials-start'"),
 				Entry("rotate-ca-start & rotate-etcd-encryption-key", "rotate-credentials-start", "rotate-ca-start; rotate-etcd-encryption-key", "operation 'rotate-ca-start, rotate-etcd-encryption-key' is not permitted when maintenance operation is 'rotate-credentials-start'"),
 
 				Entry("rotate-ca-complete", "rotate-credentials-complete", "rotate-ca-complete", "operation 'rotate-ca-complete' is not permitted when maintenance operation is 'rotate-credentials-complete'"),
 				Entry("rotate-serviceaccount-key-complete", "rotate-credentials-complete", "rotate-serviceaccount-key-complete", "operation 'rotate-serviceaccount-key-complete' is not permitted when maintenance operation is 'rotate-credentials-complete'"),
-				Entry("rotate-etcd-encryption-key-complete", "rotate-credentials-complete", "rotate-etcd-encryption-key-complete", "operation 'rotate-etcd-encryption-key-complete' is not permitted when maintenance operation is 'rotate-credentials-complete'"),
 				Entry("rotate-ca-complete & rotate-serviceaccount-key-complete", "rotate-credentials-complete", "rotate-ca-complete; rotate-serviceaccount-key-complete", "operation 'rotate-ca-complete, rotate-serviceaccount-key-complete' is not permitted when maintenance operation is 'rotate-credentials-complete'"),
 
 				Entry("rotate-credentials-start", "rotate-ca-start", "rotate-credentials-start", "operation 'rotate-credentials-start' is not permitted when maintenance operation is 'rotate-ca-start'"),
 				Entry("rotate-credentials-start", "rotate-serviceaccount-key-start", "rotate-credentials-start", "operation 'rotate-credentials-start' is not permitted when maintenance operation is 'rotate-serviceaccount-key-start'"),
-				Entry("rotate-credentials-start", "rotate-etcd-encryption-key-start", "rotate-credentials-start", "operation 'rotate-credentials-start' is not permitted when maintenance operation is 'rotate-etcd-encryption-key-start'"),
 				Entry("rotate-credentials-start", "rotate-etcd-encryption-key", "rotate-credentials-start", "operation 'rotate-credentials-start' is not permitted when maintenance operation is 'rotate-etcd-encryption-key'"),
 				Entry("rotate-credentials-start", "rotate-ca-start; rotate-etcd-encryption-key", "rotate-credentials-start", "operation 'rotate-credentials-start' is not permitted when maintenance operation is 'rotate-ca-start, rotate-etcd-encryption-key'"),
 				Entry("rotate-credentials-start-without-workers-rollout", "rotate-ca-start", "rotate-credentials-start-without-workers-rollout", "operation 'rotate-credentials-start-without-workers-rollout' is not permitted when maintenance operation is 'rotate-ca-start'"),
 				Entry("rotate-credentials-start-without-workers-rollout", "rotate-serviceaccount-key-start", "rotate-credentials-start-without-workers-rollout", "operation 'rotate-credentials-start-without-workers-rollout' is not permitted when maintenance operation is 'rotate-serviceaccount-key-start'"),
-				Entry("rotate-credentials-start-without-workers-rollout", "rotate-etcd-encryption-key-start", "rotate-credentials-start-without-workers-rollout", "operation 'rotate-credentials-start-without-workers-rollout' is not permitted when maintenance operation is 'rotate-etcd-encryption-key-start'"),
 				Entry("rotate-credentials-start-without-workers-rollout", "rotate-etcd-encryption-key", "rotate-credentials-start-without-workers-rollout", "operation 'rotate-credentials-start-without-workers-rollout' is not permitted when maintenance operation is 'rotate-etcd-encryption-key'"),
 
 				Entry("rotate-credentials-complete", "rotate-ca-complete", "rotate-credentials-complete", "operation 'rotate-credentials-complete' is not permitted when maintenance operation is 'rotate-ca-complete'"),
 				Entry("rotate-credentials-complete", "rotate-serviceaccount-key-complete", "rotate-credentials-complete", "operation 'rotate-credentials-complete' is not permitted when maintenance operation is 'rotate-serviceaccount-key-complete'"),
-				Entry("rotate-credentials-complete", "rotate-etcd-encryption-key-complete", "rotate-credentials-complete", "operation 'rotate-credentials-complete' is not permitted when maintenance operation is 'rotate-etcd-encryption-key-complete'"),
 				Entry("rotate-credentials-complete", "rotate-ca-complete; rotate-serviceaccount-key-complete", "rotate-credentials-complete", "operation 'rotate-credentials-complete' is not permitted when maintenance operation is 'rotate-ca-complete, rotate-serviceaccount-key-complete'"),
 			)
 
@@ -7889,13 +7610,11 @@ var _ = Describe("Shoot Validation Tests", func() {
 				Entry("rotate-credentials-start-without-workers-rollout", "rotate-credentials-start-without-workers-rollout", "rotate-credentials-start-without-workers-rollout"),
 				Entry("rotate-credentials-complete", "rotate-credentials-complete", "rotate-credentials-complete"),
 				Entry("rotate-etcd-encryption-key", "rotate-etcd-encryption-key", "rotate-etcd-encryption-key"),
-				Entry("rotate-etcd-encryption-key-start", "rotate-etcd-encryption-key-start", "rotate-etcd-encryption-key-start"),
-				Entry("rotate-etcd-encryption-key-complete", "rotate-etcd-encryption-key-complete", "rotate-etcd-encryption-key-complete"),
 				Entry("rotate-serviceaccount-key-start", "rotate-serviceaccount-key-start", "rotate-serviceaccount-key-start"),
 				Entry("rotate-serviceaccount-key-start-without-workers-rollout", "rotate-serviceaccount-key-start-without-workers-rollout", "rotate-serviceaccount-key-start-without-workers-rollout"),
 				Entry("rotate-serviceaccount-key-complete", "rotate-serviceaccount-key-complete", "rotate-serviceaccount-key-complete"),
 				Entry("rotate-rollout-workers", "rotate-rollout-workers=worker-name", "rotate-rollout-workers=worker-name"),
-				Entry("multiple-operations", "rotate-ssh-keypair;rotate-etcd-encryption-key-start", "rotate-etcd-encryption-key-start"),
+				Entry("multiple-operations", "rotate-ssh-keypair;rotate-etcd-encryption-key", "rotate-etcd-encryption-key"),
 			)
 
 			Context("trigger workers rollout", func() {
@@ -8019,12 +7738,10 @@ var _ = Describe("Shoot Validation Tests", func() {
 				Entry("rotate-credentials-start-without-workers-rollout", "rotate-credentials-start-without-workers-rollout", "rotate-credentials-start-without-workers-rollout"),
 				Entry("rotate-credentials-complete", "rotate-credentials-complete", "rotate-credentials-complete"),
 				Entry("rotate-etcd-encryption-key", "rotate-etcd-encryption-key", "rotate-etcd-encryption-key"),
-				Entry("rotate-etcd-encryption-key-start", "rotate-etcd-encryption-key-start", "rotate-etcd-encryption-key-start"),
-				Entry("rotate-etcd-encryption-key-complete", "rotate-etcd-encryption-key-complete", "rotate-etcd-encryption-key-complete"),
 				Entry("rotate-serviceaccount-key-start", "rotate-serviceaccount-key-start", "rotate-serviceaccount-key-start"),
 				Entry("rotate-serviceaccount-key-start-without-workers-rollout", "rotate-serviceaccount-key-start-without-workers-rollout", "rotate-serviceaccount-key-start-without-workers-rollout"),
 				Entry("rotate-serviceaccount-key-complete", "rotate-serviceaccount-key-complete", "rotate-serviceaccount-key-complete"),
-				Entry("multiple-operations", "rotate-ssh-keypair;rotate-etcd-encryption-key-start", "rotate-etcd-encryption-key-start"),
+				Entry("multiple-operations", "rotate-ssh-keypair;rotate-etcd-encryption-key", "rotate-etcd-encryption-key"),
 			)
 
 			DescribeTable("not forbid certain rotation maintenance operations when shoot is in deletion",
@@ -8040,8 +7757,6 @@ var _ = Describe("Shoot Validation Tests", func() {
 				Entry("rotate-credentials-start-without-workers-rollout", "rotate-credentials-start-without-workers-rollout"),
 				Entry("rotate-credentials-complete", "rotate-credentials-complete"),
 				Entry("rotate-etcd-encryption-key", "rotate-etcd-encryption-key"),
-				Entry("rotate-etcd-encryption-key-start", "rotate-etcd-encryption-key-start"),
-				Entry("rotate-etcd-encryption-key-complete", "rotate-etcd-encryption-key-complete"),
 				Entry("rotate-serviceaccount-key-start", "rotate-serviceaccount-key-start"),
 				Entry("rotate-serviceaccount-key-start-without-workers-rollout", "rotate-serviceaccount-key-start-without-workers-rollout"),
 				Entry("rotate-serviceaccount-key-complete", "rotate-serviceaccount-key-complete"),
@@ -8063,8 +7778,6 @@ var _ = Describe("Shoot Validation Tests", func() {
 				Entry("rotate-credentials-start-without-workers-rollout", "rotate-credentials-start-without-workers-rollout"),
 				Entry("rotate-credentials-complete", "rotate-credentials-complete"),
 				Entry("rotate-etcd-encryption-key", "rotate-etcd-encryption-key"),
-				Entry("rotate-etcd-encryption-key-start", "rotate-etcd-encryption-key-start"),
-				Entry("rotate-etcd-encryption-key-complete", "rotate-etcd-encryption-key-complete"),
 				Entry("rotate-serviceaccount-key-start", "rotate-serviceaccount-key-start"),
 				Entry("rotate-serviceaccount-key-start-without-workers-rollout", "rotate-serviceaccount-key-start-without-workers-rollout"),
 				Entry("rotate-serviceaccount-key-complete", "rotate-serviceaccount-key-complete"),
@@ -8269,13 +7982,11 @@ var _ = Describe("Shoot Validation Tests", func() {
 						"rotate-ca-start", "rotate-ca-start-without-workers-rollout"),
 					Entry("rotate-serviceaccount-key-start with rotate-serviceaccount-key-start-without-workers-rollout", "rotate-serviceaccount-key-start;rotate-serviceaccount-key-start-without-workers-rollout",
 						"rotate-serviceaccount-key-start", "rotate-serviceaccount-key-start-without-workers-rollout"),
-					Entry("rotate-etcd-encryption-key with rotate-etcd-encryption-key-start", "rotate-etcd-encryption-key;rotate-etcd-encryption-key-start",
-						"rotate-etcd-encryption-key", "rotate-etcd-encryption-key-start"),
 				)
 
 				It("should prevent duplicate operations across annotations", func() {
 					metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, "gardener.cloud/operation", "rotate-observability-credentials;rotate-ssh-keypair")
-					metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, "maintenance.gardener.cloud/operation", "rotate-etcd-encryption-key-start;rotate-ssh-keypair")
+					metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, "maintenance.gardener.cloud/operation", "rotate-etcd-encryption-key;rotate-ssh-keypair")
 					Expect(ValidateShoot(shoot)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
 						"Type":   Equal(field.ErrorTypeForbidden),
 						"Field":  Equal("metadata.annotations"),
@@ -8288,7 +7999,7 @@ var _ = Describe("Shoot Validation Tests", func() {
 				func(operation, forbiddenOp string) {
 					shoot.Namespace = "garden"
 					shoot.Spec.Provider.Workers[0].ControlPlane = &core.WorkerControlPlane{}
-					shoot.Spec.SecretBindingName = nil
+					shoot.Spec.CredentialsBindingName = nil
 
 					metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, "gardener.cloud/operation", operation)
 					Expect(ValidateShoot(shoot)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
@@ -8363,11 +8074,12 @@ var _ = Describe("Shoot Validation Tests", func() {
 		})
 
 		Context("node-local-dns update", func() {
-			It("the node-local-dns setting cannot be changed if the shoot has at least one worker pool with an update strategy of either AutoInPlaceUpdate or ManualInPlaceUpdate, and is running a Kubernetes version below 1.34.0 or if kube-proxy runs in IPVS mode.", func() {
+			It("the node-local-dns setting cannot be changed if the shoot has at least one worker pool with an update strategy of either AutoInPlaceUpdate or ManualInPlaceUpdate, and if kube-proxy runs in IPVS mode.", func() {
 				DeferCleanup(test.WithFeatureGate(features.DefaultFeatureGate, features.InPlaceNodeUpdates, true))
 				shoot.Spec.Provider.Workers = append(shoot.Spec.Provider.Workers, shoot.Spec.Provider.Workers[0])
 				shoot.Spec.Provider.Workers[1].Name = "worker-2"
 				shoot.Spec.Provider.Workers[1].UpdateStrategy = new(core.AutoInPlaceUpdate)
+				shoot.Spec.Kubernetes.KubeProxy = &core.KubeProxyConfig{Mode: new(core.ProxyModeIPVS), Enabled: new(true)}
 				shoot.Spec.SystemComponents = &core.SystemComponents{
 					NodeLocalDNS: &core.NodeLocalDNS{
 						Enabled: false,
@@ -8380,7 +8092,7 @@ var _ = Describe("Shoot Validation Tests", func() {
 				Expect(ValidateShootUpdate(newShoot, shoot)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
 					"Type":   Equal(field.ErrorTypeForbidden),
 					"Field":  Equal("spec.systemComponents.nodeLocalDNS"),
-					"Detail": Equal("the node-local-dns setting cannot be changed if the shoot has at least one worker pool with an update strategy of either AutoInPlaceUpdate or ManualInPlaceUpdate, and is running a Kubernetes version below 1.34.0 or if kube-proxy runs in IPVS mode."),
+					"Detail": Equal("the node-local-dns setting cannot be changed if the shoot has at least one worker pool with an update strategy of either AutoInPlaceUpdate or ManualInPlaceUpdate, and if kube-proxy runs in IPVS mode."),
 				}))))
 
 				shoot.Spec.SystemComponents = &core.SystemComponents{
@@ -8395,7 +8107,7 @@ var _ = Describe("Shoot Validation Tests", func() {
 				Expect(ValidateShootUpdate(newShoot, shoot)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
 					"Type":   Equal(field.ErrorTypeForbidden),
 					"Field":  Equal("spec.systemComponents.nodeLocalDNS"),
-					"Detail": Equal("the node-local-dns setting cannot be changed if the shoot has at least one worker pool with an update strategy of either AutoInPlaceUpdate or ManualInPlaceUpdate, and is running a Kubernetes version below 1.34.0 or if kube-proxy runs in IPVS mode."),
+					"Detail": Equal("the node-local-dns setting cannot be changed if the shoot has at least one worker pool with an update strategy of either AutoInPlaceUpdate or ManualInPlaceUpdate, and if kube-proxy runs in IPVS mode."),
 				}))))
 			})
 
@@ -8414,7 +8126,7 @@ var _ = Describe("Shoot Validation Tests", func() {
 				Expect(ValidateShootUpdate(newShoot, shoot)).To(BeEmpty())
 			})
 
-			It("should allow toggling the node-local-dns if one of the worker pool has updateStrategy AutoInPlaceUpdate/ManualInPlaceUpdate but k8s version >= 1.34.0", func() {
+			It("should allow toggling the node-local-dns if one of the worker pool has updateStrategy AutoInPlaceUpdate/ManualInPlaceUpdate but kube-proxy does not run in IPVS mode", func() {
 				DeferCleanup(test.WithFeatureGate(features.DefaultFeatureGate, features.InPlaceNodeUpdates, true))
 				shoot.Spec.Provider.Workers = append(shoot.Spec.Provider.Workers, shoot.Spec.Provider.Workers[0])
 				shoot.Spec.Provider.Workers[1].Name = "worker-2"

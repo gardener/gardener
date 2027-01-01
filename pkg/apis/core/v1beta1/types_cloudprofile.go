@@ -430,7 +430,9 @@ type MachineImageUpdateStrategy string
 
 // UpdateStrategy is the update strategy to use for versioned entities. It shares the vocabulary
 // (patch/minor/major) with MachineImageUpdateStrategy and is used for extension components.
-type UpdateStrategy = MachineImageUpdateStrategy
+type (
+	UpdateStrategy = MachineImageUpdateStrategy
+)
 
 const (
 	// UpdateStrategyPatch indicates that auto-updates are performed to the latest patch version of the current minor version.

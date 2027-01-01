@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Masterminds/semver/v3"
 	"github.com/go-logr/logr"
 	monitoringv1alpha1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1alpha1"
 	appsv1 "k8s.io/api/apps/v1"
@@ -41,7 +40,6 @@ import (
 	kubernetesutils "github.com/gardener/gardener/pkg/utils/kubernetes"
 	"github.com/gardener/gardener/pkg/utils/managedresources"
 	"github.com/gardener/gardener/pkg/utils/retry"
-	versionutils "github.com/gardener/gardener/pkg/utils/version"
 )
 
 const (
@@ -545,20 +543,6 @@ func MarkNodesForCleanup(ctx context.Context, shootClient client.Client, workers
 
 	poolToNodes := make(map[string][]metav1.PartialObjectMetadata)
 	for _, node := range nodeList.Items {
-		kubernetesVersionString, ok := node.Labels[v1beta1constants.LabelWorkerKubernetesVersion]
-		if !ok {
-			continue
-		}
-
-		kubernetesVersion, err := semver.NewVersion(kubernetesVersionString)
-		if err != nil {
-			return err
-		}
-
-		if versionutils.ConstraintK8sLess134.Check(kubernetesVersion) {
-			continue
-		}
-
 		if poolName := node.Labels[v1beta1constants.LabelWorkerPool]; poolName != "" {
 			poolToNodes[poolName] = append(poolToNodes[poolName], node)
 		}

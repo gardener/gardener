@@ -53,7 +53,7 @@ func (a *gardenerAdmissionController) service() *corev1.Service {
 		Protocol: new(corev1.ProtocolTCP),
 	}))
 
-	gardenerutils.ReconcileTopologyAwareRoutingSettings(svc, a.values.TopologyAwareRoutingEnabled, a.values.RuntimeVersion)
+	gardenerutils.ReconcileTopologyAwareRoutingSettings(svc, a.values.TopologyAwareRoutingEnabled)
 
 	return svc
 }
