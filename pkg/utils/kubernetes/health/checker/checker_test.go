@@ -989,7 +989,7 @@ var _ = Describe("HealthChecker", func() {
 			return corev1.Node{
 				ObjectMeta: metav1.ObjectMeta{Name: name},
 				Status: corev1.NodeStatus{
-					NodeInfo: corev1.NodeSystemInfo{KubeletVersion: "v1.33.0"},
+					NodeInfo: corev1.NodeSystemInfo{KubeletVersion: "v1.37.0"},
 					Conditions: []corev1.NodeCondition{
 						{Type: corev1.NodeReady, Status: corev1.ConditionFalse, Reason: "KubeletNotReady", Message: "container runtime not ready"},
 					},
@@ -1001,7 +1001,7 @@ var _ = Describe("HealthChecker", func() {
 			return corev1.Node{
 				ObjectMeta: metav1.ObjectMeta{Name: name},
 				Status: corev1.NodeStatus{
-					NodeInfo: corev1.NodeSystemInfo{KubeletVersion: "v1.33.0"},
+					NodeInfo: corev1.NodeSystemInfo{KubeletVersion: "v1.37.0"},
 					Conditions: []corev1.NodeCondition{
 						{Type: corev1.NodeReady, Status: corev1.ConditionTrue},
 					},

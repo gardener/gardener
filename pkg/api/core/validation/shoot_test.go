@@ -153,10 +153,10 @@ var _ = Describe("Shoot Validation Tests", func() {
 					Namespace: shootNamespace,
 				},
 				Spec: core.ShootSpec{
-					CloudProfileName:  new("test-profile"),
-					Region:            region,
-					SecretBindingName: new("my-secret"),
-					Purpose:           &purpose,
+					CloudProfile:           &core.CloudProfileReference{Kind: "CloudProfile", Name: "test-profile"},
+					Region:                 region,
+					CredentialsBindingName: new("my-secret"),
+					Purpose:                &purpose,
 					DNS: &core.DNS{
 						Providers: []core.DNSProvider{
 							{
@@ -167,7 +167,7 @@ var _ = Describe("Shoot Validation Tests", func() {
 						Domain: &domain,
 					},
 					Kubernetes: core.Kubernetes{
-						Version: "1.31.0",
+						Version: "1.34.0",
 						ETCD: &core.ETCD{
 							Main: &core.ETCDConfig{
 								Autoscaling: &core.ControlPlaneAutoscaling{
@@ -784,9 +784,9 @@ var _ = Describe("Shoot Validation Tests", func() {
 		})
 
 		It("should forbid unsupported specification (provider independent)", func() {
-			shoot.Spec.CloudProfileName = nil
+			shoot.Spec.CloudProfile = nil
 			shoot.Spec.Region = ""
-			shoot.Spec.SecretBindingName = new("")
+			shoot.Spec.CredentialsBindingName = nil
 			shoot.Spec.SeedName = new("")
 			shoot.Spec.SeedSelector = &core.SeedSelector{
 				LabelSelector: metav1.LabelSelector{MatchLabels: map[string]string{"foo": "no/slash/allowed"}},
@@ -854,6 +854,7 @@ var _ = Describe("Shoot Validation Tests", func() {
 				shoot.Spec.Provider.Workers = nil
 				shoot.Spec.Addons = nil
 				shoot.Spec.SecretBindingName = nil
+				shoot.Spec.CredentialsBindingName = nil
 				shoot.Spec.Kubernetes.KubeControllerManager = nil
 				shoot.Spec.Networking = nil
 				shoot.Spec.Kubernetes.KubeControllerManager = nil
@@ -904,6 +905,9 @@ var _ = Describe("Shoot Validation Tests", func() {
 			})
 
 			It("should forbid updating secretBindingName when not migrating to credentialsBindingName", func() {
+				shoot.Spec.Kubernetes.Version = "1.33.0"
+				shoot.Spec.CredentialsBindingName = nil
+				shoot.Spec.SecretBindingName = new("my-secret")
 				newShoot := prepareShootForUpdate(shoot)
 				shoot.Spec.SecretBindingName = new("another-reference")
 
@@ -929,6 +933,8 @@ var _ = Describe("Shoot Validation Tests", func() {
 			})
 
 			It("should allow switching from secretBindingName to credentialsBindingName", func() {
+				shoot.Spec.CredentialsBindingName = nil
+				shoot.Spec.SecretBindingName = new("my-secret")
 				newShoot := prepareShootForUpdate(shoot)
 				newShoot.Spec.SecretBindingName = nil
 				newShoot.Spec.CredentialsBindingName = new("another-reference")
@@ -939,6 +945,7 @@ var _ = Describe("Shoot Validation Tests", func() {
 			})
 
 			It("should not allow switching from credentialsBindingName to secretBindingName", func() {
+				shoot.Spec.Kubernetes.Version = "1.33.0"
 				shoot.Spec.SecretBindingName = nil
 				shoot.Spec.CredentialsBindingName = new("another-reference")
 				newShoot := prepareShootForUpdate(shoot)
@@ -5464,7 +5471,7 @@ var _ = Describe("Shoot Validation Tests", func() {
 		Context("worker pool kubernetes version", func() {
 			It("should forbid worker pool kubernetes version higher than control plane", func() {
 				newShoot := prepareShootForUpdate(shoot)
-				newShoot.Spec.Provider.Workers[0].Kubernetes = &core.WorkerKubernetes{Version: new("1.31.1")}
+				newShoot.Spec.Provider.Workers[0].Kubernetes = &core.WorkerKubernetes{Version: new("1.34.1")}
 
 				Expect(ValidateShootUpdate(newShoot, shoot)).To(ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{
 					"Type":   Equal(field.ErrorTypeForbidden),
@@ -5576,7 +5583,7 @@ var _ = Describe("Shoot Validation Tests", func() {
 			Context("Workerless Shoots", func() {
 				It("should forbid setting networking.type, networking.providerConfig, networking.pods, networking.nodes", func() {
 					shoot.Spec.Provider.Workers = nil
-					shoot.Spec.SecretBindingName = nil
+					shoot.Spec.CredentialsBindingName = nil
 					shoot.Spec.Addons = nil
 					shoot.Spec.Kubernetes.KubeControllerManager = nil
 					shoot.Spec.Networking = &core.Networking{
@@ -7992,7 +7999,7 @@ var _ = Describe("Shoot Validation Tests", func() {
 				func(operation, forbiddenOp string) {
 					shoot.Namespace = "garden"
 					shoot.Spec.Provider.Workers[0].ControlPlane = &core.WorkerControlPlane{}
-					shoot.Spec.SecretBindingName = nil
+					shoot.Spec.CredentialsBindingName = nil
 
 					metav1.SetMetaDataAnnotation(&shoot.ObjectMeta, "gardener.cloud/operation", operation)
 					Expect(ValidateShoot(shoot)).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{

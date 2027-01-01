@@ -104,7 +104,7 @@ var _ = Describe("ManagedSeed", func() {
 						Domain: new(domain),
 					},
 					Kubernetes: gardencorev1beta1.Kubernetes{
-						Version: "1.33.3",
+						Version: "1.37.3",
 						VerticalPodAutoscaler: &gardencorev1beta1.VerticalPodAutoscaler{
 							Enabled: true,
 						},
@@ -643,7 +643,7 @@ var _ = Describe("ManagedSeed", func() {
 						Domain: new(domain),
 					},
 					Kubernetes: gardencorev1beta1.Kubernetes{
-						Version: "1.33.3",
+						Version: "1.37.3",
 						VerticalPodAutoscaler: &gardencorev1beta1.VerticalPodAutoscaler{
 							Enabled: true,
 						},

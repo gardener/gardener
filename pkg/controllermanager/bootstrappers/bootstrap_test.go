@@ -17,7 +17,7 @@ var _ = Describe("#bootstrapCluster", func() {
 
 	BeforeEach(func() {
 		fakeDiscoveryClient = &fakediscovery.FakeDiscovery{Fake: &testing.Fake{}}
-		fakeDiscoveryClient.FakedServerVersion = &version.Info{GitVersion: "1.34.4"}
+		fakeDiscoveryClient.FakedServerVersion = &version.Info{GitVersion: "1.37.4"}
 	})
 
 	It("should return an error because the garden version cannot be parsed", func() {

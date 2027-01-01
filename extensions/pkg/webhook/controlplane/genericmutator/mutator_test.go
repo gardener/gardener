@@ -73,7 +73,7 @@ var _ = Describe("Mutator", func() {
 		fakeClient client.Client
 		logger     = log.Log.WithName("test")
 
-		kubernetesVersion       = "1.33.3"
+		kubernetesVersion       = "1.37.3"
 		kubernetesVersionSemver = semver.MustParse(kubernetesVersion)
 
 		cluster = &extensionscontroller.Cluster{

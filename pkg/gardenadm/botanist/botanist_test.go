@@ -383,7 +383,7 @@ metadata:
   name: gardenadm
 spec:
   kubernetes:
-    version: "1.33"
+    version: "1.37"
   provider:
     type: stackit
     workers:

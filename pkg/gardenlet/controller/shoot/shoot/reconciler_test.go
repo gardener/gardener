@@ -63,7 +63,7 @@ var _ = Describe("Reconciler", func() {
 					},
 				},
 				Kubernetes: gardencorev1beta1.Kubernetes{
-					Version: "1.33.0",
+					Version: "1.37.0",
 				},
 			},
 			Status: gardencorev1beta1.ShootStatus{

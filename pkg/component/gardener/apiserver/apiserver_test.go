@@ -130,7 +130,7 @@ var _ = Describe("GardenerAPIServer", func() {
 				ETCDEncryption: apiserver.ETCDEncryptionConfig{
 					ResourcesToEncrypt: []string{"shootstates.core.gardener.cloud"},
 				},
-				RuntimeVersion: semver.MustParse("1.33.1"),
+				RuntimeVersion: semver.MustParse("1.37.1"),
 			},
 			Autoscaling: AutoscalingConfig{
 				Replicas:           &replicas,
@@ -144,7 +144,7 @@ var _ = Describe("GardenerAPIServer", func() {
 			ShootAdminKubeconfigMaxExpiration: &metav1.Duration{Duration: 1 * time.Hour},
 			TopologyAwareRoutingEnabled:       true,
 			WorkloadIdentityTokenIssuer:       workloadIdentityIssuer,
-			TargetVersion:                     semver.MustParse("1.33.1"),
+			TargetVersion:                     semver.MustParse("1.37.1"),
 		}
 		deployer = New(fakeClient, fakeAPIReader, namespace, fakeSecretManager, values)
 		consistOf = NewManagedResourceConsistOfObjectsMatcher(fakeClient)
@@ -873,9 +873,9 @@ resources:
 							deployer = New(fakeClient, fakeAPIReader, namespace, fakeSecretManager, Values{
 								Values: apiserver.Values{
 									ETCDEncryption: apiserver.ETCDEncryptionConfig{EncryptWithCurrentKey: encryptWithCurrentKey, ResourcesToEncrypt: []string{"shootstates.core.gardener.cloud"}},
-									RuntimeVersion: semver.MustParse("1.33.1"),
+									RuntimeVersion: semver.MustParse("1.37.1"),
 								},
-								TargetVersion: semver.MustParse("1.33.1"),
+								TargetVersion: semver.MustParse("1.37.1"),
 							})
 
 							oldKeyName, oldKeySecret := "key-old", "old-secret"
@@ -991,9 +991,9 @@ resources:
 					deployer = New(fakeClient, fakeAPIReader, namespace, fakeSecretManager, Values{
 						Values: apiserver.Values{
 							Audit:          auditConfig,
-							RuntimeVersion: semver.MustParse("1.33.1"),
+							RuntimeVersion: semver.MustParse("1.37.1"),
 						},
-						TargetVersion: semver.MustParse("1.33.1"),
+						TargetVersion: semver.MustParse("1.37.1"),
 					})
 
 					expectedSecret := &corev1.Secret{
@@ -1052,9 +1052,9 @@ resources:
 						deployer = New(fakeClient, fakeAPIReader, namespace, fakeSecretManager, Values{
 							Values: apiserver.Values{
 								EnabledAdmissionPlugins: admissionPlugins,
-								RuntimeVersion:          semver.MustParse("1.33.1"),
+								RuntimeVersion:          semver.MustParse("1.37.1"),
 							},
-							TargetVersion: semver.MustParse("1.33.1"),
+							TargetVersion: semver.MustParse("1.37.1"),
 						})
 
 						secretAdmissionKubeconfigs := &corev1.Secret{
@@ -1120,9 +1120,9 @@ rules:
 						deployer = New(fakeClient, fakeAPIReader, namespace, fakeSecretManager, Values{
 							Values: apiserver.Values{
 								Audit:          auditConfig,
-								RuntimeVersion: semver.MustParse("1.33.1"),
+								RuntimeVersion: semver.MustParse("1.37.1"),
 							},
-							TargetVersion: semver.MustParse("1.33.1"),
+							TargetVersion: semver.MustParse("1.37.1"),
 						})
 
 						configMapAuditPolicy := &corev1.ConfigMap{
@@ -1202,9 +1202,9 @@ kubeConfigFile: /etc/kubernetes/foobar.yaml
 						deployer = New(fakeClient, fakeAPIReader, namespace, fakeSecretManager, Values{
 							Values: apiserver.Values{
 								EnabledAdmissionPlugins: admissionPlugins,
-								RuntimeVersion:          semver.MustParse("1.33.1"),
+								RuntimeVersion:          semver.MustParse("1.37.1"),
 							},
-							TargetVersion: semver.MustParse("1.33.1"),
+							TargetVersion: semver.MustParse("1.37.1"),
 						})
 
 						configMapAdmission := &corev1.ConfigMap{
@@ -1276,9 +1276,9 @@ kubeConfigFile: /etc/kubernetes/foobar.yaml
 						deployer = New(fakeClient, fakeAPIReader, namespace, fakeSecretManager, Values{
 							Values: apiserver.Values{
 								EnabledAdmissionPlugins: admissionPlugins,
-								RuntimeVersion:          semver.MustParse("1.33.1"),
+								RuntimeVersion:          semver.MustParse("1.37.1"),
 							},
-							TargetVersion: semver.MustParse("1.33.1"),
+							TargetVersion: semver.MustParse("1.37.1"),
 						})
 
 						configMapAdmission := &corev1.ConfigMap{
@@ -1340,9 +1340,9 @@ kubeConfigFile: ""
 						deployer = New(fakeClient, fakeAPIReader, namespace, fakeSecretManager, Values{
 							Values: apiserver.Values{
 								EnabledAdmissionPlugins: admissionPlugins,
-								RuntimeVersion:          semver.MustParse("1.33.1"),
+								RuntimeVersion:          semver.MustParse("1.37.1"),
 							},
-							TargetVersion: semver.MustParse("1.33.1"),
+							TargetVersion: semver.MustParse("1.37.1"),
 						})
 
 						configMapAdmission := &corev1.ConfigMap{
@@ -1401,7 +1401,10 @@ kubeConfigFile: /etc/kubernetes/admission-kubeconfigs/validatingadmissionwebhook
 			Context("resources generation", func() {
 				var expectedRuntimeObjects []client.Object
 
-				JustBeforeEach(func() {
+				It("should successfully deploy all resources", func() {
+					values.RuntimeVersion = semver.MustParse("1.34.0")
+					deployer = New(fakeClient, fakeAPIReader, namespace, fakeSecretManager, values)
+
 					Expect(deployer.Deploy(ctx)).To(Succeed())
 
 					Expect(fakeClient.Get(ctx, client.ObjectKeyFromObject(managedResourceRuntime), managedResourceRuntime)).To(Succeed())
@@ -1474,23 +1477,14 @@ kubeConfigFile: /etc/kubernetes/admission-kubeconfigs/validatingadmissionwebhook
 					Expect(managedResourceSecretVirtual.Type).To(Equal(corev1.SecretTypeOpaque))
 					Expect(managedResourceSecretVirtual.Immutable).To(Equal(new(true)))
 					Expect(managedResourceSecretVirtual.Labels["resources.gardener.cloud/garbage-collectable-reference"]).To(Equal("true"))
-				})
 
-				Context("Kubernetes version >= 1.34", func() {
-					BeforeEach(func() {
-						values.RuntimeVersion = semver.MustParse("1.34.0")
-						deployer = New(fakeClient, fakeAPIReader, namespace, fakeSecretManager, values)
-					})
+					expectedRuntimeObjects = append(
+						expectedRuntimeObjects,
+						podDisruptionBudget,
+						serviceRuntime,
+					)
 
-					It("should successfully deploy all resources", func() {
-						expectedRuntimeObjects = append(
-							expectedRuntimeObjects,
-							podDisruptionBudget,
-							serviceRuntime,
-						)
-
-						Expect(managedResourceRuntime).To(consistOf(expectedRuntimeObjects...))
-					})
+					Expect(managedResourceRuntime).To(consistOf(expectedRuntimeObjects...))
 				})
 			})
 		})

@@ -67,8 +67,8 @@ const (
 
 	caNameControlPlane = "ca-" + providerName + "-controlplane"
 
-	seedVersion  = "1.33.0"
-	shootVersion = "1.33.0"
+	seedVersion  = "1.37.0"
+	shootVersion = "1.37.0"
 )
 
 func TestControlPlane(t *testing.T) {
